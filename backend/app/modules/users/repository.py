@@ -42,6 +42,7 @@ class UserRepository:
                     or_(
                         User.nombre.ilike(f"%{termino}%"),
                         User.apellido.ilike(f"%{termino}%"),
+                        User.username.ilike(f"%{termino}%"),
                         User.email.ilike(f"%{termino}%"),
                     )
                 )
@@ -88,6 +89,7 @@ class UserRepository:
                     or_(
                         User.nombre.ilike(f"%{termino}%"),
                         User.apellido.ilike(f"%{termino}%"),
+                        User.username.ilike(f"%{termino}%"),
                         User.email.ilike(f"%{termino}%"),
                     )
                 )

@@ -2,9 +2,8 @@
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.jwt import TokenValidationError, verified_claims
@@ -53,6 +52,7 @@ def validate_active_role(db: Session, role_id: int) -> None:
 def get_current_user(
     db: DbSession,
     credentials: BearerCredentials,
+    request: Request = None,
 ) -> User:
     """
     Obtiene el usuario autenticado a partir de su JWT.
@@ -78,7 +78,7 @@ def get_current_user(
         user_id,
     )
 
-    if user is None or not user.activo:
+    if user is None or not user.activo or user.session_version != claims["ver"]:
         raise authentication_error()
 
     validate_active_role(
@@ -89,16 +89,8 @@ def get_current_user(
     from app.modules.administracion.access import check_employee_session
 
     check_employee_session(db, user)
-    # Also enforce the cutoff when the rollout flag is switched off after activation.
-    if db.get_bind().dialect.name == "postgresql":
-        cutoff = db.scalar(
-            text("""SELECT max(v.fecha) FROM gestion_interna.evento v
-            JOIN public.empleados e ON e.id=v.empleado_id
-            WHERE e.usuario_id=:id AND v.accion='REVOCADO'"""),
-            {"id": user.id},
-        )
-        if cutoff and claims["iat"] <= cutoff.timestamp():
-            raise authentication_error()
+    if request is not None:
+        request.state.authenticated_at = claims["iat"]
     return user
 
 

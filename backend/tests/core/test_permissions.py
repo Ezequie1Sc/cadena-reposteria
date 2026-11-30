@@ -14,6 +14,8 @@ from sqlalchemy.pool import StaticPool
 from app.core.jwt import create_access_token
 from app.core.permissions import AdminUser, RoleID, StaffUser, require_roles
 from app.db.session import Base, get_db
+from app.modules.branches.model import Branch
+from app.modules.employees.model import Employee
 from app.modules.users.model import User
 from app.shared.models.role_reference import roles_reference
 
@@ -41,7 +43,7 @@ def db():
         engine,
         tables=[
             roles_reference,
-            User.__table__,
+            User.__table__, Branch.__table__, Employee.__table__,
         ],
     )
 
@@ -112,6 +114,10 @@ def users(db):
     }
 
     db.add_all(records.values())
+    branch = Branch(nombre="Centro", codigo="CTR", direccion="Calle 1", ciudad="Campeche", estado="Campeche", activo=True)
+    db.add(branch)
+    db.flush()
+    db.add(Employee(usuario_id=records["employee"].id, sucursal_id=branch.id, numero_empleado="EMP-00001", puesto="Caja", activo=True))
     db.commit()
 
     for user in records.values():

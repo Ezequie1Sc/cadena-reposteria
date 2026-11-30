@@ -62,7 +62,7 @@ def create_sale(db, actor, data, key):
         stmt = stmt.where(Employee.id == data.empleado_id)
     else:
         raise HTTPException(422, "El administrador debe indicar empleado_id")
-    employee = db.scalar(stmt.with_for_update(read=True))
+    employee = db.scalar(stmt.with_for_update(read=True, of=Employee))
     if employee is None:
         raise HTTPException(403, "Empleado activo de la sucursal requerido")
     if data.empleado_id is not None and data.empleado_id != employee.id:

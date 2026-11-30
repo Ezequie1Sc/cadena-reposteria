@@ -4,6 +4,8 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 from app.core.auth import DbSession, CurrentUser
+from app.core.permissions import employee_branch_id
+from app.core.roles import RoleID
 from app.modules.branches.model import Branch
 
 router = APIRouter(prefix="/sucursales-cercanas", tags=["Sucursales"])
@@ -26,13 +28,14 @@ def nearest(
     longitud: Annotated[float, Query(ge=-180, le=180)],
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
 ):
-    branches = db.scalars(
-        select(Branch).where(
-            Branch.activo.is_(True),
-            Branch.latitud.is_not(None),
-            Branch.longitud.is_not(None),
-        )
+    stmt = select(Branch).where(
+        Branch.activo.is_(True),
+        Branch.latitud.is_not(None),
+        Branch.longitud.is_not(None),
     )
+    if actor.rol_id == RoleID.EMPLEADO:
+        stmt = stmt.where(Branch.id == employee_branch_id(db, actor))
+    branches = db.scalars(stmt)
     result = []
     for b in branches:
         lat1, lat2 = radians(latitud), radians(float(b.latitud))

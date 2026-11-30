@@ -10,29 +10,7 @@ from pydantic import (
 )
 
 
-def validate_email(value: str) -> str:
-    """Normaliza y valida un correo electrónico."""
-
-    email = value.strip().lower()
-
-    if (
-        not email
-        or len(email) > 254
-        or email.count("@") != 1
-    ):
-        raise ValueError("El correo electrónico no es válido.")
-
-    local, domain = email.rsplit("@", 1)
-
-    if (
-        not local
-        or not domain
-        or "." not in domain
-        or any(char.isspace() for char in email)
-    ):
-        raise ValueError("El correo electrónico no es válido.")
-
-    return email
+from app.modules.auth.identity import NewPassword, validate_email
 
 
 class UserBase(BaseModel):
@@ -100,10 +78,7 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     """Datos necesarios para crear un usuario."""
 
-    password: str = Field(
-        min_length=12,
-        max_length=128,
-    )
+    password: NewPassword
 
 
 class UserUpdate(BaseModel):
@@ -139,11 +114,7 @@ class UserUpdate(BaseModel):
         max_length=20,
     )
 
-    password: str | None = Field(
-        default=None,
-        min_length=12,
-        max_length=128,
-    )
+    password: NewPassword | None = None
 
     @field_validator("nombre", "apellido")
     @classmethod
@@ -189,7 +160,8 @@ class UserResponse(BaseModel):
     rol_id: int
     nombre: str
     apellido: str
-    email: str
+    email: str | None
+    username: str | None = None
     telefono: str | None
     activo: bool
     created_at: datetime

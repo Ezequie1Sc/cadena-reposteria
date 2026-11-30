@@ -12,6 +12,8 @@ from app.core.jwt import create_access_token
 from app.core.security import hash_password, verify_password
 from app.db.session import Base, get_db
 from app.main import app
+from app.modules.branches.model import Branch
+from app.modules.employees.model import Employee
 from app.modules.users.model import User
 from app.shared.models.role_reference import roles_reference
 
@@ -36,7 +38,7 @@ def db():
 
     Base.metadata.create_all(
         engine,
-        tables=[roles_reference, User.__table__],
+        tables=[roles_reference, User.__table__, Branch.__table__, Employee.__table__],
     )
 
     with engine.begin() as connection:
@@ -771,7 +773,7 @@ def test_admin_cannot_change_own_role_http(
     assert admin.rol_id == 1
 
 
-def test_admin_can_update_own_profile_http(
+def test_generic_route_cannot_update_own_profile_http(
     client,
     db,
     users,
@@ -789,16 +791,14 @@ def test_admin_can_update_own_profile_http(
         },
     )
 
-    assert response.status_code == 200
-    assert response.json()["nombre"] == "Administrador Actualizado"
-    assert response.json()["telefono"] == "9998887777"
+    assert response.status_code == 403
 
     db.refresh(admin)
     assert admin.rol_id == 1
     assert admin.activo is True
 
 
-def test_admin_can_deactivate_another_admin_http(
+def test_generic_route_cannot_deactivate_another_admin_http(
     client,
     db,
     users,
@@ -825,17 +825,16 @@ def test_admin_can_deactivate_another_admin_http(
         headers=auth_headers(admin),
     )
 
-    assert response.status_code == 200
-    assert response.json()["activo"] is False
+    assert response.status_code == 403
 
     db.refresh(second_admin)
     db.refresh(admin)
 
-    assert second_admin.activo is False
+    assert second_admin.activo is True
     assert admin.activo is True
 
 
-def test_admin_can_change_another_admin_role_http(
+def test_generic_route_cannot_change_another_admin_role_http(
     client,
     db,
     users,
@@ -863,13 +862,12 @@ def test_admin_can_change_another_admin_role_http(
         json={"rol_id": 2},
     )
 
-    assert response.status_code == 200
-    assert response.json()["rol_id"] == 2
+    assert response.status_code == 403
 
     db.refresh(second_admin)
     db.refresh(admin)
 
-    assert second_admin.rol_id == 2
+    assert second_admin.rol_id == 1
     assert admin.rol_id == 1
 
 

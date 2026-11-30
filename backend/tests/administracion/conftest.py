@@ -3,7 +3,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -11,14 +10,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 import app.db.models  # noqa
-from app.api.routes.auth import router as auth
+from app.api.routes.auth import router as auth, get_rate_limit_session_factory
 from app.core.config import settings
 from app.core.errors import register_error_handlers
 from app.core.jwt import create_access_token
 from app.db.session import Base, get_db
-from app.modules.administracion import catalog, company, images, imports, onboarding
+from app.modules.administracion import catalog, company, images
 from app.modules.administracion.upload_limit import UploadLimit
-from app.modules.employees.routes import router as employees
+from app.modules.staff.routes import router as staff
 from app.modules.inventory.routes import router as inventory
 from app.modules.products.routes import router as products
 from app.modules.users.routes import router as users
@@ -46,6 +45,9 @@ def factory():
             c.exec_driver_sql(
                 "ALTER TABLE movimientos_inventario DROP COLUMN cantidad_anterior, DROP COLUMN cantidad_nueva"
             )
+            c.exec_driver_sql("""ALTER TABLE usuarios DROP COLUMN username CASCADE,
+                  DROP COLUMN session_version CASCADE, DROP CONSTRAINT ck_usuario_activo_hash,
+                  ALTER COLUMN email SET NOT NULL, ALTER COLUMN password_hash SET NOT NULL""")
         import subprocess
         import sys
 
@@ -80,6 +82,8 @@ def factory():
             c.exec_driver_sql(
                 "INSERT INTO empleados(usuario_id,sucursal_id,puesto,numero_empleado) VALUES(2,1,'Caja','HIST-1')"
             )
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
+                       check=True, env=migration_env)
         yield sessionmaker(engine)
     finally:
         engine.dispose()
@@ -91,10 +95,6 @@ def factory():
 @pytest.fixture
 def api(factory, monkeypatch):
     monkeypatch.setattr(settings, "administracion_habilitada", True)
-    monkeypatch.setattr(
-        settings, "correo_clave_cifrado", Fernet.generate_key().decode()
-    )
-    monkeypatch.setattr(settings, "portal_url", "https://portal.example.org")
     app = FastAPI()
     register_error_handlers(app)
     app.add_middleware(UploadLimit)
@@ -102,10 +102,8 @@ def api(factory, monkeypatch):
         catalog.router,
         company.router,
         images.router,
-        imports.router,
-        onboarding.router,
+        staff,
         users,
-        employees,
         products,
         inventory,
         auth,
@@ -117,6 +115,7 @@ def api(factory, monkeypatch):
             yield db
 
     app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_rate_limit_session_factory] = lambda: factory
     with TestClient(app, raise_server_exceptions=True) as client:
         yield client
 

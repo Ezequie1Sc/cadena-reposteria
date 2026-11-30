@@ -16,6 +16,7 @@ class TokenValidationError(Exception):
 def create_access_token(
     user_id: int,
     expires_delta: timedelta | None = None,
+    *, session_version: int = 0,
 ) -> str:
     """Genera un JWT firmado para un usuario."""
 
@@ -37,6 +38,7 @@ def create_access_token(
 
     payload = {
         "sub": str(user_id),
+        "ver": session_version,
         "iat": now,
         "nbf": now,
         "exp": now + duration,
@@ -89,6 +91,9 @@ def verified_claims(token: str) -> dict:
         raise TokenValidationError(
             "Token de acceso inválido o expirado"
         ) from exc
+
+    if type(payload.get("ver")) is not int or payload["ver"] < 0:
+        raise TokenValidationError("Versión de sesión inválida")
 
     if type(payload["iat"]) is not int:
         raise TokenValidationError("Instante de emisión inválido")

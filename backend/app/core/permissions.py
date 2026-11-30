@@ -1,5 +1,7 @@
 """Autorización basada en roles para endpoints protegidos."""
 
+import logging
+
 from app.core.roles import RoleID
 from typing import Annotated
 
@@ -7,7 +9,7 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import CurrentUser, DbSession
+from app.core.auth import CurrentUser, DbSession, authentication_error
 from app.modules.users.model import User
 
 
@@ -31,6 +33,7 @@ def require_roles(*allowed_roles: RoleID):
         """Comprueba que el usuario tenga un rol autorizado."""
 
         if current_user.rol_id not in allowed_role_ids:
+            logging.getLogger(__name__).warning("RBAC_DENEGADO actor_id=%s rol_id=%s", current_user.id, current_user.rol_id)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=("No tienes permisos para realizar esta operación"),
@@ -62,12 +65,8 @@ StaffUser = Annotated[
 ]
 
 
-def employee_branch_id(db: Session, actor: User) -> int | None:
-    """Admin is global; employees require an active assignment and branch.
-
-    Shared locks retain the assignment through a write transaction, preventing
-    reassignment/deactivation between authorization and commit in PostgreSQL.
-    """
+def employee_branch_id(db: Session, actor: User, *, lock: bool = True) -> int | None:
+    """Conserva la asignación vigente hasta que finaliza la operación comercial."""
     if actor.rol_id == RoleID.ADMINISTRADOR:
         return None
     if actor.rol_id != RoleID.EMPLEADO:
@@ -75,16 +74,21 @@ def employee_branch_id(db: Session, actor: User) -> int | None:
     from app.modules.employees.model import Employee
     from app.modules.branches.model import Branch
 
-    branch_id = db.scalar(
-        select(Employee.sucursal_id)
-        .join(Branch, Branch.id == Employee.sucursal_id)
-        .where(
-            Employee.usuario_id == actor.id,
-            Employee.activo.is_(True),
-            Branch.activo.is_(True),
-        )
-        .with_for_update(read=True)
+    assignment = select(Employee.sucursal_id).join(Branch, Branch.id == Employee.sucursal_id).where(
+        Employee.usuario_id == actor.id,
+        Employee.activo.is_(True),
+        Branch.activo.is_(True),
     )
+    if lock:
+        # Mismo orden que la reasignación administrativa: usuario y después empleado.
+        identity = select(User.id).where(
+            User.id == actor.id, User.activo.is_(True), User.rol_id == RoleID.EMPLEADO,
+            User.session_version == actor.session_version,
+        ).with_for_update(read=True)
+        if db.scalar(identity) is None:
+            raise authentication_error()
+        assignment = assignment.with_for_update(read=True)
+    branch_id = db.scalar(assignment)
     if branch_id is None:
         raise HTTPException(
             status_code=403, detail="Se requiere una asignación activa de sucursal"

@@ -3,13 +3,12 @@
 
 from typing import Annotated
 
-from app.core.roles import RoleID
 from fastapi import APIRouter, Depends, Path, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.modules.administracion.access import administrative_contract, protect_user
 from app.core.permissions import AdminUser
+from app.core.admin_auth import RecentAdmin
 from app.db.session import get_db
 from app.modules.users.schemas import (
     UserCreate,
@@ -132,12 +131,10 @@ def get_user(
 def create_user(
     data: UserCreate,
     db: DbSession,
-    admin: AdminUser,
+    admin: RecentAdmin,
 ) -> UserResponse:
     """Registra un usuario mediante un administrador autorizado."""
 
-    if data.rol_id == RoleID.EMPLEADO:
-        administrative_contract("Registra al empleado mediante incorporación")
     return user_service.create_user(
         db=db,
         data=data,
@@ -161,13 +158,10 @@ def update_user(
     user_id: UserID,
     data: UserUpdate,
     db: DbSession,
-    admin: AdminUser,
+    admin: RecentAdmin,
 ) -> UserResponse:
     """Actualiza un usuario respetando las reglas administrativas."""
 
-    if data.rol_id == RoleID.EMPLEADO:
-        administrative_contract("Asigna el rol Empleado mediante incorporación")
-    protect_user(db,user_id,data.model_fields_set)
     return user_service.update_user(
         db=db,
         user_id=user_id,
@@ -191,7 +185,7 @@ def update_user(
 def deactivate_user(
     user_id: UserID,
     db: DbSession,
-    admin: AdminUser,
+    admin: RecentAdmin,
 ) -> UserResponse:
     """Desactiva un usuario sin eliminarlo físicamente."""
 
@@ -217,11 +211,10 @@ def deactivate_user(
 def reactivate_user(
     user_id: UserID,
     db: DbSession,
-    admin: AdminUser,
+    admin: RecentAdmin,
 ) -> UserResponse:
     """Reactiva un usuario mediante un administrador autorizado."""
 
-    protect_user(db,user_id,{"activo"})
     return user_service.reactivate_user(
         db=db,
         user_id=user_id,

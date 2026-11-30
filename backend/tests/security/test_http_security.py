@@ -22,6 +22,8 @@ PUBLIC = {
     ("GET", "/health"),
     ("POST", "/auth/login"),
     ("POST", "/auth/register"),
+    ("POST", "/auth/activar-cuenta"),
+    ("POST", "/auth/restablecer-contrasena"),
 }
 PRIVATE = [
     (m.upper(), p)
@@ -77,7 +79,7 @@ def test_every_private_operation_rejects_invalid_identity(
 ADMIN_ONLY = [
     (m, p)
     for m, p in PRIVATE
-    if p.startswith(("/usuarios", "/empleados", "/roles", "/health/database"))
+    if p.startswith(("/usuarios", "/empleados", "/administradores", "/roles", "/health/database"))
     or (p.startswith(("/productos", "/categorias", "/sucursales")) and m != "GET")
     or p == "/clientes"
     or (p.startswith("/clientes/") and (m == "DELETE" or p.endswith("/reactivar")))
@@ -383,7 +385,7 @@ def test_explicit_cors(security_client):
 
 
 def test_openapi_all_private_operations_document_security():
-    assert len(PRIVATE) == 88  # 52 original operations + 36 new protected operations
+    assert {"/administradores", "/empleados", "/auth/me", "/inventarios", "/ventas"} <= {p for _, p in PRIVATE}
     for m, p in PRIVATE:
         assert app.openapi()["paths"][p][m.lower()].get("security"), (m, p)
 

@@ -1,6 +1,6 @@
 from app.core.roles import RoleID
 from app.core.auth import CurrentUser
-from app.core.permissions import AdminUser
+from app.core.permissions import AdminUser, employee_branch_id, scope_branch
 
 import logging
 from typing import Annotated
@@ -62,6 +62,7 @@ def get_branches(
         branches = branch_service.get_branches(
             db=db,
             busqueda=busqueda,
+            sucursal_id=employee_branch_id(db, actor) if actor.rol_id == RoleID.EMPLEADO else None,
             solo_activos=solo_activos,
         )
 
@@ -92,6 +93,8 @@ def get_branch(
     branch_id: int = Path(gt=0),
 ):
     try:
+        if actor.rol_id == RoleID.EMPLEADO:
+            scope_branch(db, actor, branch_id)
         branch = branch_service.get_branch_by_id(
             db=db,
             branch_id=branch_id,

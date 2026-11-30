@@ -19,11 +19,13 @@ class BranchService:
         db: Session,
         busqueda: str | None = None,
         solo_activos: bool = True,
+        sucursal_id: int | None = None,
     ) -> list[BranchResponse]:
         branches = branch_repository.get_all(
             db=db,
             busqueda=busqueda,
             solo_activos=solo_activos,
+            sucursal_id=sucursal_id,
         )
 
         return [
