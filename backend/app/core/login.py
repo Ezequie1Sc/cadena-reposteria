@@ -6,11 +6,12 @@ from secrets import token_hex
 
 from argon2.exceptions import VerificationError
 from fastapi import HTTPException, status
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.auth import validate_active_role
 from app.core.jwt import create_access_token
-from app.core.security import verify_password, hash_password
+from app.core.security import verify_password, hash_password, password_needs_rehash
 from app.modules.users.model import User
 from app.modules.users.repository import user_repository
 
@@ -23,6 +24,7 @@ class LoginResult:
     """Resultado de una autenticación exitosa."""
 
     access_token: str
+    user: User
     token_type: str = "bearer"
 
 
@@ -57,12 +59,11 @@ def authenticate_user(
     if not normalized_email or not password:
         raise invalid_credentials()
 
-    user = user_repository.get_by_email(
-        db,
-        normalized_email,
-    )
+    user = (user_repository.get_by_email(db, normalized_email)
+            if "@" in normalized_email else
+            db.scalar(select(User).where(User.username == normalized_email)))
 
-    if user is None:
+    if user is None or user.password_hash is None:
         verify_password(password, _DUMMY_PASSWORD_HASH)
         raise invalid_credentials()
 
@@ -82,11 +83,19 @@ def authenticate_user(
 
     try:
         validate_active_role(db, user.rol_id)
+        from app.modules.administracion.access import check_employee_session
+        check_employee_session(db, user)
     except HTTPException:
         raise invalid_credentials() from None
 
-    from app.modules.administracion.access import check_employee_session
-    check_employee_session(db,user)
+    if password_needs_rehash(user.password_hash):
+        changed = db.execute(update(User).where(
+            User.id == user.id, User.password_hash == user.password_hash,
+            User.session_version == user.session_version, User.activo.is_(True),
+        ).values(password_hash=hash_password(password)))
+        if not changed.rowcount:
+            raise invalid_credentials()
+        db.commit()
     return user
 
 
@@ -104,8 +113,9 @@ def login_user(
         password=password,
     )
 
-    access_token = create_access_token(user.id)
+    access_token = create_access_token(user.id, session_version=user.session_version)
 
     return LoginResult(
         access_token=access_token,
+        user=user,
     )

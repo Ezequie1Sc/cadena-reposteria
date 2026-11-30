@@ -1,12 +1,13 @@
 """Lógica de negocio para la administración de usuarios."""
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.roles import RoleID, catalog_role_active
 from app.core.security import hash_password
+from app.modules.auth.audit import record_event
 from app.modules.users.model import User
 from app.modules.users.repository import user_repository
 from app.modules.users.schemas import (
@@ -14,7 +15,6 @@ from app.modules.users.schemas import (
     UserResponse,
     UserUpdate,
 )
-from app.shared.models.role_reference import roles_reference
 
 
 ADMIN_ROLE_ID = RoleID.ADMINISTRADOR
@@ -109,9 +109,9 @@ class UserService:
                 detail="Se requiere un administrador autenticado",
             )
 
-        actor = user_repository.get_by_id(
-            db,
-            actor_id,
+        actor = db.scalar(
+            select(User).where(User.id == actor_id)
+            .with_for_update(read=True).execution_options(populate_existing=True)
         )
 
         if (
@@ -124,59 +124,21 @@ class UserService:
                 detail="El usuario no tiene permisos administrativos",
             )
 
-        if catalog_role_active(db, ADMIN_ROLE_ID) is not True:
+        if catalog_role_active(db, ADMIN_ROLE_ID, lock=True) is not True:
             raise HTTPException(
                 status_code=403,
                 detail="El rol Administrador está inactivo",
             )
 
     @staticmethod
-    def _lock_admin_role(db: Session) -> None:
-        """
-        Bloquea la fila del rol Administrador durante la transacción.
-
-        En PostgreSQL, SELECT FOR UPDATE mantiene el bloqueo
-        hasta COMMIT o ROLLBACK.
-
-        SQLite no implementa este bloqueo, por lo que las
-        pruebas SQLite no verifican la concurrencia real.
-        """
-
-        query = (
-            select(roles_reference.c.id)
-            .where(
-                roles_reference.c.id == ADMIN_ROLE_ID
-            )
-            .with_for_update()
-        )
-
-        if db.scalar(query) is None:
-            raise HTTPException(
-                status_code=409,
-                detail="El rol Administrador no existe",
-            )
-
-    @staticmethod
-    def _validate_admin_removal(db: Session) -> None:
-        """Impide retirar al último administrador activo."""
-
-        active_admins = db.scalar(
-            select(func.count())
-            .select_from(User)
-            .where(
-                User.rol_id == ADMIN_ROLE_ID,
-                User.activo.is_(True),
-            )
-        )
-
-        if (active_admins or 0) <= 1:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "No se puede retirar al último "
-                    "administrador activo"
-                ),
-            )
+    def _customer_for_update(db: Session, user_id: int) -> User:
+        query = select(User).where(User.id == user_id).with_for_update()
+        user = db.scalar(query.execution_options(populate_existing=True))
+        if user is None:
+            raise HTTPException(404, "Usuario no encontrado")
+        if user.rol_id != RoleID.CLIENTE:
+            raise HTTPException(403, "Gestiona el personal desde su módulo de administración")
+        return user
 
     def get_users(
         self,
@@ -276,6 +238,9 @@ class UserService:
                 data.rol_id,
             )
 
+            if data.rol_id != RoleID.CLIENTE:
+                raise HTTPException(403, "Las cuentas de personal requieren activación")
+
             self._validate_unique_email(
                 db,
                 data.email,
@@ -295,6 +260,7 @@ class UserService:
                 password_hash=password_hash,
             )
 
+            record_event(db, actor_id, user.id, "ALTA_CLIENTE")
             db.commit()
             db.refresh(user)
 
@@ -339,52 +305,9 @@ class UserService:
                 changes
             )
 
-            requested_role = changes.get("rol_id")
-
-            # Serializa los cambios que podrían retirar
-            # privilegios administrativos.
-            if (
-                "rol_id" in changes
-                and requested_role != ADMIN_ROLE_ID
-            ):
-                self._lock_admin_role(db)
-
-            user = user_repository.get_by_id(
-                db,
-                user_id,
-            )
-
-            if user is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Usuario no encontrado",
-                )
-
-            role_is_changing = (
-                "rol_id" in changes
-                and changes["rol_id"] != user.rol_id
-            )
-
-            if role_is_changing and user.id == actor_id:
-                raise HTTPException(
-                    status_code=403,
-                    detail=(
-                        "No puedes modificar tu propio "
-                        "rol administrativo"
-                    ),
-                )
-
-            if role_is_changing:
-                self._validate_role(
-                    db,
-                    changes["rol_id"],
-                )
-
-                if (
-                    user.rol_id == ADMIN_ROLE_ID
-                    and user.activo
-                ):
-                    self._validate_admin_removal(db)
+            user = self._customer_for_update(db, user_id)
+            if "rol_id" in changes and changes.pop("rol_id") != RoleID.CLIENTE:
+                raise HTTPException(403, "El rol de la cuenta es inmutable")
 
             if "email" in changes:
                 self._validate_unique_email(
@@ -404,6 +327,7 @@ class UserService:
                         detail="La contraseña no puede ser nula",
                     )
 
+                user.session_version += 1
                 changes["password_hash"] = hash_password(
                     password
                 )
@@ -414,6 +338,7 @@ class UserService:
                 changes=changes,
             )
 
+            record_event(db, actor_id, user.id, "EDICION_CLIENTE")
             db.commit()
             db.refresh(user)
 
@@ -458,30 +383,15 @@ class UserService:
                     ),
                 )
 
-            # Serializa las desactivaciones para proteger
-            # el recuento de administradores activos.
-            self._lock_admin_role(db)
-
-            user = user_repository.get_by_id(
-                db,
-                user_id,
-            )
-
-            if user is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Usuario no encontrado",
-                )
-
+            user = self._customer_for_update(db, user_id)
             if user.activo:
-                if user.rol_id == ADMIN_ROLE_ID:
-                    self._validate_admin_removal(db)
-
+                user.session_version += 1
                 user = user_repository.deactivate(
                     db,
                     user,
                 )
 
+                record_event(db, actor_id, user.id, "SUSPENSION_CLIENTE")
                 db.commit()
                 db.refresh(user)
 
@@ -514,16 +424,7 @@ class UserService:
                 actor_id,
             )
 
-            user = user_repository.get_by_id(
-                db,
-                user_id,
-            )
-
-            if user is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Usuario no encontrado",
-                )
+            user = self._customer_for_update(db, user_id)
 
             if not user.activo:
                 self._validate_role(
@@ -536,6 +437,7 @@ class UserService:
                     user,
                 )
 
+                record_event(db, actor_id, user.id, "REACTIVACION_CLIENTE")
                 db.commit()
                 db.refresh(user)
 

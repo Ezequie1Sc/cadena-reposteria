@@ -1,6 +1,8 @@
 
 """Esquemas para el registro público de clientes."""
 
+from app.modules.auth.identity import NewPassword
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -34,11 +36,7 @@ class CustomerRegistrationRequest(BaseModel):
         description="Correo electrónico del cliente",
     )
 
-    password: str = Field(
-        min_length=12,
-        max_length=128,
-        description="Contraseña de al menos 12 caracteres",
-    )
+    password: NewPassword
 
     telefono: str | None = Field(
         default=None,
@@ -65,23 +63,6 @@ class CustomerRegistrationRequest(BaseModel):
         """Normaliza el correo electrónico."""
 
         return str(value).strip().lower()
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value: str) -> str:
-        """Exige una contraseña con una longitud mínima segura."""
-
-        if not any(char.isalpha() for char in value):
-            raise ValueError(
-                "La contraseña debe contener al menos una letra"
-            )
-
-        if not any(char.isdigit() for char in value):
-            raise ValueError(
-                "La contraseña debe contener al menos un número"
-            )
-
-        return value
 
 
 class CustomerRegistrationResponse(BaseModel):

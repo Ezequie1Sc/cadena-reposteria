@@ -80,10 +80,10 @@ def service():
 
 @pytest.fixture
 def user_data():
-    """Datos válidos para crear un administrador."""
+    """Datos válidos para registrar un cliente."""
 
     return UserCreate(
-        rol_id=1,
+        rol_id=3,
         nombre="Ana",
         apellido="López",
         email="ana@example.com",
@@ -113,43 +113,23 @@ def created_user(db, user_data):
     return user
 
 
-@pytest.fixture
-def second_admin(db, service, created_user):
-    """Crea un segundo administrador activo."""
-
-    return service.create_user(
-        db,
-        UserCreate(
-            rol_id=1,
-            nombre="Carlos",
-            apellido="Pérez",
-            email="carlos.admin@example.com",
-            password=PASSWORD,
-        ),
-        actor_id=created_user.id,
-    )
-
-
-@pytest.fixture
-def employee(db, service, created_user):
-    """Crea un empleado activo para pruebas de autorización."""
-
-    db.execute(
-        text("UPDATE roles SET activo = 1 WHERE id = 2")
-    )
+def seed_staff(db, role_id, email):
+    user = User(rol_id=role_id, nombre="Personal", apellido="Prueba", email=email,
+                password_hash=hash_password(PASSWORD), activo=True)
+    db.add(user)
     db.commit()
+    return user
 
-    return service.create_user(
-        db,
-        UserCreate(
-            rol_id=2,
-            nombre="Pedro",
-            apellido="Gómez",
-            email="pedro@example.com",
-            password=PASSWORD,
-        ),
-        actor_id=created_user.id,
-    )
+
+@pytest.fixture
+def second_admin(db, created_user):
+    return seed_staff(db, 1, "segundo@example.com")
+
+
+@pytest.fixture
+def employee(db, created_user):
+    activate_employee_role(db)
+    return seed_staff(db, 2, "empleado@example.com")
 
 
 @pytest.fixture
@@ -432,35 +412,37 @@ def test_update_user(
     db,
     service,
     created_user,
+    customer,
 ):
     """Permite actualizar datos personales."""
 
     result = service.update_user(
         db,
-        created_user.id,
+        customer.id,
         UserUpdate(nombre="María"),
         actor_id=created_user.id,
     )
 
     assert result.nombre == "María"
-    assert result.email == "ana@example.com"
+    assert result.email == customer.email
 
 
 def test_update_password(
     db,
     service,
     created_user,
+    customer,
 ):
     """La actualización de contraseña genera un nuevo hash."""
 
     service.update_user(
         db,
-        created_user.id,
+        customer.id,
         UserUpdate(password=NEW_PASSWORD),
         actor_id=created_user.id,
     )
 
-    user = db.get(User, created_user.id)
+    user = db.get(User, customer.id)
 
     assert verify_password(
         NEW_PASSWORD,
@@ -500,13 +482,13 @@ def test_deactivate_user(
     db,
     service,
     created_user,
-    second_admin,
+    customer,
 ):
-    """Un administrador puede desactivar a otro."""
+    """Un administrador puede desactivar a un cliente."""
 
     result = service.deactivate_user(
         db,
-        second_admin.id,
+        customer.id,
         actor_id=created_user.id,
     )
 
@@ -517,19 +499,19 @@ def test_reactivate_user(
     db,
     service,
     created_user,
-    second_admin,
+    customer,
 ):
     """Permite reactivar una cuenta desactivada."""
 
     service.deactivate_user(
         db,
-        second_admin.id,
+        customer.id,
         actor_id=created_user.id,
     )
 
     result = service.reactivate_user(
         db,
-        second_admin.id,
+        customer.id,
         actor_id=created_user.id,
     )
 
@@ -613,26 +595,12 @@ def test_admin_cannot_change_own_role(
     assert user.rol_id == 1
 
 
-def test_admin_can_update_own_personal_data(
+def test_generic_service_cannot_update_own_personal_data(
     db,
     service,
     created_user,
 ):
-    """Un administrador puede actualizar sus datos personales."""
-
-    result = service.update_user(
-        db,
-        created_user.id,
-        UserUpdate(
-            nombre="Ana María",
-            telefono="9998887777",
-        ),
-        actor_id=created_user.id,
-    )
-
-    assert result.nombre == "Ana María"
-    assert result.telefono == "9998887777"
-    assert result.rol_id == 1
+    assert_http_error(403, lambda: service.update_user(db, created_user.id, UserUpdate(nombre="Cambio"), actor_id=created_user.id))
 
 
 # ============================================================
@@ -651,11 +619,7 @@ def test_cannot_deactivate_last_active_admin(
     al único administrador activo.
     """
 
-    service.deactivate_user(
-        db,
-        second_admin.id,
-        actor_id=created_user.id,
-    )
+    deactivate_test_account(db, second_admin)
 
     assert_http_error(
         403,
@@ -684,11 +648,7 @@ def test_cannot_remove_last_active_admin_role(
 
     activate_employee_role(db)
 
-    service.deactivate_user(
-        db,
-        second_admin.id,
-        actor_id=created_user.id,
-    )
+    deactivate_test_account(db, second_admin)
 
     assert_http_error(
         403,
@@ -705,43 +665,22 @@ def test_cannot_remove_last_active_admin_role(
     assert user.rol_id == 1
 
 
-def test_admin_can_change_another_admin_role(
+def test_generic_service_cannot_change_another_admin_role(
     db,
     service,
     created_user,
     second_admin,
 ):
-    """Puede cambiar el rol de otro administrador si queda uno activo."""
-
-    activate_employee_role(db)
-
-    result = service.update_user(
-        db,
-        second_admin.id,
-        UserUpdate(rol_id=2),
-        actor_id=created_user.id,
-    )
-
-    assert result.rol_id == 2
-    assert db.get(User, created_user.id).rol_id == 1
+    assert_http_error(403, lambda: service.update_user(db, second_admin.id, UserUpdate(rol_id=2), actor_id=created_user.id))
 
 
-def test_admin_can_deactivate_another_admin(
+def test_generic_service_cannot_deactivate_another_admin(
     db,
     service,
     created_user,
     second_admin,
 ):
-    """Puede desactivar a otro administrador si queda uno activo."""
-
-    result = service.deactivate_user(
-        db,
-        second_admin.id,
-        actor_id=created_user.id,
-    )
-
-    assert result.activo is False
-    assert db.get(User, created_user.id).activo is True
+    assert_http_error(403, lambda: service.deactivate_user(db, second_admin.id, actor_id=created_user.id))
 
 
 # ============================================================
@@ -807,11 +746,7 @@ def test_inactive_admin_cannot_update_user(
 ):
     """Un administrador desactivado no puede actualizar usuarios."""
 
-    service.deactivate_user(
-        db,
-        second_admin.id,
-        actor_id=created_user.id,
-    )
+    deactivate_test_account(db, second_admin)
 
     assert_http_error(
         403,

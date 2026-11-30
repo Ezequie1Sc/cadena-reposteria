@@ -14,8 +14,12 @@ class BranchRepository:
         db: Session,
         busqueda: str | None = None,
         solo_activos: bool = True,
+        sucursal_id: int | None = None,
     ) -> list[Branch]:
         query = select(Branch)
+
+        if sucursal_id is not None:
+            query = query.where(Branch.id == sucursal_id)
 
         if solo_activos:
             query = query.where(Branch.activo.is_(True))

@@ -292,7 +292,7 @@ def test_register_duplicate_email_is_case_insensitive(client):
         {"email": "correo-invalido"},
         {"email": ""},
         {"password": "123"},
-        {"password": "SoloLetrasSinNumeros"},
+        {"password": "password1234567890"},
         {"password": "123456789012"},
         {"telefono": "123"},
     ],

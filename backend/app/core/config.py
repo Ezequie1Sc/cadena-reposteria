@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     jwt_secret_key: str = Field(min_length=32, repr=False)
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_access_token_expire_minutes: int = Field(default=30, ge=1, le=1440)
+    activacion_horas: int = Field(default=24, ge=1, le=168)
+    restablecimiento_minutos: int = Field(default=30, ge=1, le=120)
+    codigo_max_intentos: int = Field(default=5, ge=1, le=10)
     cors_origins: list[str] = Field(default_factory=list)
     docs_enabled: bool = True
 

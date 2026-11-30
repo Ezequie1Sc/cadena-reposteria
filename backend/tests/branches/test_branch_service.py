@@ -73,6 +73,7 @@ def test_get_branches(service, db, branch, repository):
         db=db,
         busqueda=None,
         solo_activos=True,
+        sucursal_id=None,
     )
 
 
@@ -92,6 +93,7 @@ def test_get_branches_with_filters(
         db=db,
         busqueda="centro",
         solo_activos=False,
+        sucursal_id=None,
     )
 
 

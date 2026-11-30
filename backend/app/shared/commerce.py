@@ -8,10 +8,9 @@ import json
 from typing import Annotated
 from fastapi import Header, HTTPException, Query, Depends
 from pydantic import BaseModel, ConfigDict, Field, model_validator, AwareDatetime
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
 from app.shared.commerce_models import CommercialEvent, IdempotencyRecord
-from app.modules.users.model import User
 from app.modules.customers.model import Customer
 from app.core.permissions import scope_branch, RoleID
 
@@ -179,8 +178,11 @@ def history(db, resource, resource_id, limit=100, offset=0):
 
 
 def begin_idempotency(db, actor, operation, key, payload):
-    # A row lock serializes same-actor creates across workers; unique constraint is the final guard.
-    db.execute(select(User.id).where(User.id == actor.id).with_for_update())
+    # Serializa únicamente los reintentos de la misma operación sin bloquear usuarios.
+    if db.get_bind().dialect.name == "postgresql":
+        scope = json.dumps([actor.id, operation, key], separators=(",", ":"))
+        lock_key = int.from_bytes(sha256(scope.encode()).digest()[:8], "big", signed=True)
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
     digest = sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
