@@ -39,6 +39,12 @@ def create_sale(db, actor, data, key):
     )
     if prior:
         return response(get_sale(db, actor, prior))
+    sale = reserve_sale(db, actor, data)
+    finish_idempotency(db, actor, "venta", key, digest, sale.id)
+    return response(sale)
+
+
+def reserve_sale(db, actor, data):
     branch = db.scalar(
         select(Branch).where(Branch.id == data.sucursal_id).with_for_update(read=True)
     )
@@ -106,8 +112,7 @@ def create_sale(db, actor, data, key):
         actor_id=actor.id,
     )
     record(db, "VENTA", sale, actor)
-    finish_idempotency(db, actor, "venta", key, digest, sale.id)
-    return response(sale)
+    return sale
 
 
 def sale_for_order(db, actor, order):
@@ -158,7 +163,20 @@ def sale_for_order(db, actor, order):
 
 
 def cancel_locked(db, actor, sale, data):
-    if sale.vence_at is None:
+    if sale.estado == "CONFIRMADA" and sale.tipo == "FISICA":
+        raise HTTPException(409, "Una venta presencial cobrada requiere una devolución")
+    from app.modules.mobile.operations import info, event
+    from app.modules.mobile.model import dispatch
+    from sqlalchemy import update
+
+    mobile = info(db, sale.pedido_id) if sale.pedido_id else None
+    if mobile and actor and actor.rol_id == RoleID.EMPLEADO:
+        from app.modules.mobile.operations import permit
+
+        permit(db, actor, "gestionar_pedidos")
+    if mobile and mobile["fase"] in {"EN_CAMINO", "ENTREGADO"}:
+        raise HTTPException(409, "Registra primero la incidencia de entrega")
+    if sale.vence_at is None and not mobile:
         raise HTTPException(
             409, "Venta histórica sin reserva verificable; requiere conciliación"
         )
@@ -167,8 +185,10 @@ def cancel_locked(db, actor, sale, data):
     order = db.get(Order, sale.pedido_id) if sale.pedido_id else None
     if order and order.estado == "ENTREGADO":
         raise HTTPException(409, "Pedido entregado; devolución fuera de este flujo")
-    if actor.rol_id == RoleID.CLIENTE and (
-        sale.estado != "PENDIENTE" or (order and order.estado != "PENDIENTE")
+    if (
+        actor
+        and actor.rol_id == RoleID.CLIENTE
+        and (sale.estado != "PENDIENTE" or (order and order.estado != "PENDIENTE"))
     ):
         raise HTTPException(
             403, "El cliente sólo puede cancelar pedidos pendientes sin pago confirmado"
@@ -186,7 +206,7 @@ def cancel_locked(db, actor, sale, data):
     )
     for p in payments:
         if p.estado == "APROBADO":
-            if actor.rol_id != RoleID.ADMINISTRADOR:
+            if not actor or actor.rol_id != RoleID.ADMINISTRADOR:
                 raise HTTPException(
                     403, "Sólo administrador puede registrar devolución"
                 )
@@ -200,15 +220,18 @@ def cancel_locked(db, actor, sale, data):
             old = p.estado
             p.estado = "CANCELADO"
             record(db, "PAGO", p, actor, old, data.motivo)
-    move_stock(
-        db,
-        sale.sucursal_id,
-        sale.detalles,
-        restore=True,
-        resource="PEDIDO" if order else "VENTA",
-        resource_id=order.id if order else sale.id,
-        actor_id=actor.id,
-    )
+    if (not mobile or mobile["fase"] in {"RECIBIDO", "CONFIRMADO"}) and not any(
+        p.estado == "REEMBOLSADO" for p in payments
+    ):
+        move_stock(
+            db,
+            sale.sucursal_id,
+            sale.detalles,
+            restore=True,
+            resource="PEDIDO" if order else "VENTA",
+            resource_id=order.id if order else sale.id,
+            actor_id=actor.id if actor else None,
+        )
     if order:
         old = order.estado
         order.estado = "CANCELADO"
@@ -216,6 +239,13 @@ def cancel_locked(db, actor, sale, data):
     if invoice and invoice.estado == "PENDIENTE":
         invoice.estado = "CANCELADA"
         record(db, "FACTURA", invoice, actor, "PENDIENTE", data.motivo)
+    if mobile:
+        db.execute(
+            update(dispatch)
+            .where(dispatch.c.pedido_id == sale.pedido_id)
+            .values(fase="CANCELADO")
+        )
+        event(db, actor, sale.pedido_id, mobile["fase"], "CANCELADO", data.motivo)
     old = sale.estado
     sale.estado = "CANCELADA"
     record(db, "VENTA", sale, actor, old, data.motivo)
@@ -231,6 +261,11 @@ def cancel_sale(db, actor, sale_id, data):
 def expire_sales(db, actor, limit=100):
     from app.shared.commerce import CancelRequest
 
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+
+        if not db.scalar(text("SELECT pg_try_advisory_xact_lock(18765249,24)")):
+            return {"ventas_canceladas": []}
     ids = list(
         db.scalars(
             select(Sale.id)
@@ -241,7 +276,13 @@ def expire_sales(db, actor, limit=100):
     )
     cancelled = []
     for sid in ids:
-        sale = get_sale(db, actor, sid, lock=True)
+        from app.modules.sales.repository import load_sale
+
+        sale = (
+            load_sale(db, sid, lock=True)
+            if actor is None
+            else get_sale(db, actor, sid, lock=True)
+        )
         if sale.estado == "PENDIENTE" and expired(sale.vence_at):
             cancel_locked(
                 db, actor, sale, CancelRequest(motivo="Vencimiento de reserva sin pago")

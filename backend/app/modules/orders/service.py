@@ -214,14 +214,10 @@ class OrderService:
             )
 
             # Validar productos y precios antes de modificar stock.
-            products = {}
-
+            ids = [i.producto_id for i in data.productos]
+            products = order_repository.products_by_id(db, ids)
             for item in data.productos:
-                product = order_repository.get_product(
-                    db,
-                    item.producto_id,
-                )
-
+                product = products.get(item.producto_id)
                 if product is None:
                     raise HTTPException(
                         status_code=404,
@@ -242,54 +238,16 @@ class OrderService:
                         detail="El producto tiene un precio inválido",
                     )
 
-                products[item.producto_id] = product
-
-            # Localizar inventarios antes de adquirir bloqueos.
-            inventory_ids = {}
-
-            for item in data.productos:
-                inventory = order_repository.get_inventory(
-                    db,
-                    producto_id=item.producto_id,
-                    sucursal_id=data.sucursal_id,
-                )
-
-                if inventory is None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            "No existe inventario para el producto "
-                            f"{item.producto_id} en esta sucursal"
-                        ),
-                    )
-
-                inventory_ids[item.producto_id] = inventory.id
-
-            # Bloquear siempre por ID ascendente.
-            locked_inventories = {}
-
-            for inventory_id in sorted(set(inventory_ids.values())):
-                inventory = inventory_repository.get_by_id(
-                    db,
-                    inventory_id,
-                    for_update=True,
-                )
-
-                if inventory is None:
-                    raise HTTPException(
-                        status_code=409,
-                        detail="El inventario ya no está disponible",
-                    )
-
-                locked_inventories[inventory.id] = inventory
-
+            stock = order_repository.locked_stock(db, data.sucursal_id, ids)
+            if len(stock) != len(ids):
+                raise HTTPException(409, "Falta inventario en la sucursal")
             details = []
             subtotal = Decimal("0.00")
 
             for item in data.productos:
-                inventory = locked_inventories[inventory_ids[item.producto_id]]
+                inventory = stock[item.producto_id]
 
-                if inventory.cantidad < item.cantidad:
+                if not inventory.asignado or inventory.cantidad < item.cantidad:
                     raise HTTPException(
                         status_code=409,
                         detail=(
@@ -340,15 +298,16 @@ class OrderService:
 
             for item in sorted(
                 data.productos,
-                key=lambda value: inventory_ids[value.producto_id],
+                key=lambda value: stock[value.producto_id].id,
             ):
-                inventory = locked_inventories[inventory_ids[item.producto_id]]
+                inventory = stock[item.producto_id]
 
                 previous_quantity = inventory.cantidad
                 inventory_repository.update_quantity(
                     db,
                     inventory,
                     inventory.cantidad - item.cantidad,
+                    flush=False,
                 )
 
                 inventory_repository.create_movement(
@@ -356,11 +315,13 @@ class OrderService:
                     inventario_id=inventory.id,
                     tipo="SALIDA",
                     cantidad=item.cantidad,
-                    cantidad_anterior=previous_quantity, cantidad_nueva=previous_quantity-item.cantidad,
+                    cantidad_anterior=previous_quantity,
+                    cantidad_nueva=previous_quantity - item.cantidad,
                     motivo="Reserva de existencias por pedido",
                     referencia_tipo="PEDIDO",
                     referencia_id=order.id,
                     usuario_id=usuario_id,
+                    flush=False,
                 )
 
             if commit:
@@ -421,54 +382,19 @@ class OrderService:
                 # porque el pedido fue bloqueado con FOR UPDATE.
                 db.refresh(order, attribute_names=["detalles"])
 
-                inventory_ids = {}
-
+                stock = order_repository.locked_stock(
+                    db, order.sucursal_id, [d.producto_id for d in order.detalles]
+                )
+                if len(stock) != len(order.detalles):
+                    raise HTTPException(409, "No se puede cancelar: falta inventario")
                 for detail in order.detalles:
-                    inventory = order_repository.get_inventory(
-                        db,
-                        producto_id=detail.producto_id,
-                        sucursal_id=order.sucursal_id,
-                    )
-
-                    if inventory is None:
-                        raise HTTPException(
-                            status_code=409,
-                            detail=(
-                                "No se puede cancelar: falta "
-                                "el inventario de un producto"
-                            ),
-                        )
-
-                    inventory_ids[detail.producto_id] = inventory.id
-
-                locked_inventories = {}
-
-                for inventory_id in sorted(set(inventory_ids.values())):
-                    inventory = inventory_repository.get_by_id(
-                        db,
-                        inventory_id,
-                        for_update=True,
-                    )
-
-                    if inventory is None:
-                        raise HTTPException(
-                            status_code=409,
-                            detail="Inventario no disponible",
-                        )
-
-                    locked_inventories[inventory.id] = inventory
-
-                for detail in sorted(
-                    order.detalles,
-                    key=lambda value: inventory_ids[value.producto_id],
-                ):
-                    inventory = locked_inventories[inventory_ids[detail.producto_id]]
-
+                    inventory = stock[detail.producto_id]
                     previous_quantity = inventory.cantidad
                     inventory_repository.update_quantity(
                         db,
                         inventory,
                         inventory.cantidad + detail.cantidad,
+                        flush=False,
                     )
 
                     inventory_repository.create_movement(
@@ -476,11 +402,13 @@ class OrderService:
                         inventario_id=inventory.id,
                         tipo="ENTRADA",
                         cantidad=detail.cantidad,
-                        cantidad_anterior=previous_quantity, cantidad_nueva=previous_quantity+detail.cantidad,
+                        cantidad_anterior=previous_quantity,
+                        cantidad_nueva=previous_quantity + detail.cantidad,
                         motivo="Reposición por cancelación de pedido",
                         referencia_tipo="PEDIDO",
                         referencia_id=order.id,
                         usuario_id=usuario_id,
+                        flush=False,
                     )
 
             order_repository.update_status(

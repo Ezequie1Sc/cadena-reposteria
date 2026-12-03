@@ -1,4 +1,3 @@
-
 """Repositorio de pedidos y detalles de pedidos."""
 
 from __future__ import annotations
@@ -32,28 +31,19 @@ class OrderRepository:
     ) -> list[Order]:
         """Lista pedidos con filtros y paginación."""
 
-        statement = select(Order).options(
-            selectinload(Order.detalles)
-        )
+        statement = select(Order).options(selectinload(Order.detalles))
 
         if cliente_id is not None:
-            statement = statement.where(
-                Order.cliente_id == cliente_id
-            )
+            statement = statement.where(Order.cliente_id == cliente_id)
 
         if sucursal_id is not None:
-            statement = statement.where(
-                Order.sucursal_id == sucursal_id
-            )
+            statement = statement.where(Order.sucursal_id == sucursal_id)
 
         if estado is not None:
-            statement = statement.where(
-                Order.estado == estado
-            )
+            statement = statement.where(Order.estado == estado)
 
         statement = (
-            statement
-            .order_by(
+            statement.order_by(
                 Order.fecha_pedido.desc(),
                 Order.id.desc(),
             )
@@ -73,25 +63,16 @@ class OrderRepository:
     ) -> int:
         """Cuenta pedidos aplicando los filtros."""
 
-        statement = (
-            select(func.count())
-            .select_from(Order)
-        )
+        statement = select(func.count()).select_from(Order)
 
         if cliente_id is not None:
-            statement = statement.where(
-                Order.cliente_id == cliente_id
-            )
+            statement = statement.where(Order.cliente_id == cliente_id)
 
         if sucursal_id is not None:
-            statement = statement.where(
-                Order.sucursal_id == sucursal_id
-            )
+            statement = statement.where(Order.sucursal_id == sucursal_id)
 
         if estado is not None:
-            statement = statement.where(
-                Order.estado == estado
-            )
+            statement = statement.where(Order.estado == estado)
 
         return db.scalar(statement) or 0
 
@@ -104,16 +85,14 @@ class OrderRepository:
     ) -> Order | None:
         """Obtiene un pedido por ID."""
 
-        statement = select(Order).where(
-            Order.id == order_id
-        )
+        statement = select(Order).where(Order.id == order_id)
 
         if for_update:
-            statement = statement.with_for_update().execution_options(populate_existing=True)
-        else:
-            statement = statement.options(
-                selectinload(Order.detalles)
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
             )
+        else:
+            statement = statement.options(selectinload(Order.detalles))
 
         return db.scalar(statement)
 
@@ -127,9 +106,7 @@ class OrderRepository:
         statement = (
             select(Order)
             .options(selectinload(Order.detalles))
-            .where(
-                Order.numero_pedido == numero_pedido
-            )
+            .where(Order.numero_pedido == numero_pedido)
         )
 
         return db.scalar(statement)
@@ -228,6 +205,30 @@ class OrderRepository:
 
         return db.get(Branch, branch_id)
 
+    def products_by_id(self, db, ids):
+        return {
+            p.id: p
+            for p in db.scalars(
+                select(Product)
+                .where(Product.id.in_(ids))
+                .order_by(Product.id)
+                .with_for_update(read=True)
+                .execution_options(populate_existing=True)
+            )
+        }
+
+    def locked_stock(self, db, branch, ids):
+        return {
+            i.producto_id: i
+            for i in db.scalars(
+                select(Inventory)
+                .where(Inventory.sucursal_id == branch, Inventory.producto_id.in_(ids))
+                .order_by(Inventory.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        }
+
     def get_product(
         self,
         db: Session,
@@ -253,7 +254,9 @@ class OrderRepository:
         )
 
         if for_update:
-            statement = statement.with_for_update().execution_options(populate_existing=True)
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
 
         return db.scalar(statement)
 

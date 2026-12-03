@@ -38,6 +38,14 @@ def create_payment(db, actor, data, key):
         sale = sale_for_order(db, actor, order)
     else:
         sale = get_sale(db, actor, data.venta_id, lock=True)
+    from app.modules.mobile.operations import info, permit
+
+    mobile = info(db, sale.pedido_id) if sale.pedido_id else None
+    if mobile:
+        if actor.rol_id == RoleID.EMPLEADO:
+            permit(db, actor, "gestionar_pedidos")
+        if data.metodo != mobile["oferta"]["metodo"] or data.metodo != "SPEI":
+            raise HTTPException(409, "Método incompatible con la cotización")
     if sale.vence_at is None:
         raise HTTPException(
             409, "Venta histórica sin reserva verificable; requiere conciliación"
@@ -82,6 +90,13 @@ def transition_payment(db, actor, payment_id, data):
     if actor.rol_id not in {RoleID.ADMINISTRADOR, RoleID.EMPLEADO}:
         raise HTTPException(403, "Sólo personal puede verificar pagos")
     payment, sale = get_payment(db, actor, payment_id, lock=True)
+    from app.modules.mobile.operations import info, event, ticket, permit
+    from app.modules.mobile.model import dispatch
+    from sqlalchemy import update
+
+    mobile = info(db, sale.pedido_id) if sale.pedido_id else None
+    if mobile and actor.rol_id == RoleID.EMPLEADO:
+        permit(db, actor, "gestionar_pedidos")
     if payment.estado != "PENDIENTE":
         raise HTTPException(409, "El pago ya fue procesado")
     if payment.proveedor != "INTERNO":
@@ -101,10 +116,15 @@ def transition_payment(db, actor, payment_id, data):
             )
         if payment.monto != sale.total:
             raise HTTPException(409, "Importe inconsistente")
-        payment.paid_at = utcnow()
-        payment.confirmado_por = actor.id
         old = sale.estado
         sale.estado = "CONFIRMADA"
+        db.flush()
+        if sale.tipo == "FISICA":
+            from app.modules.pos.service import settle_reserved
+
+            settle_reserved(db, actor, sale, payment)
+        payment.paid_at = utcnow()
+        payment.confirmado_por = actor.id
         record(db, "VENTA", sale, actor, old, "Pago verificado manualmente")
         if sale.pedido_id:
             order = db.get(Order, sale.pedido_id)
@@ -120,6 +140,32 @@ def transition_payment(db, actor, payment_id, data):
                     "PENDIENTE",
                     "Pago verificado manualmente",
                 )
+    if mobile and data.estado == "APROBADO":
+        from sqlalchemy import insert
+        from app.modules.mobile.model import spei_evidence
+
+        if not payment.referencia:
+            raise HTTPException(409, "Se requiere referencia SPEI verificada")
+        db.execute(
+            insert(spei_evidence).values(
+                referencia=payment.referencia.strip().upper(), pago_id=payment.id
+            )
+        )
+        ticket(db, sale)
+        sale.vence_at = None
+        db.execute(
+            update(dispatch)
+            .where(dispatch.c.pedido_id == sale.pedido_id)
+            .values(fase="CONFIRMADO")
+        )
+        event(
+            db, actor, sale.pedido_id, mobile["fase"], "CONFIRMADO", "Pago verificado"
+        )
     payment.estado = data.estado
     record(db, "PAGO", payment, actor, "PENDIENTE", data.motivo)
+    if mobile and data.estado == "RECHAZADO":
+        from app.modules.sales.service import cancel_locked
+        from app.shared.commerce import CancelRequest
+
+        cancel_locked(db, actor, sale, CancelRequest(motivo="Pago móvil rechazado"))
     return PaymentResponse.model_validate(payment)

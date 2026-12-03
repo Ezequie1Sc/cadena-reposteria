@@ -1,6 +1,6 @@
 from html import escape
 from uuid import uuid4
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.modules.tickets.model import Ticket
 from app.modules.tickets.repository import get_ticket, for_sale
 from app.modules.tickets.schemas import TicketResponse
@@ -11,25 +11,97 @@ from app.shared.commerce import atomic
 
 
 def present(db, ticket, sale):
-    payments = list(
-        db.scalars(
-            select(Payment).where(Payment.venta_id == sale.id).order_by(Payment.id)
-        )
+    return present_page(db, [(ticket, sale)])[0]
+
+
+def present_page(db, pairs):
+    from collections import defaultdict
+    from app.modules.pos.model import receipt, refund
+    from app.modules.mobile.model import quote, dispatch
+
+    if not pairs:
+        return []
+    sale_ids = [sale.id for _, sale in pairs]
+    order_ids = [sale.pedido_id for _, sale in pairs if sale.pedido_id is not None]
+    branch_names = dict(
+        db.execute(
+            select(Branch.id, Branch.nombre).where(
+                Branch.id.in_({s.sucursal_id for _, s in pairs})
+            )
+        ).all()
     )
+    payments = defaultdict(list)
+    for payment, name in db.execute(
+        select(Payment, PaymentMethod.nombre)
+        .join(PaymentMethod)
+        .where(Payment.venta_id.in_(sale_ids))
+        .order_by(Payment.id)
+    ):
+        payments[payment.venta_id].append((payment, name))
+    receipts = {
+        row.venta_id: row
+        for row in db.execute(select(receipt).where(receipt.c.venta_id.in_(sale_ids)))
+    }
+    returns = (
+        dict(
+            db.execute(
+                select(refund.c.venta_id, func.sum(refund.c.importe))
+                .where(refund.c.venta_id.in_(sale_ids))
+                .group_by(refund.c.venta_id)
+            ).all()
+        )
+        if receipts
+        else {}
+    )
+    mobile = (
+        {
+            row["pedido_id"]: row
+            for row in db.execute(
+                select(dispatch, quote.c.oferta)
+                .join(quote)
+                .where(dispatch.c.pedido_id.in_(order_ids))
+            ).mappings()
+        }
+        if order_ids
+        else {}
+    )
+    return [
+        _document(
+            ticket,
+            sale,
+            payments[sale.id],
+            receipts.get(sale.id),
+            mobile.get(sale.pedido_id),
+            returns.get(sale.id, 0),
+            branch_names[sale.sucursal_id],
+        )
+        for ticket, sale in pairs
+    ]
+
+
+def _document(ticket, sale, pairs, pos, mobile, returned, branch_name):
+    payments = [p for p, _ in pairs]
     return TicketResponse(
+        modalidad=mobile["oferta"]["modalidad"] if mobile else None,
+        costo_envio=mobile["oferta"]["envio"] if mobile else None,
+        comercio=pos.comercio if pos else None,
+        empleado=pos.empleado if pos else None,
+        sesion_id=pos.sesion_id if pos else None,
+        efectivo_recibido=pos.recibido
+        if pos
+        else mobile["recibido"]
+        if mobile
+        else None,
+        cambio=pos.cambio if pos else mobile["cambio"] if mobile else None,
         id=ticket.id,
         numero_ticket=ticket.numero_ticket,
         fecha_emision=ticket.fecha_emision,
         venta=sale,
-        metodos={
-            m.id: m.nombre
-            for m in db.scalars(
-                select(PaymentMethod).where(
-                    PaymentMethod.id.in_([p.metodo_pago_id for p in payments])
-                )
-            )
-        },
-        sucursal_nombre=db.get(Branch, sale.sucursal_id).nombre,
+        metodos={p.metodo_pago_id: name for p, name in pairs},
+        devolucion_acumulada=returned
+        if pos
+        else sum(p.monto for p in payments if p.estado == "REEMBOLSADO"),
+        sucursal_nombre=pos.sucursal if pos else branch_name,
         pagos=payments,
         pagado=sale.estado == "CONFIRMADA"
         and any(p.estado == "APROBADO" for p in payments),
@@ -63,9 +135,9 @@ def printable(ticket):
     )
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>{escape(ticket.numero_ticket)}</title>
     <style>body{{font:16px sans-serif;max-width:760px;margin:2rem auto}}table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd}}@media print{{body{{margin:0}}}}</style>
-    <h1>Ticket {escape(ticket.numero_ticket)}</h1><p>{escape(ticket.sucursal_nombre)} · {ticket.fecha_emision.isoformat()}</p>
-    <p>Venta {ticket.venta.id} · Pedido {ticket.venta.pedido_id or "No aplica"} · Estado {ticket.venta.estado}</p>
+    <p>{escape(ticket.comercio or "")} · {escape(ticket.empleado or "")}</p><h1>Ticket {escape(ticket.numero_ticket)}</h1><p>{escape(ticket.sucursal_nombre)} · {ticket.fecha_emision.isoformat()}</p>
+    <p>Venta {escape(ticket.venta.numero_venta)} · Pedido {ticket.venta.pedido_id or "No aplica"} · Estado {ticket.venta.estado}</p>
     <h2>{"PAGADO" if ticket.pagado else "NO PAGADO / CANCELADO"}</h2>
     <table><tr><th>Producto</th><th>Cantidad</th><th>Precio MXN</th><th>Importe MXN</th></tr>{rows}</table>
-    <p>Subtotal: {ticket.venta.subtotal:.2f} · Descuento: {ticket.venta.descuento:.2f} · Total: {ticket.venta.total:.2f} MXN</p>
-    <ul>{payments}</ul><p>{ticket.aviso}</p></html>"""
+    <p>{escape(ticket.modalidad or "")} · Envío: {ticket.costo_envio or 0:.2f} MXN</p><p>Subtotal: {ticket.venta.subtotal:.2f} · Descuento: {ticket.venta.descuento:.2f} · Total: {ticket.venta.total:.2f} MXN</p>
+    {f"<p>Recibido: {ticket.efectivo_recibido:.2f} · Cambio: {ticket.cambio:.2f} MXN</p>" if ticket.cambio is not None else ""}<p>Devoluciones registradas: {ticket.devolucion_acumulada:.2f} MXN</p><ul>{payments}</ul><p>{ticket.aviso}</p></html>"""
