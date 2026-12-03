@@ -1,4 +1,3 @@
-
 import os
 import sys
 from pathlib import Path
@@ -44,13 +43,15 @@ try:
         print(f"RLS configurado: {data['rls_config']}")
         print(f"Puede omitir RLS: {data['puede_omitir_rls']}")
         print(f"Superusuario: {data['superusuario']}")
-        owned = connection.execute(text("""
+        owned = connection.execute(
+            text("""
             SELECT count(*) FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
               AND pg_get_userbyid(c.relowner) = current_user
               AND c.relrowsecurity AND NOT c.relforcerowsecurity
-        """)).scalar_one()
+        """)
+        ).scalar_one()
         print(f"Tablas propias con RLS no forzado: {owned}")
         print("RLS=on no demuestra aislamiento por usuario de la API.")
         print("================================\n")
@@ -62,3 +63,20 @@ except Exception as error:
 finally:
     if "engine" in locals():
         engine.dispose()
+
+# Diagnóstico de membresías reales y privilegios heredados, sin leer datos de negocio.
+with create_engine(DATABASE_URL, hide_parameters=True).connect() as db:
+    for row in db.execute(
+        text("""
+        SELECT r.rolname,
+          has_schema_privilege(r.oid,'gestion_interna','USAGE') AS uso_interno,
+          (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='gestion_interna' AND c.relkind IN ('r','p')
+             AND has_table_privilege(r.oid,c.oid,'SELECT, INSERT, UPDATE, DELETE')) AS tablas,
+          (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='gestion_interna' AND c.relkind='S'
+             AND has_sequence_privilege(r.oid,c.oid,'USAGE,SELECT,UPDATE')) AS secuencias
+        FROM pg_roles r WHERE r.rolname IN ('anon','authenticated',current_user)
+    """)
+    ):
+        print(row._mapping)

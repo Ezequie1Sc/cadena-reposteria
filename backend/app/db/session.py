@@ -1,4 +1,3 @@
-
 from collections.abc import Generator
 
 from sqlalchemy import create_engine
@@ -15,9 +14,11 @@ engine = create_engine(
     settings.database_url,
     hide_parameters=True,
     pool_pre_ping=True,
-    pool_recycle=300,
-    pool_size=5,
-    max_overflow=5,
+    pool_recycle=settings.db_pool_recycle,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+    pool_timeout=settings.db_pool_timeout,
+    connect_args={"prepare_threshold": None} if settings.db_transaction_pooler else {},
 )
 
 SessionLocal = sessionmaker(

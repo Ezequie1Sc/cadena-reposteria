@@ -1,4 +1,3 @@
-
 """Punto de entrada principal de la API."""
 
 from pathlib import Path
@@ -64,19 +63,16 @@ app = FastAPI(
         "API para administrar ventas, inventario, "
         "sucursales y pagos de una cadena de repostería."
     ),
-    version="1.0.0",
+    version="3.2.0",
     debug=settings.debug,
     docs_url="/docs"
-    if settings.docs_enabled
-    and settings.app_env not in {"production", "staging"}
+    if settings.docs_enabled and settings.app_env not in {"production", "staging"}
     else None,
     redoc_url="/redoc"
-    if settings.docs_enabled
-    and settings.app_env not in {"production", "staging"}
+    if settings.docs_enabled and settings.app_env not in {"production", "staging"}
     else None,
     openapi_url="/openapi.json"
-    if settings.docs_enabled
-    and settings.app_env not in {"production", "staging"}
+    if settings.docs_enabled and settings.app_env not in {"production", "staging"}
     else None,
 )
 
@@ -111,12 +107,7 @@ app.add_middleware(
 # RECURSOS ESTÁTICOS DE CORREOS
 # ============================================================
 
-EMAIL_ASSETS_DIRECTORY = (
-    Path(__file__).resolve().parent
-    / "static"
-    / "emails"
-    / "png"
-)
+EMAIL_ASSETS_DIRECTORY = Path(__file__).resolve().parent / "static" / "emails" / "png"
 
 app.mount(
     "/static/emails/png",
@@ -142,22 +133,32 @@ app.include_router(auth_router)
 # REGISTRO DE MÓDULOS
 # ============================================================
 
-app.include_router(products_router)
-app.include_router(categories_router)
-app.include_router(branches_router)
+from app.core.permissions import operational_permission
+
+catalog_access = [operational_permission("vender", "operar_caja", "gestionar_pedidos")]
+app.include_router(products_router, dependencies=catalog_access)
+app.include_router(categories_router, dependencies=catalog_access)
+app.include_router(branches_router, dependencies=catalog_access)
 app.include_router(customers_router)
 app.include_router(staff_router)
 app.include_router(users_router)
-app.include_router(inventory_router)
-app.include_router(orders_router)
-app.include_router(sales_router)
-app.include_router(payments_router)
-app.include_router(tickets_router)
-app.include_router(invoices_router)
+app.include_router(inventory_router, dependencies=catalog_access)
+app.include_router(
+    orders_router, dependencies=[operational_permission("gestionar_pedidos")]
+)
+app.include_router(sales_router, dependencies=[operational_permission("vender")])
+app.include_router(
+    payments_router,
+    dependencies=[operational_permission("vender", "gestionar_pedidos")],
+)
+app.include_router(
+    tickets_router, dependencies=[operational_permission("vender", "gestionar_pedidos")]
+)
+app.include_router(invoices_router, dependencies=[operational_permission("vender")])
 app.include_router(reports_router)
 app.include_router(orders_customer_routes)
 app.include_router(customers_self_routes)
-app.include_router(branches_proximity_routes)
+app.include_router(branches_proximity_routes, dependencies=catalog_access)
 
 
 # ============================================================
@@ -182,12 +183,13 @@ if settings.administracion_habilitada:
         company.router,
         images.router,
     ):
-        app.include_router(administrative_router)
+        app.include_router(administrative_router, dependencies=catalog_access)
 
 
 # ============================================================
 # ENDPOINT PRINCIPAL
 # ============================================================
+
 
 @app.get("/", tags=["Inicio"])
 def root():
@@ -197,3 +199,14 @@ def root():
         "message": "Sistema de Gestión de Repostería",
         "status": "ok",
     }
+
+
+from app.modules.pos.routes import router as pos_router
+
+app.include_router(
+    pos_router, dependencies=[operational_permission("vender", "operar_caja")]
+)
+
+from app.modules.mobile.routes import router as mobile_router
+
+app.include_router(mobile_router)

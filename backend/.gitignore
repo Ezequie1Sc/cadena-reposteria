@@ -1,4 +1,4 @@
-# ==========================================
+﻿# ==========================================
 # Private configuration and credentials
 # ==========================================
 .env
@@ -56,3 +56,14 @@ build/
 pytest-results.xml
 docs/implementation/evidence/
 docs/security/evidence/
+# DulceGestion V3.2 - Required project files
+
+# Private backups
+*.backup
+*.bak
+*.dump
+*.p12
+*.pfx
+
+!/*.md
+!/scripts/fresh_baseline.sql

@@ -21,7 +21,18 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request: Request, exc: SQLAlchemyError):
-        logger.error("Database operation failed: %s", type(exc).__name__)
+        code = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        logger.error(
+            "Database operation failed: %s sqlstate=%s", type(exc).__name__, code
+        )
+        if code in {"40001", "40P01", "55P03"}:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": "Conflicto concurrente. Consulta el estado antes de reintentar.",
+                    "codigo": "CONFLICTO_CONCURRENTE",
+                },
+            )
         return JSONResponse(
             status_code=503,
             content={
