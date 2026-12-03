@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.core.login import login_user
 from app.core.rate_limit import (
-    SessionFactory, enforce_credential_rate_limit,
+    SessionFactory,
+    enforce_credential_rate_limit,
     enforce_login_rate_limit,
     enforce_registration_rate_limit,
 )
@@ -50,7 +51,11 @@ class LoginRequest(BaseModel):
     def check_identifier(self):
         if not (self.identifier or self.email):
             raise ValueError("Indica tu username o correo")
-        if self.identifier and self.email and self.identifier.strip().lower() != self.email.strip().lower():
+        if (
+            self.identifier
+            and self.email
+            and self.identifier.strip().lower() != self.email.strip().lower()
+        ):
             raise ValueError("Los identificadores no coinciden")
         return self
 
@@ -129,8 +134,11 @@ def login(
 
     response.headers["Cache-Control"] = "no-store"
     if credentials.identifier is not None:
-        return TokenResponse(access_token=result.access_token, token_type=result.token_type,
-                             perfil=build_profile(db, result.user))
+        return TokenResponse(
+            access_token=result.access_token,
+            token_type=result.token_type,
+            perfil=build_profile(db, result.user),
+        )
     return TokenResponse(access_token=result.access_token, token_type=result.token_type)
 
 
@@ -182,15 +190,19 @@ def register_customer(
 
 
 @router.get("/me", response_model=SessionProfile)
-def session_profile(db: DbSession, actor: CurrentUser):
-    return build_profile(db, actor)
+def session_profile(db: DbSession, actor: CurrentUser, request: Request):
+    return build_profile(db, actor, getattr(request.state, "employee_context", None))
 
 
 def lock_current_user(db: Session, actor: User) -> User:
     # Valida otra vez la versión tras esperar el bloqueo de una operación sensible.
     version = actor.session_version
-    current = db.scalar(select(User).where(User.id == actor.id).with_for_update()
-                        .execution_options(populate_existing=True))
+    current = db.scalar(
+        select(User)
+        .where(User.id == actor.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if not current or not current.activo or current.session_version != version:
         raise authentication_error()
     return current
@@ -209,20 +221,38 @@ def update_profile(data: ProfilePatch, db: DbSession, actor: CurrentUser):
 
 class CodeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    identifier: str = Field(min_length=1, max_length=254, validation_alias=AliasChoices("username", "identifier"))
+    identifier: str = Field(
+        min_length=1,
+        max_length=254,
+        validation_alias=AliasChoices("username", "identifier"),
+    )
     codigo: str = Field(min_length=1, max_length=128, repr=False)
     password: NewPassword = Field(repr=False)
 
 
 @router.post("/activar-cuenta", status_code=204)
-def activate_account(data: CodeRequest, request: Request, db: DbSession, rate_limit_session_factory: RateLimitSessionFactory):
-    enforce_credential_rate_limit(request, data.identifier, "activar", rate_limit_session_factory)
+def activate_account(
+    data: CodeRequest,
+    request: Request,
+    db: DbSession,
+    rate_limit_session_factory: RateLimitSessionFactory,
+):
+    enforce_credential_rate_limit(
+        request, data.identifier, "activar", rate_limit_session_factory
+    )
     consume_code(db, data.identifier, data.codigo, data.password, "ACTIVACION")
 
 
 @router.post("/restablecer-contrasena", status_code=204)
-def reset_password(data: CodeRequest, request: Request, db: DbSession, rate_limit_session_factory: RateLimitSessionFactory):
-    enforce_credential_rate_limit(request, data.identifier, "restablecer", rate_limit_session_factory)
+def reset_password(
+    data: CodeRequest,
+    request: Request,
+    db: DbSession,
+    rate_limit_session_factory: RateLimitSessionFactory,
+):
+    enforce_credential_rate_limit(
+        request, data.identifier, "restablecer", rate_limit_session_factory
+    )
     consume_code(db, data.identifier, data.codigo, data.password, "RESTABLECIMIENTO")
 
 
@@ -233,9 +263,16 @@ class PasswordChange(BaseModel):
 
 
 @router.post("/cambiar-contrasena", status_code=204)
-def change_password(data: PasswordChange, request: Request, db: DbSession, actor: CurrentUser,
-                    rate_limit_session_factory: RateLimitSessionFactory):
-    enforce_credential_rate_limit(request, str(actor.id), "cambiar", rate_limit_session_factory)
+def change_password(
+    data: PasswordChange,
+    request: Request,
+    db: DbSession,
+    actor: CurrentUser,
+    rate_limit_session_factory: RateLimitSessionFactory,
+):
+    enforce_credential_rate_limit(
+        request, str(actor.id), "cambiar", rate_limit_session_factory
+    )
     user = lock_current_user(db, actor)
     if not verify_password(data.password_actual, user.password_hash):
         raise HTTPException(400, "No se pudo validar la contraseña actual")

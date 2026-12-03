@@ -69,7 +69,7 @@ def management_router(prefix, role, create_schema, patch_schema):
         ("revocar-sesiones", Account),
         ("codigo-activacion", Activation),
         ("restablecer-acceso", Recovery),
-    ]:
+    ] + ([("baja",Account)] if role==RoleID.EMPLEADO else []):
         api.add_api_route(
             "/{id}/" + action,
             action_endpoint(action),

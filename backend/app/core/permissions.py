@@ -5,7 +5,7 @@ import logging
 from app.core.roles import RoleID
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Request, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -33,7 +33,11 @@ def require_roles(*allowed_roles: RoleID):
         """Comprueba que el usuario tenga un rol autorizado."""
 
         if current_user.rol_id not in allowed_role_ids:
-            logging.getLogger(__name__).warning("RBAC_DENEGADO actor_id=%s rol_id=%s", current_user.id, current_user.rol_id)
+            logging.getLogger(__name__).warning(
+                "RBAC_DENEGADO actor_id=%s rol_id=%s",
+                current_user.id,
+                current_user.rol_id,
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=("No tienes permisos para realizar esta operación"),
@@ -74,17 +78,27 @@ def employee_branch_id(db: Session, actor: User, *, lock: bool = True) -> int | 
     from app.modules.employees.model import Employee
     from app.modules.branches.model import Branch
 
-    assignment = select(Employee.sucursal_id).join(Branch, Branch.id == Employee.sucursal_id).where(
-        Employee.usuario_id == actor.id,
-        Employee.activo.is_(True),
-        Branch.activo.is_(True),
+    assignment = (
+        select(Employee.sucursal_id)
+        .join(Branch, Branch.id == Employee.sucursal_id)
+        .where(
+            Employee.usuario_id == actor.id,
+            Employee.activo.is_(True),
+            Branch.activo.is_(True),
+        )
     )
     if lock:
         # Mismo orden que la reasignación administrativa: usuario y después empleado.
-        identity = select(User.id).where(
-            User.id == actor.id, User.activo.is_(True), User.rol_id == RoleID.EMPLEADO,
-            User.session_version == actor.session_version,
-        ).with_for_update(read=True)
+        identity = (
+            select(User.id)
+            .where(
+                User.id == actor.id,
+                User.activo.is_(True),
+                User.rol_id == RoleID.EMPLEADO,
+                User.session_version == actor.session_version,
+            )
+            .with_for_update(read=True)
+        )
         if db.scalar(identity) is None:
             raise authentication_error()
         assignment = assignment.with_for_update(read=True)
@@ -166,3 +180,20 @@ def require_customer_access(
     )
     if owned is None:
         raise HTTPException(status_code=403, detail="No tienes acceso a este cliente")
+
+
+def operational_permission(*permissions):
+    def check(actor: CurrentUser, request: Request, db: DbSession):
+        if actor.rol_id == RoleID.EMPLEADO:
+            from app.modules.staff.service import granted, access_row
+
+            if request.method in {"GET", "HEAD"}:
+                row = request.state.employee_context
+            else:
+                employee_branch_id(db, actor)
+                row = access_row(actor)
+            if not set(permissions).intersection(granted(row)):
+                raise HTTPException(403, "Permiso operativo insuficiente")
+        return actor
+
+    return Depends(check)
