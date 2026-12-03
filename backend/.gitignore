@@ -65,5 +65,4 @@ docs/security/evidence/
 *.p12
 *.pfx
 
-!/*.md
 !/scripts/fresh_baseline.sql
