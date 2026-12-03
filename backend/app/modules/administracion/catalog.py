@@ -38,6 +38,7 @@ class InitialStock(StrictModel):
 
 
 class ProductRegistration(StrictModel):
+    codigo_barras: str | None = Field(None,min_length=1,max_length=64)
     nombre: str = Field(min_length=2, max_length=150)
     descripcion: str | None = Field(None, max_length=4000)
     categoria_id: int = Field(gt=0)
@@ -66,8 +67,11 @@ def create_product(db, actor, data, key):
 
 
 def product_transaction(db, actor, data, key):
+    payload=data.model_dump(mode="json")
+    if payload.get("codigo_barras") is None:
+        payload.pop("codigo_barras",None)
     prior, digest = begin_idempotency(
-        db, actor, "alta_producto", key, data.model_dump(mode="json")
+        db, actor, "alta_producto", key, payload
     )
     if prior is None:
         if not row(
@@ -79,8 +83,8 @@ def product_transaction(db, actor, data, key):
         identifier, sku = reserve_code(db)
         execute(
             db,
-            """INSERT INTO public.productos (id,sku,categoria_id,nombre,descripcion,precio)
-                OVERRIDING SYSTEM VALUE VALUES (:id,:sku,:categoria_id,:nombre,:descripcion,:precio)""",
+            """INSERT INTO public.productos (id,sku,categoria_id,nombre,descripcion,precio,codigo_barras)
+                OVERRIDING SYSTEM VALUE VALUES (:id,:sku,:categoria_id,:nombre,:descripcion,:precio,:codigo_barras)""",
             id=identifier,
             sku=sku,
             **data.model_dump(exclude={"inventarios"}),
