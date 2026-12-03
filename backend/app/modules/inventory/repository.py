@@ -1,7 +1,6 @@
-
 """Repositorio de inventarios y movimientos."""
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.modules.inventory.model import (
@@ -19,27 +18,40 @@ class InventoryRepository:
         sucursal_id: int | None = None,
         producto_id: int | None = None,
         solo_bajo_stock: bool = False,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[Inventory]:
+        stmt = (
+            self.filtered(sucursal_id, producto_id, solo_bajo_stock)
+            .order_by(Inventory.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(db.scalars(stmt).all())
+
+    def count(self, db, **filters):
+        return db.scalar(
+            select(func.count()).select_from(self.filtered(**filters).subquery())
+        )
+
+    def filtered(
+        self,
+        sucursal_id: int | None = None,
+        producto_id: int | None = None,
+        solo_bajo_stock: bool = False,
+    ):
         statement = select(Inventory)
 
         if sucursal_id is not None:
-            statement = statement.where(
-                Inventory.sucursal_id == sucursal_id
-            )
+            statement = statement.where(Inventory.sucursal_id == sucursal_id)
 
         if producto_id is not None:
-            statement = statement.where(
-                Inventory.producto_id == producto_id
-            )
+            statement = statement.where(Inventory.producto_id == producto_id)
 
         if solo_bajo_stock:
-            statement = statement.where(
-                Inventory.cantidad <= Inventory.stock_minimo
-            )
+            statement = statement.where(Inventory.cantidad <= Inventory.stock_minimo)
 
-        statement = statement.order_by(Inventory.id)
-
-        return list(db.scalars(statement).all())
+        return statement
 
     def get_by_id(
         self,
@@ -48,12 +60,12 @@ class InventoryRepository:
         *,
         for_update: bool = False,
     ) -> Inventory | None:
-        statement = select(Inventory).where(
-            Inventory.id == inventory_id
-        )
+        statement = select(Inventory).where(Inventory.id == inventory_id)
 
         if for_update:
-            statement = statement.with_for_update().execution_options(populate_existing=True)
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
 
         return db.scalar(statement)
 
@@ -71,7 +83,9 @@ class InventoryRepository:
         )
 
         if for_update:
-            statement = statement.with_for_update().execution_options(populate_existing=True)
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
 
         return db.scalar(statement)
 
@@ -111,9 +125,12 @@ class InventoryRepository:
         db: Session,
         inventory: Inventory,
         cantidad: int,
+        *,
+        flush: bool = True,
     ) -> Inventory:
         inventory.cantidad = cantidad
-        db.flush()
+        if flush:
+            db.flush()
 
         return inventory
 
@@ -130,8 +147,11 @@ class InventoryRepository:
         usuario_id: int | None = None,
         cantidad_anterior: int | None = None,
         cantidad_nueva: int | None = None,
+        flush: bool = True,
     ) -> InventoryMovement:
-        movement = InventoryMovement(cantidad_anterior=cantidad_anterior, cantidad_nueva=cantidad_nueva,
+        movement = InventoryMovement(
+            cantidad_anterior=cantidad_anterior,
+            cantidad_nueva=cantidad_nueva,
             inventario_id=inventario_id,
             tipo=tipo,
             cantidad=cantidad,
@@ -142,7 +162,8 @@ class InventoryRepository:
         )
 
         db.add(movement)
-        db.flush()
+        if flush:
+            db.flush()
 
         return movement
 
@@ -156,9 +177,7 @@ class InventoryRepository:
     ) -> list[InventoryMovement]:
         statement = (
             select(InventoryMovement)
-            .where(
-                InventoryMovement.inventario_id == inventario_id
-            )
+            .where(InventoryMovement.inventario_id == inventario_id)
             .order_by(
                 InventoryMovement.created_at.desc(),
                 InventoryMovement.id.desc(),

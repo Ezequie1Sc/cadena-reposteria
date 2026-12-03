@@ -1,4 +1,3 @@
-
 """Lógica de negocio para inventarios por sucursal."""
 
 from fastapi import HTTPException
@@ -99,19 +98,28 @@ class InventoryService:
         sucursal_id: int | None = None,
         producto_id: int | None = None,
         solo_bajo_stock: bool = False,
+        limit: int = 100,
+        offset: int = 0,
     ) -> InventoryListResponse:
         inventories = inventory_repository.get_all(
             db,
             sucursal_id=sucursal_id,
             producto_id=producto_id,
             solo_bajo_stock=solo_bajo_stock,
+            limit=limit,
+            offset=offset,
         )
 
         return InventoryListResponse(
-            total=len(inventories),
-            inventarios=[
-                self._response(item) for item in inventories
-            ],
+            total=len(inventories)
+            if not offset and len(inventories) < limit
+            else inventory_repository.count(
+                db,
+                sucursal_id=sucursal_id,
+                producto_id=producto_id,
+                solo_bajo_stock=solo_bajo_stock,
+            ),
+            inventarios=[self._response(item) for item in inventories],
         )
 
     def get_by_id(
@@ -239,7 +247,8 @@ class InventoryService:
                 inventario_id=inventory.id,
                 tipo=movement_type.value,
                 cantidad=abs(delta),
-                cantidad_anterior=new_quantity-delta, cantidad_nueva=new_quantity,
+                cantidad_anterior=new_quantity - delta,
+                cantidad_nueva=new_quantity,
                 motivo=motivo,
                 referencia_tipo=referencia_tipo,
                 referencia_id=referencia_id,
@@ -344,14 +353,14 @@ class InventoryService:
                 data.cantidad_final,
             )
 
-
             inventory_repository.create_movement(
                 db,
                 inventario_id=inventory.id,
                 tipo=MovementType.AJUSTE.value,
                 cantidad=abs(difference),
                 motivo=data.motivo,
-                cantidad_anterior=data.cantidad_final-difference, cantidad_nueva=data.cantidad_final,
+                cantidad_anterior=data.cantidad_final - difference,
+                cantidad_nueva=data.cantidad_final,
                 usuario_id=usuario_id,
             )
 
@@ -393,30 +402,23 @@ class InventoryService:
                 data.sucursal_destino_id,
             )
 
-            destination_info = (
-                inventory_repository.get_by_product_and_branch(
-                    db,
-                    source_info.producto_id,
-                    data.sucursal_destino_id,
-                )
+            destination_info = inventory_repository.get_by_product_and_branch(
+                db,
+                source_info.producto_id,
+                data.sucursal_destino_id,
             )
 
             if destination_info is None:
                 raise HTTPException(
                     status_code=404,
-                    detail=(
-                        "No existe inventario del producto "
-                        "en la sucursal destino"
-                    ),
+                    detail=("No existe inventario del producto en la sucursal destino"),
                 )
 
             # Bloquear siempre en orden de ID para evitar
             # interbloqueos entre traspasos opuestos.
             locked = {}
 
-            for item_id in sorted(
-                (inventory_id, destination_info.id)
-            ):
+            for item_id in sorted((inventory_id, destination_info.id)):
                 locked[item_id] = self._require_inventory(
                     db,
                     item_id,
@@ -452,7 +454,8 @@ class InventoryService:
                 tipo=MovementType.TRASPASO.value,
                 cantidad=data.cantidad,
                 motivo=data.motivo or "Salida por traspaso",
-                cantidad_anterior=source.cantidad+data.cantidad, cantidad_nueva=source.cantidad,
+                cantidad_anterior=source.cantidad + data.cantidad,
+                cantidad_nueva=source.cantidad,
                 referencia_tipo="INVENTARIO_DESTINO",
                 referencia_id=destination.id,
                 usuario_id=usuario_id,
@@ -464,7 +467,8 @@ class InventoryService:
                 tipo=MovementType.TRASPASO.value,
                 cantidad=data.cantidad,
                 motivo=data.motivo or "Entrada por traspaso",
-                cantidad_anterior=destination.cantidad-data.cantidad, cantidad_nueva=destination.cantidad,
+                cantidad_anterior=destination.cantidad - data.cantidad,
+                cantidad_nueva=destination.cantidad,
                 referencia_tipo="INVENTARIO_ORIGEN",
                 referencia_id=source.id,
                 usuario_id=usuario_id,
@@ -503,8 +507,7 @@ class InventoryService:
         return InventoryMovementListResponse(
             total=len(movements),
             movimientos=[
-                InventoryMovementResponse.model_validate(item)
-                for item in movements
+                InventoryMovementResponse.model_validate(item) for item in movements
             ],
         )
 

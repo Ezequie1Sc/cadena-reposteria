@@ -1,4 +1,3 @@
-
 """Endpoints protegidos para la gestión de inventarios."""
 
 import logging
@@ -8,7 +7,12 @@ from fastapi import APIRouter, HTTPException, Path, Query, status
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.auth import DbSession
-from app.core.permissions import AdminUser, StaffUser, scope_branch, require_inventory_access
+from app.core.permissions import (
+    AdminUser,
+    StaffUser,
+    scope_branch,
+    require_inventory_access,
+)
 from app.modules.inventory.schemas import (
     InventoryAdjustmentCreate,
     InventoryCreate,
@@ -44,10 +48,14 @@ def list_inventories(
     sucursal_id: Annotated[int | None, Query(gt=0)] = None,
     producto_id: Annotated[int | None, Query(gt=0)] = None,
     solo_bajo_stock: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InventoryListResponse:
     try:
         sucursal_id = scope_branch(db, staff, sucursal_id)
         return inventory_service.get_all(
+            limit=limit,
+            offset=offset,
             db=db,
             sucursal_id=sucursal_id,
             producto_id=producto_id,

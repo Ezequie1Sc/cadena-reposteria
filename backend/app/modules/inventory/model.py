@@ -4,6 +4,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -63,6 +64,8 @@ class Inventory(Base):
         default=0,
         server_default="0",
     )
+
+    asignado: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true", default=True)
 
     stock_minimo: Mapped[int] = mapped_column(
         Integer,
