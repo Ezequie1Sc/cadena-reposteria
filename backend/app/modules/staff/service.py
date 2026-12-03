@@ -6,7 +6,9 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
+from app.modules.pos.model import access
+from sqlalchemy import insert, update
 
 from app.core.roles import RoleID, catalog_role_active
 from app.modules.administracion.common import reserve_code
@@ -18,17 +20,73 @@ from app.modules.users.model import User
 from app.modules.staff.schemas import Account
 
 
-def state(user):
+PERMISSIONS = ("vender", "operar_caja", "gestionar_pedidos", "repartir")
+
+
+def granted(row):
+    return [
+        p
+        for p in PERMISSIONS
+        if row and not row.baja and not row.suspendido and row._mapping[p]
+    ]
+
+
+def require_free(db, employee):
+    from app.modules.pos.model import shift
+    from app.modules.mobile.model import dispatch
+
+    if db.scalar(
+        select(shift.c.id)
+        .where(shift.c.empleado_id == employee.id, shift.c.cierre.is_(None))
+        .limit(1)
+    ):
+        raise HTTPException(409, "Cierra el turno antes del cambio")
+    if db.scalar(
+        select(dispatch.c.pedido_id)
+        .where(
+            dispatch.c.repartidor == employee.id,
+            (
+                dispatch.c.fase.not_in(["CANCELADO", "ENTREGADO"])
+                | dispatch.c.efectivo_pendiente
+            ),
+        )
+        .limit(1)
+    ):
+        raise HTTPException(
+            409, "Reasigna las entregas o concilia el efectivo pendiente"
+        )
+
+
+def access_row(user):
+    db = object_session(user)
+    if user.rol_id == RoleID.EMPLEADO and db is not None:
+        return db.execute(select(access).where(access.c.usuario_id == user.id)).first()
+    return None
+
+
+_MISSING = object()
+
+
+def state(user, row=_MISSING):
+    if row is _MISSING:
+        row = access_row(user)
+    if row and row.baja:
+        return "BAJA"
+    if row and row.suspendido:
+        return "SUSPENDIDO"
     if user.activo:
         return "ACTIVO"
     return "PENDIENTE_ACTIVACION" if user.password_hash is None else "SUSPENDIDO"
 
 
-def public_account(user, employee):
+def public_account(user, employee, grants=_MISSING):
+    if grants is _MISSING:
+        grants = access_row(user) if employee else None
     return Account(
+        permisos=granted(grants) if employee else [],
         usuario_id=user.id,
         rol=RoleID(user.rol_id).name,
-        estado=state(user),
+        estado=state(user, grants),
         username=user.username,
         nombre=user.nombre,
         apellido=user.apellido,
@@ -130,7 +188,7 @@ def create(db, actor, role, data):
         if role == RoleID.EMPLEADO:
             require_branch(db, data.sucursal_id)
         user = User(
-            **data.model_dump(exclude={"sucursal_id", "puesto"}),
+            **data.model_dump(exclude={"sucursal_id", "puesto", "rol", "permisos"}),
             rol_id=role,
             activo=False,
             password_hash=None,
@@ -139,6 +197,12 @@ def create(db, actor, role, data):
         db.flush()
         employee = create_employee(db, user, data) if role == RoleID.EMPLEADO else None
         record_event(db, actor.id, user.id, f"ALTA_{role.name}")
+        if employee:
+            db.execute(
+                insert(access).values(
+                    usuario_id=user.id, **{p: p in data.permisos for p in PERMISSIONS}
+                )
+            )
         return generate(db, actor, user, employee, "ACTIVACION")
 
 
@@ -155,7 +219,7 @@ def staff_query(role):
 def list_accounts(db, role, busqueda, estado, sucursal_id, offset, limit):
     query = staff_query(role)
     if busqueda:
-        columns = [User.nombre, User.apellido, User.username]
+        columns = [User.nombre, User.apellido, User.username, User.email]
         if role == RoleID.EMPLEADO:
             columns.append(Employee.numero_empleado)
         query = query.where(
@@ -167,14 +231,30 @@ def list_accounts(db, role, busqueda, estado, sucursal_id, offset, limit):
             (User.password_hash.is_(None), "PENDIENTE_ACTIVACION"),
             else_="SUSPENDIDO",
         )
+        if role == RoleID.EMPLEADO:
+            query = query.outerjoin(access, access.c.usuario_id == User.id)
+            expr = case(
+                (access.c.baja, "BAJA"), (access.c.suspendido, "SUSPENDIDO"), else_=expr
+            )
         query = query.where(expr == estado)
     if sucursal_id is not None:
         query = query.where(Employee.sucursal_id == sucursal_id)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
-    records = db.execute(query.order_by(User.id).offset(offset).limit(limit))
+    records = db.execute(query.order_by(User.id).offset(offset).limit(limit)).all()
+    ids = [user.id for user, employee in records if employee]
+    permissions = (
+        {
+            row.usuario_id: row
+            for row in db.execute(select(access).where(access.c.usuario_id.in_(ids)))
+        }
+        if ids
+        else {}
+    )
     return {
         "total": total,
-        "items": [public_account(user, emp) for user, emp in records],
+        "items": [
+            public_account(user, emp, permissions.get(user.id)) for user, emp in records
+        ],
     }
 
 
@@ -203,6 +283,27 @@ def patch(db, actor, role, identifier, data):
     with write_transaction(db, actor, role):
         user, employee = get_account(db, role, identifier, lock=True)
         changes = data.model_dump(exclude_unset=True)
+        if employee and state(user) == "BAJA":
+            raise HTTPException(409, "Empleado dado de baja")
+        if employee and (
+            changes.get("sucursal_id", employee.sucursal_id) != employee.sucursal_id
+            or (
+                "permisos" in changes
+                and set(granted(access_row(user))) - changes["permisos"]
+            )
+        ):
+            require_free(db, employee)
+        if "permisos" in changes:
+            values = changes.pop("permisos")
+            row = access_row(user)
+            stmt = (
+                update(access).where(access.c.usuario_id == user.id)
+                if row
+                else insert(access).values(usuario_id=user.id)
+            )
+            db.execute(stmt.values(**{p: p in values for p in PERMISSIONS}))
+            user.session_version += 1
+            record_event(db, actor.id, user.id, "CAMBIO_PERMISOS")
         if "sucursal_id" in changes:
             branch = changes.pop("sucursal_id")
             require_branch(db, branch)
@@ -224,6 +325,54 @@ def change_access(db, actor, role, identifier, action):
     with write_transaction(db, actor, role):
         user, employee = get_account(db, role, identifier, lock=True)
         current = state(user)
+        if role == RoleID.EMPLEADO:
+            from app.modules.pos.model import access
+            from sqlalchemy import insert, update
+
+            row = db.execute(
+                select(access).where(access.c.usuario_id == user.id)
+            ).first()
+            if row and row.baja:
+                raise HTTPException(409, "Empleado dado de baja")
+            if action in {"baja", "suspender"}:
+                require_free(db, employee)
+            if action == "baja":
+                stmt = (
+                    update(access).where(access.c.usuario_id == user.id)
+                    if row
+                    else insert(access).values(usuario_id=user.id)
+                )
+                db.execute(stmt.values(baja=True))
+                invalidate_codes(db, user)
+                user.activo = employee.activo = False
+                user.session_version += 1
+                record_event(db, actor.id, user.id, "BAJA_EMPLEADO")
+                return public_account(user, employee)
+            if action == "suspender" and current == "PENDIENTE_ACTIVACION":
+                stmt = (
+                    update(access).where(access.c.usuario_id == user.id)
+                    if row
+                    else insert(access).values(usuario_id=user.id)
+                )
+                db.execute(stmt.values(suspendido=True))
+                user.session_version += 1
+                invalidate_codes(db, user)
+                record_event(db, actor.id, user.id, "SUSPENDER")
+                return public_account(user, employee)
+            if (
+                action == "reactivar"
+                and row
+                and row.suspendido
+                and user.password_hash is None
+            ):
+                db.execute(
+                    update(access)
+                    .where(access.c.usuario_id == user.id)
+                    .values(suspendido=False)
+                )
+                user.session_version += 1
+                record_event(db, actor.id, user.id, "REACTIVAR")
+                return public_account(user, employee)
         if actor.id == user.id and action in {"suspender", "restablecer-acceso"}:
             raise HTTPException(409, "Esta operación requiere otro administrador")
         if action == "codigo-activacion":

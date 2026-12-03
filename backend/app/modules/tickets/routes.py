@@ -1,12 +1,13 @@
 from typing import Annotated
 from fastapi import APIRouter, Path
 from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import selectinload
 from sqlalchemy import select
 from app.core.auth import DbSession, CurrentUser
 from app.modules.sales.model import Sale
 from app.modules.tickets.model import Ticket
 from app.modules.tickets.schemas import TicketResponse
-from app.modules.tickets.service import generate, retrieve, printable, present
+from app.modules.tickets.service import generate, retrieve, printable, present_page
 from app.shared.commerce import Limit, Offset, scope_query, page
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
@@ -21,12 +22,14 @@ def create(sale_id: ID, db: DbSession, actor: CurrentUser):
 @router.get("", response_model=list[TicketResponse])
 def listing(db: DbSession, actor: CurrentUser, limit: Limit = 20, offset: Offset = 0):
     stmt = scope_query(
-        db, actor, select(Ticket).join(Sale, Sale.id == Ticket.venta_id), Sale
+        db,
+        actor,
+        select(Ticket, Sale)
+        .join(Sale, Sale.id == Ticket.venta_id)
+        .options(selectinload(Sale.detalles)),
+        Sale,
     ).order_by(Ticket.id.desc())
-    return [
-        present(db, t, db.get(Sale, t.venta_id))
-        for t in page(db, stmt, limit, offset)[1]
-    ]
+    return present_page(db, db.execute(stmt.limit(limit).offset(offset)).all())
 
 
 @router.get("/{ticket_id}", response_model=TicketResponse)
@@ -46,3 +49,12 @@ def download(ticket_id: ID, db: DbSession, actor: CurrentUser):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/{ticket_id}/descargar", response_class=HTMLResponse)
+def descargar(ticket_id: ID, db: DbSession, actor: CurrentUser):
+    response = download(ticket_id, db, actor)
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="ticket-{ticket_id}.html"'
+    )
+    return response

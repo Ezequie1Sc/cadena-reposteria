@@ -88,8 +88,9 @@ def get_current_user(
 
     from app.modules.administracion.access import check_employee_session
 
-    check_employee_session(db, user)
+    employee_context = check_employee_session(db, user)
     if request is not None:
+        request.state.employee_context = employee_context
         request.state.authenticated_at = claims["iat"]
     return user
 

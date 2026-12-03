@@ -13,6 +13,7 @@ from app.modules.users.model import User
 
 class SessionProfile(BaseModel):
     id: int
+    permisos: list[str] = []
     rol_id: int
     rol: str
     nombre: str
@@ -29,7 +30,9 @@ class SessionProfile(BaseModel):
     sucursal_id: int | None
 
 
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Name = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
 
 
 class ProfilePatch(BaseModel):
@@ -40,26 +43,61 @@ class ProfilePatch(BaseModel):
 
     @model_validator(mode="after")
     def valid_patch(self):
-        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set - {"telefono"}):
+        if not self.model_fields_set or any(
+            getattr(self, k) is None for k in self.model_fields_set - {"telefono"}
+        ):
             raise ValueError("Se requieren datos personales válidos")
         if self.telefono:
             self.telefono = self.telefono.strip() or None
         return self
 
 
-def build_profile(db: Session, actor: User) -> SessionProfile:
+def build_profile(db: Session, actor: User, employee_context=None) -> SessionProfile:
     customer_id = None
     employee = None
     if actor.rol_id == RoleID.CLIENTE:
-        customer_id = db.scalar(select(Customer.id).where(Customer.usuario_id == actor.id, Customer.activo.is_(True)))
+        customer_id = db.scalar(
+            select(Customer.id).where(
+                Customer.usuario_id == actor.id, Customer.activo.is_(True)
+            )
+        )
     elif actor.rol_id == RoleID.EMPLEADO:
-        employee = db.scalar(select(Employee).where(Employee.usuario_id == actor.id, Employee.activo.is_(True)))
+        employee = (
+            employee_context[0]
+            if employee_context is not None
+            else db.scalar(
+                select(Employee).where(
+                    Employee.usuario_id == actor.id, Employee.activo.is_(True)
+                )
+            )
+        )
         if employee is None:
             raise HTTPException(403, "Se requiere una asignación activa de sucursal")
-    return SessionProfile(id=actor.id, rol_id=actor.rol_id, rol=RoleID(actor.rol_id).name,
-                          nombre=actor.nombre, apellido=actor.apellido, username=actor.username,
-                          email=actor.email, telefono=actor.telefono, activo=actor.activo, estado="ACTIVO",
-                          cliente_id=customer_id, empleado_id=employee.id if employee else None,
-                          numero_empleado=employee.numero_empleado if employee else None,
-                          puesto=employee.puesto if employee else None,
-                          sucursal_id=employee.sucursal_id if employee else None)
+    from app.modules.staff.service import access_row
+
+    grants = (
+        employee_context
+        if employee_context is not None
+        else (access_row(actor) if employee else None)
+    )
+    from app.modules.staff.service import granted
+
+    permissions = granted(grants) if employee else []
+    return SessionProfile(
+        permisos=permissions,
+        id=actor.id,
+        rol_id=actor.rol_id,
+        rol=RoleID(actor.rol_id).name,
+        nombre=actor.nombre,
+        apellido=actor.apellido,
+        username=actor.username,
+        email=actor.email,
+        telefono=actor.telefono,
+        activo=actor.activo,
+        estado="ACTIVO",
+        cliente_id=customer_id,
+        empleado_id=employee.id if employee else None,
+        numero_empleado=employee.numero_empleado if employee else None,
+        puesto=employee.puesto if employee else None,
+        sucursal_id=employee.sucursal_id if employee else None,
+    )

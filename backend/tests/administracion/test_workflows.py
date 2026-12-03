@@ -213,7 +213,7 @@ def test_database_backstop_and_historical_conflict(api, factory):
     hire = api.post(
         "/empleados",
         headers=headers(key="old-app-guard"),
-        json={**HIRE, "username": "guard.caja"},
+        json={**HIRE, "username": "guard.caja", "email":"guard@example.org"},
     ).json()
     with pytest.raises(IntegrityError), factory.begin() as db:
         db.execute(
@@ -232,7 +232,7 @@ def test_database_backstop_and_historical_conflict(api, factory):
     r = api.post(
         "/empleados",
         headers=headers(key="collision-legacy"),
-        json={**HIRE, "username": "conflicto.caja"},
+        json={**HIRE, "username": "conflicto.caja", "email":"conflicto@example.org"},
     )
     assert r.status_code == 409
     assert (
@@ -248,7 +248,7 @@ def test_database_backstop_and_historical_conflict(api, factory):
     r = api.post(
         "/empleados",
         headers=headers(key="collision-legacy"),
-        json={**HIRE, "username": "conflicto.caja"},
+        json={**HIRE, "username": "conflicto.caja", "email":"conflicto@example.org"},
     )
     assert r.json()["numero_empleado"] == "EMP-10001"
 

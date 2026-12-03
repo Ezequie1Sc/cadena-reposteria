@@ -56,7 +56,8 @@ class EventResponse(ORMModel):
     recurso_id: int
     anterior: str | None
     estado: str
-    usuario_id: int
+    usuario_id: int | None
+    origen: str = "USUARIO"
     motivo: str | None
     created_at: datetime
 
@@ -155,7 +156,8 @@ def record(db, resource, obj, actor, previous=None, reason=None):
             recurso_id=obj.id,
             anterior=previous,
             estado=obj.estado,
-            usuario_id=actor.id,
+            usuario_id=actor.id if actor else None,
+            origen="USUARIO" if actor else "SISTEMA",
             motivo=reason,
         )
     )
@@ -181,7 +183,9 @@ def begin_idempotency(db, actor, operation, key, payload):
     # Serializa únicamente los reintentos de la misma operación sin bloquear usuarios.
     if db.get_bind().dialect.name == "postgresql":
         scope = json.dumps([actor.id, operation, key], separators=(",", ":"))
-        lock_key = int.from_bytes(sha256(scope.encode()).digest()[:8], "big", signed=True)
+        lock_key = int.from_bytes(
+            sha256(scope.encode()).digest()[:8], "big", signed=True
+        )
         db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
     digest = sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()

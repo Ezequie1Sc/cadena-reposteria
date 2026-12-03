@@ -1,4 +1,3 @@
-
 """Pruebas unitarias del servicio de inventarios, sin base de datos real."""
 
 from datetime import datetime, timezone
@@ -42,9 +41,7 @@ def db():
 
 @pytest.fixture
 def repository():
-    with patch(
-        "app.modules.inventory.service.inventory_repository"
-    ) as mock:
+    with patch("app.modules.inventory.service.inventory_repository") as mock:
         yield mock
 
 
@@ -82,9 +79,7 @@ def configure_active_entities(db):
         if model is Branch:
             return MagicMock(activo=True)
 
-        raise AssertionError(
-            f"Modelo inesperado: {model}"
-        )
+        raise AssertionError(f"Modelo inesperado: {model}")
 
     db.get.side_effect = get_entity
 
@@ -96,9 +91,7 @@ def configure_transfer(
 ):
     """Configura las consultas simuladas de un traspaso."""
 
-    repository.get_by_product_and_branch.return_value = (
-        destination
-    )
+    repository.get_by_product_and_branch.return_value = destination
 
     def get_inventory(
         db_session,
@@ -143,6 +136,8 @@ def test_get_all_with_filters(
         db,
         sucursal_id=20,
         producto_id=10,
+        limit=100,
+        offset=0,
         solo_bajo_stock=True,
     )
 
@@ -312,9 +307,7 @@ def test_create_rejects_duplicate(
 ):
     configure_active_entities(db)
 
-    repository.get_by_product_and_branch.return_value = (
-        inventory
-    )
+    repository.get_by_product_and_branch.return_value = inventory
 
     with pytest.raises(HTTPException) as error:
         service.create(
@@ -405,9 +398,7 @@ def test_update_minimum_stock_rolls_back_on_failure(
 ):
     repository.get_by_id.return_value = inventory
 
-    repository.update_minimum_stock.side_effect = (
-        RuntimeError("database failure")
-    )
+    repository.update_minimum_stock.side_effect = RuntimeError("database failure")
 
     with pytest.raises(RuntimeError):
         service.update_minimum_stock(
@@ -484,7 +475,8 @@ def test_entry_and_exit(
         inventario_id=1,
         tipo=movement_type.value,
         cantidad=quantity,
-        cantidad_anterior=15, cantidad_nueva=expected,
+        cantidad_anterior=15,
+        cantidad_nueva=expected,
         motivo="Control",
         referencia_tipo=None,
         referencia_id=None,
@@ -532,9 +524,7 @@ def test_entry_rolls_back_if_movement_fails(
 
     repository.get_by_id.return_value = inventory
 
-    repository.create_movement.side_effect = (
-        RuntimeError("movement failure")
-    )
+    repository.create_movement.side_effect = RuntimeError("movement failure")
 
     with pytest.raises(RuntimeError):
         service.register_entry(
@@ -583,7 +573,8 @@ def test_register_sale_records_reference(
         inventario_id=1,
         tipo="VENTA",
         cantidad=3,
-        cantidad_anterior=15, cantidad_nueva=12,
+        cantidad_anterior=15,
+        cantidad_nueva=12,
         motivo="Venta de producto",
         referencia_tipo="VENTA",
         referencia_id=50,
@@ -663,7 +654,8 @@ def test_adjust_stock(
         inventario_id=1,
         tipo="AJUSTE",
         cantidad=movement_quantity,
-        cantidad_anterior=15, cantidad_nueva=final_quantity,
+        cantidad_anterior=15,
+        cantidad_nueva=final_quantity,
         motivo="Conteo",
         usuario_id=7,
     )
@@ -738,20 +730,12 @@ def test_transfer_updates_both_inventories(
 
     assert repository.create_movement.call_count == 2
 
-    first, second = (
-        repository.create_movement.call_args_list
-    )
+    first, second = repository.create_movement.call_args_list
 
-    assert (
-        first.kwargs["referencia_tipo"]
-        == "INVENTARIO_DESTINO"
-    )
+    assert first.kwargs["referencia_tipo"] == "INVENTARIO_DESTINO"
     assert first.kwargs["referencia_id"] == 2
 
-    assert (
-        second.kwargs["referencia_tipo"]
-        == "INVENTARIO_ORIGEN"
-    )
+    assert second.kwargs["referencia_tipo"] == "INVENTARIO_ORIGEN"
     assert second.kwargs["referencia_id"] == 1
 
     db.commit.assert_called_once()
@@ -779,9 +763,7 @@ def test_transfer_locks_in_id_order(
         destination,
     )
 
-    repository.get_by_product_and_branch.return_value = (
-        inventory
-    )
+    repository.get_by_product_and_branch.return_value = inventory
 
     service.transfer(
         db,
@@ -954,10 +936,7 @@ def test_get_movements(
     )
 
     assert result.total == 1
-    assert (
-        result.movimientos[0].tipo
-        == MovementType.ENTRADA
-    )
+    assert result.movimientos[0].tipo == MovementType.ENTRADA
 
     repository.get_movements.assert_called_once_with(
         db,

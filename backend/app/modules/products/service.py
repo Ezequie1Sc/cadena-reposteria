@@ -1,4 +1,3 @@
-
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -22,18 +21,21 @@ class ProductService:
         busqueda: str | None = None,
         categoria_id: int | None = None,
         solo_activos: bool = True,
+        sucursal_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[ProductResponse]:
         products = product_repository.get_all(
             db=db,
             busqueda=busqueda,
             categoria_id=categoria_id,
             solo_activos=solo_activos,
+            **({"sucursal_id": sucursal_id} if sucursal_id is not None else {}),
+            limit=limit,
+            offset=offset,
         )
 
-        return [
-            ProductResponse.model_validate(product)
-            for product in products
-        ]
+        return [ProductResponse.model_validate(product) for product in products]
 
     def get_product_by_id(
         self,
@@ -123,8 +125,7 @@ class ProductService:
         }
 
         if any(
-            field in changes and changes[field] is None
-            for field in required_fields
+            field in changes and changes[field] is None for field in required_fields
         ):
             raise HTTPException(
                 status_code=422,

@@ -13,6 +13,14 @@ class TicketResponse(ORMModel):
     sucursal_nombre: str
     pagos: list[PaymentResponse]
     metodos: dict[int, str]
+    comercio: str | None = None
+    empleado: str | None = None
+    efectivo_recibido: Decimal | None = None
+    cambio: Decimal | None = None
+    sesion_id: int | None = None
+    modalidad: str | None = None
+    costo_envio: Decimal | None = None
+    devolucion_acumulada: Decimal = Decimal("0.00")
     pagado: bool
     impuestos_desglosados: Decimal | None = None
     aviso: str = "Comprobante comercial. No es CFDI. Impuestos no desglosados."

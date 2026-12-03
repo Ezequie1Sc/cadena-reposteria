@@ -129,9 +129,7 @@ def db():
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _):
-        connection.execute(
-            "PRAGMA foreign_keys=ON"
-        )
+        connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(
         engine,
@@ -143,8 +141,7 @@ def db():
 
     with engine.begin() as connection:
         connection.exec_driver_sql(
-            "ALTER TABLE roles "
-            "ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1"
+            "ALTER TABLE roles ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1"
         )
 
         connection.exec_driver_sql("ALTER TABLE roles ADD COLUMN nombre TEXT")
@@ -195,6 +192,13 @@ def users(db):
 
         records[role_id] = user
 
+    from app.modules.pos.model import access
+
+    db.execute(
+        access.insert().values(
+            usuario_id=2, vender=True, operar_caja=True, gestionar_pedidos=True
+        )
+    )
     db.commit()
 
     for user in records.values():
@@ -226,10 +230,7 @@ def client(db):
 def service_mock():
     """Simula las operaciones del servicio de pedidos."""
 
-    with patch(
-        "app.modules.orders.routes.order_service"
-    ) as mock:
-
+    with patch("app.modules.orders.routes.order_service") as mock:
         mock.get_all.return_value = {
             "total": 1,
             "pedidos": [
@@ -243,9 +244,7 @@ def service_mock():
 
         mock.create.return_value = order_data()
 
-        mock.update_status.return_value = order_data(
-            estado="CONFIRMADO"
-        )
+        mock.update_status.return_value = order_data(estado="CONFIRMADO")
 
         yield mock
 
@@ -377,12 +376,7 @@ def test_inactive_role_returns_403(
 ):
     """Un rol desactivado no permite acceder a pedidos."""
 
-    db.execute(
-        text(
-            "UPDATE roles SET activo = 0 "
-            "WHERE id = 2"
-        )
-    )
+    db.execute(text("UPDATE roles SET activo = 0 WHERE id = 2"))
 
     db.commit()
 
@@ -472,9 +466,7 @@ def test_get_order_by_number(
 
     assert response.status_code == 200
 
-    assert response.json()["numero_pedido"] == (
-        "PED-TEST-0001"
-    )
+    assert response.json()["numero_pedido"] == ("PED-TEST-0001")
 
     service_mock.get_by_number.assert_called_once()
 
@@ -543,15 +535,9 @@ def test_create_order(
 
     assert len(order_payload.productos) == 1
 
-    assert (
-        order_payload.productos[0].producto_id
-        == 10
-    )
+    assert order_payload.productos[0].producto_id == 10
 
-    assert (
-        order_payload.productos[0].cantidad
-        == 2
-    )
+    assert order_payload.productos[0].cantidad == 2
 
     # El identificador del usuario se pasa por nombre.
     assert kwargs["usuario_id"] == users[role_id].id
@@ -665,11 +651,9 @@ def test_invalid_transition_returns_409(
 ):
     """Una transición no permitida produce HTTP 409."""
 
-    service_mock.update_status.side_effect = (
-        HTTPException(
-            status_code=409,
-            detail="Transición no permitida",
-        )
+    service_mock.update_status.side_effect = HTTPException(
+        status_code=409,
+        detail="Transición no permitida",
     )
 
     response = client.patch(
@@ -728,6 +712,4 @@ def test_database_failure_returns_503(
 
     assert response.status_code == 503
 
-    assert response.json()["detail"] == (
-        "No fue posible consultar los pedidos"
-    )
+    assert response.json()["detail"] == ("No fue posible consultar los pedidos")

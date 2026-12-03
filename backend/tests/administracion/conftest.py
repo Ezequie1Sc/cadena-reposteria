@@ -24,7 +24,7 @@ from app.modules.users.routes import router as users
 
 
 @pytest.fixture(scope="module")
-def factory():
+def factory(request):
     url = os.getenv("TEST_DATABASE_URL")
     if os.getenv("RUN_POSTGRES_INTEGRATION_TESTS") != "1" or not url:
         pytest.skip("Requiere PostgreSQL local desechable")
@@ -41,6 +41,11 @@ def factory():
     try:
         Base.metadata.create_all(engine)
         with engine.begin() as c:
+            c.exec_driver_sql(
+                "ALTER TABLE historial_comercial DROP COLUMN origen, ALTER COLUMN usuario_id SET NOT NULL"
+            )
+            c.exec_driver_sql("ALTER TABLE inventarios DROP COLUMN asignado")
+            c.exec_driver_sql("ALTER TABLE productos DROP COLUMN codigo_barras")
             # Proyección local del esquema previo. Aplicar la revisión real en la BD efímera.
             c.exec_driver_sql(
                 "ALTER TABLE movimientos_inventario DROP COLUMN cantidad_anterior, DROP COLUMN cantidad_nueva"
@@ -82,8 +87,51 @@ def factory():
             c.exec_driver_sql(
                 "INSERT INTO empleados(usuario_id,sucursal_id,puesto,numero_empleado) VALUES(2,1,'Caja','HIST-1')"
             )
-        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
-                       check=True, env=migration_env)
+        if request.module.__name__.endswith("test_upgrade31"):
+            from app.core.security import hash_password
+            from app.modules.auth.credentials import issue_code
+            from app.modules.users.model import User
+            from sqlalchemy import text
+
+            subprocess.run(
+                [sys.executable, "-m", "alembic", "upgrade", "ca41d72b8610"],
+                check=True,
+                env=migration_env,
+            )
+            with sessionmaker(engine).begin() as db:
+                user = db.get(User, 2)
+                user.password_hash = hash_password("Credencial local previa V2")
+                request.module.previous = (
+                    user.username,
+                    user.password_hash,
+                    user.session_version,
+                )
+                pending = User(
+                    rol_id=2,
+                    username="alta.anterior",
+                    nombre="Alta",
+                    apellido="Local",
+                    activo=False,
+                )
+                db.add(pending)
+                db.flush()
+                db.execute(
+                    text(
+                        "INSERT INTO empleados(usuario_id,sucursal_id,numero_empleado,puesto,activo) VALUES(:uid,1,'EMP-90001','Caja',false)"
+                    ),
+                    {"uid": pending.id},
+                )
+                request.module.code = issue_code(db, pending, "ACTIVACION")["codigo"]
+            subprocess.run(
+                [sys.executable, "-m", "alembic", "upgrade", "f321b0042201"],
+                check=True,
+                env=migration_env,
+            )
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            check=True,
+            env=migration_env,
+        )
         yield sessionmaker(engine)
     finally:
         engine.dispose()

@@ -62,6 +62,8 @@ class Product(Base):
         nullable=True,
     )
 
+    codigo_barras: Mapped[str|None] = mapped_column(String(64),unique=True)
+
     sku: Mapped[str] = mapped_column(
         String(50),
         nullable=False,

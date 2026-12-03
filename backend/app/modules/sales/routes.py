@@ -25,9 +25,10 @@ router = APIRouter(prefix="/ventas", tags=["Ventas"])
 ID = Annotated[int, Path(gt=0)]
 
 
-@router.post("", response_model=SaleResponse, status_code=201)
+@router.post("", deprecated=True, status_code=410)
 def create(data: SaleCreate, db: DbSession, actor: StaffUser, idempotency_key: Key):
-    return create_sale(db, actor, data, idempotency_key)
+    from fastapi import HTTPException
+    raise HTTPException(410, "Utiliza POST /pos/checkout con una sesión de caja abierta")
 
 
 @router.get("", response_model=SaleList)

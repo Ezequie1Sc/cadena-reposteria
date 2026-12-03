@@ -26,6 +26,7 @@ from app.modules.products.schemas import (
     ProductUpdate,
 )
 from app.modules.products.service import product_service
+from app.modules.products.repository import product_repository
 
 
 logger = logging.getLogger(__name__)
@@ -59,12 +60,24 @@ def get_products(
         default=True,
         description="Mostrar únicamente productos activos",
     ),
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
     if actor.rol_id != RoleID.ADMINISTRADOR and not solo_activos:
-        raise HTTPException(status_code=403, detail="Solo administración puede consultar inactivos")
+        raise HTTPException(
+            status_code=403, detail="Solo administración puede consultar inactivos"
+        )
 
     try:
+        options = {}
+        if actor.rol_id == RoleID.EMPLEADO:
+            from app.core.permissions import employee_branch_id
+
+            options["sucursal_id"] = employee_branch_id(db, actor)
         products = product_service.get_products(
+            **options,
+            limit=limit,
+            offset=offset,
             db=db,
             busqueda=busqueda,
             categoria_id=categoria_id,
@@ -72,7 +85,15 @@ def get_products(
         )
 
         return ProductListResponse(
-            total=len(products),
+            total=len(products)
+            if not offset and len(products) < limit
+            else product_repository.count(
+                db,
+                busqueda=busqueda,
+                categoria_id=categoria_id,
+                solo_activos=solo_activos,
+                **options,
+            ),
             productos=products,
         )
 
@@ -96,12 +117,27 @@ def get_product(
     product_id: int = Path(gt=0),
 ):
     try:
+        if actor.rol_id == RoleID.EMPLEADO:
+            from app.core.permissions import employee_branch_id
+            from app.modules.inventory.model import Inventory
+            from sqlalchemy import select
+
+            if not db.scalar(
+                select(Inventory.id).where(
+                    Inventory.producto_id == product_id,
+                    Inventory.sucursal_id == employee_branch_id(db, actor),
+                    Inventory.asignado,
+                )
+            ):
+                raise HTTPException(404, "Producto no encontrado")
         product = product_service.get_product_by_id(
             db=db,
             product_id=product_id,
         )
 
-        if product is None or (actor.rol_id != RoleID.ADMINISTRADOR and not product.activo):
+        if product is None or (
+            actor.rol_id != RoleID.ADMINISTRADOR and not product.activo
+        ):
             raise HTTPException(
                 status_code=404,
                 detail="Producto no encontrado",
@@ -121,7 +157,13 @@ def get_product(
     "",
     response_model=ProductResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Crear producto",
+    summary="Crear producto (modo básico)",
+    deprecated=True,
+    responses={
+        409: {
+            "description": "Con administración habilitada, usa POST /administracion/productos"
+        }
+    },
 )
 def create_product(
     actor: AdminUser,
@@ -153,8 +195,10 @@ def update_product(
     product_id: int = Path(gt=0),
 ):
     try:
-        if data.model_fields_set & {"sku","imagen_url"}:
-            administrative_contract("El SKU es inmutable y las fotos tienen una ruta propia")
+        if data.model_fields_set & {"sku", "imagen_url"}:
+            administrative_contract(
+                "El SKU es inmutable y las fotos tienen una ruta propia"
+            )
         return product_service.update_product(
             db=db,
             product_id=product_id,

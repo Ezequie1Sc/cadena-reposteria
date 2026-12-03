@@ -1,7 +1,6 @@
-
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from app.modules.products.model import Product
@@ -17,9 +16,38 @@ class ProductRepository:
         busqueda: str | None = None,
         categoria_id: int | None = None,
         solo_activos: bool = True,
+        sucursal_id: int | None = None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[Product]:
+        stmt = (
+            self.filtered(busqueda, categoria_id, solo_activos, sucursal_id)
+            .order_by(Product.nombre, Product.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(db.scalars(stmt).all())
+
+    def count(self, db, **filters):
+        return db.scalar(
+            select(func.count()).select_from(self.filtered(**filters).subquery())
+        )
+
+    def filtered(
+        self,
+        busqueda: str | None = None,
+        categoria_id: int | None = None,
+        solo_activos: bool = True,
+        sucursal_id: int | None = None,
+    ):
         query = select(Product)
 
+        if sucursal_id is not None:
+            from app.modules.inventory.model import Inventory
+
+            query = query.join(Inventory).where(
+                Inventory.sucursal_id == sucursal_id, Inventory.asignado
+            )
         if solo_activos:
             query = query.where(Product.activo.is_(True))
 
@@ -27,18 +55,12 @@ class ProductRepository:
             termino = busqueda.strip()
 
             if termino:
-                query = query.where(
-                    Product.nombre.ilike(f"%{termino}%")
-                )
+                query = query.where(Product.nombre.ilike(f"%{termino}%"))
 
         if categoria_id is not None:
-            query = query.where(
-                Product.categoria_id == categoria_id
-            )
+            query = query.where(Product.categoria_id == categoria_id)
 
-        query = query.order_by(Product.nombre)
-
-        return list(db.scalars(query).all())
+        return query
 
     def get_by_id(
         self,
@@ -52,9 +74,7 @@ class ProductRepository:
         db: Session,
         sku: str,
     ) -> Product | None:
-        query = select(Product).where(
-            Product.sku == sku
-        )
+        query = select(Product).where(Product.sku == sku)
 
         return db.scalar(query)
 

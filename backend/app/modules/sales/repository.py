@@ -6,6 +6,12 @@ from app.shared.commerce import authorize, scope_query, dated
 
 
 def get_sale(db, actor, sale_id, *, lock=False):
+    sale = load_sale(db, sale_id, lock=lock)
+    authorize(db, actor, sale)
+    return sale
+
+
+def load_sale(db, sale_id, *, lock):
     # Uniform lock order: order -> sale -> payment -> inventory.
     order_id = db.scalar(select(Sale.pedido_id).where(Sale.id == sale_id))
     if lock and order_id is not None:
@@ -21,7 +27,6 @@ def get_sale(db, actor, sale_id, *, lock=False):
     sale = db.scalar(stmt)
     if sale is None:
         raise HTTPException(404, "Venta no encontrada")
-    authorize(db, actor, sale)
     return sale
 
 

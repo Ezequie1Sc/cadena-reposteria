@@ -36,6 +36,7 @@ class ProductBase(BaseModel):
         description="Precio del producto",
     )
 
+    codigo_barras: str | None = Field(None,min_length=1,max_length=64)
     imagen_url: str | None = None
 
 
@@ -76,6 +77,7 @@ class ProductUpdate(BaseModel):
         decimal_places=2,
     )
 
+    codigo_barras: str | None = Field(None,min_length=1,max_length=64)
     imagen_url: str | None = None
 
 

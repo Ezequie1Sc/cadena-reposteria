@@ -1,4 +1,3 @@
-
 """Pruebas unitarias del servicio de pedidos, sin base de datos real."""
 
 from datetime import datetime, timezone
@@ -43,12 +42,8 @@ def db():
 @pytest.fixture
 def repositories():
     with (
-        patch(
-            "app.modules.orders.service.order_repository"
-        ) as orders,
-        patch(
-            "app.modules.orders.service.inventory_repository"
-        ) as inventory,
+        patch("app.modules.orders.service.order_repository") as orders,
+        patch("app.modules.orders.service.inventory_repository") as inventory,
     ):
         yield orders, inventory
 
@@ -89,6 +84,7 @@ def order():
 @pytest.fixture
 def stock():
     return Inventory(
+        asignado=True,
         id=5,
         producto_id=10,
         sucursal_id=2,
@@ -115,12 +111,8 @@ def payload():
 def configure_create(repositories, order, stock):
     orders, inventory = repositories
 
-    orders.get_customer.return_value = MagicMock(
-        activo=True
-    )
-    orders.get_branch.return_value = MagicMock(
-        activo=True
-    )
+    orders.get_customer.return_value = MagicMock(activo=True)
+    orders.get_branch.return_value = MagicMock(activo=True)
     orders.get_product.return_value = MagicMock(
         activo=True,
         precio=Decimal("30.00"),
@@ -131,6 +123,14 @@ def configure_create(repositories, order, stock):
 
     inventory.get_by_id.return_value = stock
 
+    orders.products_by_id.side_effect = lambda db, ids: {
+        10: orders.get_product.return_value
+    }
+    orders.locked_stock.side_effect = lambda db, branch, ids: (
+        {10: orders.get_inventory.return_value}
+        if orders.get_inventory.return_value is not None
+        else {}
+    )
     return orders, inventory
 
 
@@ -213,9 +213,7 @@ def test_get_all(service, db, repositories, order):
     ("limit", "offset"),
     [(0, 0), (101, 0), (20, -1)],
 )
-def test_get_all_invalid_pagination(
-    service, db, limit, offset
-):
+def test_get_all_invalid_pagination(service, db, limit, offset):
     with pytest.raises(HTTPException) as error:
         service.get_all(
             db,
@@ -231,12 +229,8 @@ def test_get_all_invalid_pagination(
 # ============================================================
 
 
-def test_create_order(
-    service, db, repositories, order, stock, payload
-):
-    orders, inventory = configure_create(
-        repositories, order, stock
-    )
+def test_create_order(service, db, repositories, order, stock, payload):
+    orders, inventory = configure_create(repositories, order, stock)
 
     result = service.create(
         db,
@@ -260,29 +254,27 @@ def test_create_order(
     assert details[0]["cantidad"] == 2
     assert details[0]["subtotal"] == Decimal("60.00")
 
-    inventory.update_quantity.assert_called_once_with(
-        db, stock, 8
-    )
+    inventory.update_quantity.assert_called_once_with(db, stock, 8, flush=False)
 
     inventory.create_movement.assert_called_once_with(
         db,
         inventario_id=5,
         tipo="SALIDA",
         cantidad=2,
-        cantidad_anterior=10, cantidad_nueva=8,
+        cantidad_anterior=10,
+        cantidad_nueva=8,
         motivo="Reserva de existencias por pedido",
         referencia_tipo="PEDIDO",
         referencia_id=50,
         usuario_id=7,
+        flush=False,
     )
 
     db.commit.assert_called_once()
     db.rollback.assert_not_called()
 
 
-def test_create_missing_customer(
-    service, db, repositories, payload
-):
+def test_create_missing_customer(service, db, repositories, payload):
     orders, _ = repositories
     orders.get_customer.return_value = None
 
@@ -295,13 +287,9 @@ def test_create_missing_customer(
     db.rollback.assert_called_once()
 
 
-def test_create_inactive_customer(
-    service, db, repositories, payload
-):
+def test_create_inactive_customer(service, db, repositories, payload):
     orders, _ = repositories
-    orders.get_customer.return_value = MagicMock(
-        activo=False
-    )
+    orders.get_customer.return_value = MagicMock(activo=False)
 
     with pytest.raises(HTTPException) as error:
         service.create(db, payload)
@@ -310,13 +298,9 @@ def test_create_inactive_customer(
     db.commit.assert_not_called()
 
 
-def test_create_missing_branch(
-    service, db, repositories, payload
-):
+def test_create_missing_branch(service, db, repositories, payload):
     orders, _ = repositories
-    orders.get_customer.return_value = MagicMock(
-        activo=True
-    )
+    orders.get_customer.return_value = MagicMock(activo=True)
     orders.get_branch.return_value = None
 
     with pytest.raises(HTTPException) as error:
@@ -326,16 +310,10 @@ def test_create_missing_branch(
     db.commit.assert_not_called()
 
 
-def test_create_inactive_branch(
-    service, db, repositories, payload
-):
+def test_create_inactive_branch(service, db, repositories, payload):
     orders, _ = repositories
-    orders.get_customer.return_value = MagicMock(
-        activo=True
-    )
-    orders.get_branch.return_value = MagicMock(
-        activo=False
-    )
+    orders.get_customer.return_value = MagicMock(activo=True)
+    orders.get_branch.return_value = MagicMock(activo=False)
 
     with pytest.raises(HTTPException) as error:
         service.create(db, payload)
@@ -344,12 +322,8 @@ def test_create_inactive_branch(
     db.commit.assert_not_called()
 
 
-def test_create_missing_product(
-    service, db, repositories, order, stock, payload
-):
-    orders, _ = configure_create(
-        repositories, order, stock
-    )
+def test_create_missing_product(service, db, repositories, order, stock, payload):
+    orders, _ = configure_create(repositories, order, stock)
     orders.get_product.return_value = None
 
     with pytest.raises(HTTPException) as error:
@@ -359,15 +333,9 @@ def test_create_missing_product(
     orders.create.assert_not_called()
 
 
-def test_create_inactive_product(
-    service, db, repositories, order, stock, payload
-):
-    orders, _ = configure_create(
-        repositories, order, stock
-    )
-    orders.get_product.return_value = MagicMock(
-        activo=False
-    )
+def test_create_inactive_product(service, db, repositories, order, stock, payload):
+    orders, _ = configure_create(repositories, order, stock)
+    orders.get_product.return_value = MagicMock(activo=False)
 
     with pytest.raises(HTTPException) as error:
         service.create(db, payload)
@@ -376,12 +344,8 @@ def test_create_inactive_product(
     orders.create.assert_not_called()
 
 
-def test_create_missing_inventory(
-    service, db, repositories, order, stock, payload
-):
-    orders, _ = configure_create(
-        repositories, order, stock
-    )
+def test_create_missing_inventory(service, db, repositories, order, stock, payload):
+    orders, _ = configure_create(repositories, order, stock)
     orders.get_inventory.return_value = None
 
     with pytest.raises(HTTPException) as error:
@@ -391,12 +355,8 @@ def test_create_missing_inventory(
     orders.create.assert_not_called()
 
 
-def test_create_insufficient_stock(
-    service, db, repositories, order, stock, payload
-):
-    orders, inventory = configure_create(
-        repositories, order, stock
-    )
+def test_create_insufficient_stock(service, db, repositories, order, stock, payload):
+    orders, inventory = configure_create(repositories, order, stock)
     stock.cantidad = 1
 
     with pytest.raises(HTTPException) as error:
@@ -410,12 +370,8 @@ def test_create_insufficient_stock(
     db.rollback.assert_called_once()
 
 
-def test_create_invalid_price(
-    service, db, repositories, order, stock, payload
-):
-    orders, _ = configure_create(
-        repositories, order, stock
-    )
+def test_create_invalid_price(service, db, repositories, order, stock, payload):
+    orders, _ = configure_create(repositories, order, stock)
     orders.get_product.return_value = MagicMock(
         activo=True,
         precio=Decimal("-1.00"),
@@ -431,13 +387,9 @@ def test_create_invalid_price(
 def test_create_rolls_back_on_movement_failure(
     service, db, repositories, order, stock, payload
 ):
-    _, inventory = configure_create(
-        repositories, order, stock
-    )
+    _, inventory = configure_create(repositories, order, stock)
 
-    inventory.create_movement.side_effect = RuntimeError(
-        "movement failure"
-    )
+    inventory.create_movement.side_effect = RuntimeError("movement failure")
 
     with pytest.raises(RuntimeError):
         service.create(db, payload)
@@ -446,17 +398,13 @@ def test_create_rolls_back_on_movement_failure(
     db.commit.assert_not_called()
 
 
-def test_create_locks_inventory(
-    service, db, repositories, order, stock, payload
-):
+def test_create_locks_inventory(service, db, repositories, order, stock, payload):
     configure_create(repositories, order, stock)
     _, inventory = repositories
 
     service.create(db, payload)
 
-    inventory.get_by_id.assert_called_once_with(
-        db, 5, for_update=True
-    )
+    repositories[0].locked_stock.assert_called_once_with(db, 2, [10])
 
 
 # ============================================================
@@ -464,68 +412,56 @@ def test_create_locks_inventory(
 # ============================================================
 
 
-def test_confirm_order(
-    service, db, repositories, order
-):
+def test_confirm_order(service, db, repositories, order):
     orders, _ = repositories
     orders.get_by_id.return_value = order
 
     result = service.update_status(
         db,
         50,
-        OrderStatusUpdate(
-            estado=OrderStatus.CONFIRMADO
-        ),
+        OrderStatusUpdate(estado=OrderStatus.CONFIRMADO),
     )
 
     assert result.id == 50
 
-    orders.update_status.assert_called_once_with(
-        db, order, "CONFIRMADO"
-    )
+    orders.update_status.assert_called_once_with(db, order, "CONFIRMADO")
     db.commit.assert_called_once()
 
 
-def test_cancel_order_restores_inventory(
-    service, db, repositories, order, stock
-):
+def test_cancel_order_restores_inventory(service, db, repositories, order, stock):
     orders, inventory = repositories
 
     orders.get_by_id.return_value = order
-    orders.get_inventory.return_value = stock
+    orders.locked_stock.return_value = {10: stock}
     inventory.get_by_id.return_value = stock
 
     service.update_status(
         db,
         50,
-        OrderStatusUpdate(
-            estado=OrderStatus.CANCELADO
-        ),
+        OrderStatusUpdate(estado=OrderStatus.CANCELADO),
         usuario_id=7,
     )
 
-    inventory.update_quantity.assert_called_once_with(
-        db, stock, 12
-    )
+    inventory.update_quantity.assert_called_once_with(db, stock, 12, flush=False)
 
     inventory.create_movement.assert_called_once_with(
         db,
         inventario_id=5,
         tipo="ENTRADA",
         cantidad=2,
-        cantidad_anterior=10, cantidad_nueva=12,
+        cantidad_anterior=10,
+        cantidad_nueva=12,
         motivo="Reposición por cancelación de pedido",
         referencia_tipo="PEDIDO",
         referencia_id=50,
         usuario_id=7,
+        flush=False,
     )
 
     db.commit.assert_called_once()
 
 
-def test_cancel_order_twice_rejected(
-    service, db, repositories, order
-):
+def test_cancel_order_twice_rejected(service, db, repositories, order):
     orders, inventory = repositories
     order.estado = "CANCELADO"
     orders.get_by_id.return_value = order
@@ -534,9 +470,7 @@ def test_cancel_order_twice_rejected(
         service.update_status(
             db,
             50,
-            OrderStatusUpdate(
-                estado=OrderStatus.CANCELADO
-            ),
+            OrderStatusUpdate(estado=OrderStatus.CANCELADO),
         )
 
     assert error.value.status_code == 409
@@ -544,9 +478,7 @@ def test_cancel_order_twice_rejected(
     db.commit.assert_not_called()
 
 
-def test_delivered_order_cannot_be_cancelled(
-    service, db, repositories, order
-):
+def test_delivered_order_cannot_be_cancelled(service, db, repositories, order):
     orders, inventory = repositories
     order.estado = "ENTREGADO"
     orders.get_by_id.return_value = order
@@ -555,9 +487,7 @@ def test_delivered_order_cannot_be_cancelled(
         service.update_status(
             db,
             50,
-            OrderStatusUpdate(
-                estado=OrderStatus.CANCELADO
-            ),
+            OrderStatusUpdate(estado=OrderStatus.CANCELADO),
         )
 
     assert error.value.status_code == 409
@@ -565,9 +495,7 @@ def test_delivered_order_cannot_be_cancelled(
     db.commit.assert_not_called()
 
 
-def test_invalid_status_transition(
-    service, db, repositories, order
-):
+def test_invalid_status_transition(service, db, repositories, order):
     orders, _ = repositories
     orders.get_by_id.return_value = order
 
@@ -575,9 +503,7 @@ def test_invalid_status_transition(
         service.update_status(
             db,
             50,
-            OrderStatusUpdate(
-                estado=OrderStatus.ENTREGADO
-            ),
+            OrderStatusUpdate(estado=OrderStatus.ENTREGADO),
         )
 
     assert error.value.status_code == 409
@@ -585,26 +511,20 @@ def test_invalid_status_transition(
     db.rollback.assert_called_once()
 
 
-def test_cancel_rolls_back_on_movement_failure(
-    service, db, repositories, order, stock
-):
+def test_cancel_rolls_back_on_movement_failure(service, db, repositories, order, stock):
     orders, inventory = repositories
 
     orders.get_by_id.return_value = order
-    orders.get_inventory.return_value = stock
+    orders.locked_stock.return_value = {10: stock}
     inventory.get_by_id.return_value = stock
 
-    inventory.create_movement.side_effect = RuntimeError(
-        "movement failure"
-    )
+    inventory.create_movement.side_effect = RuntimeError("movement failure")
 
     with pytest.raises(RuntimeError):
         service.update_status(
             db,
             50,
-            OrderStatusUpdate(
-                estado=OrderStatus.CANCELADO
-            ),
+            OrderStatusUpdate(estado=OrderStatus.CANCELADO),
         )
 
     db.rollback.assert_called_once()
@@ -612,21 +532,17 @@ def test_cancel_rolls_back_on_movement_failure(
     orders.update_status.assert_not_called()
 
 
-def test_cancel_missing_inventory(
-    service, db, repositories, order
-):
+def test_cancel_missing_inventory(service, db, repositories, order):
     orders, inventory = repositories
 
     orders.get_by_id.return_value = order
-    orders.get_inventory.return_value = None
+    orders.locked_stock.return_value = {}
 
     with pytest.raises(HTTPException) as error:
         service.update_status(
             db,
             50,
-            OrderStatusUpdate(
-                estado=OrderStatus.CANCELADO
-            ),
+            OrderStatusUpdate(estado=OrderStatus.CANCELADO),
         )
 
     assert error.value.status_code == 409

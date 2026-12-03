@@ -1,4 +1,3 @@
-
 """
 Configuración de Alembic para el backend de Cadena de Repostería.
 
@@ -116,7 +115,15 @@ def run_migrations_online() -> None:
     configurada en app/db/session.py.
     """
 
-    migration_engine = create_engine(migration_url, poolclass=NullPool, hide_parameters=True)
+    existing = context.config.attributes.get("connection")
+    if existing is not None:
+        context.configure(connection=existing, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+    migration_engine = create_engine(
+        migration_url, poolclass=NullPool, hide_parameters=True
+    )
     with migration_engine.connect() as connection:
         context.configure(
             connection=connection,

@@ -122,7 +122,7 @@ def test_admin_sale_and_traceability(security_client, security_db, headers):
     r = post(
         security_client,
         headers,
-        "/ventas",
+        "/fixture/reserva-v2",
         {
             "sucursal_id": 1,
             "empleado_id": 1,
@@ -313,7 +313,7 @@ def test_branch_ranking_before_pagination(security_client, headers):
     s2 = post(
         c,
         headers,
-        "/ventas",
+        "/fixture/reserva-v2",
         {"sucursal_id": 2, "productos": [{"producto_id": 1, "cantidad": 3}]},
         uid=5,
         key="second-branch-sale",

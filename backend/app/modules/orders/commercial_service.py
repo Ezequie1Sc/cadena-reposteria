@@ -50,12 +50,6 @@ def create_order(db, actor, data, key=None):
         .where(Customer.id == data.cliente_id)
         .with_for_update(read=True)
     )
-    for item in sorted(data.productos, key=lambda item: item.producto_id):
-        db.scalar(
-            select(Product)
-            .where(Product.id == item.producto_id)
-            .with_for_update(read=True)
-        )
     result = legacy.create(db, data, usuario_id=actor.id, commit=False)
     order = db.get(Order, result.id)
     from app.shared.commerce import money
@@ -80,6 +74,10 @@ def update_order(db, actor, order_id, data, reason="Cambio de estado de pedido")
     if order is None:
         raise HTTPException(404, "Pedido no encontrado")
     authorize(db, actor, order)
+    from app.modules.mobile.operations import info
+
+    if info(db, order.id) and data.estado != OrderStatus.CANCELADO:
+        raise HTTPException(409, "Usa la transición de pedido móvil")
     if data.estado == order.estado:
         raise HTTPException(409, "El pedido ya tiene ese estado")
     if actor.rol_id == RoleID.CLIENTE and (
