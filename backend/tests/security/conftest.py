@@ -98,6 +98,17 @@ def security_db(test_hash):
                     activo=True,
                 )
             )
+        from app.modules.pos.model import access
+
+        db.execute(
+            access.insert(),
+            [
+                dict(
+                    usuario_id=u, vender=True, operar_caja=True, gestionar_pedidos=True
+                )
+                for u in (2, 5)
+            ],
+        )
         for cid, uid in [(10, 3), (11, 4)]:
             db.add(
                 Customer(

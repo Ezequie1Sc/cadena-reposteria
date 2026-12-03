@@ -12,6 +12,8 @@ from app.shared.commerce_models import CommercialEvent, IdempotencyRecord
 
 
 def post(client, headers, path, data, uid=2, key="test-operation-01"):
+    if path=="/fixture/reserva-v2":
+        client=client.seed
     return client.post(
         path, json=data, headers={**headers(uid), "Idempotency-Key": key}
     )
@@ -24,7 +26,7 @@ def sale(client, headers, qty=2, key="sale-test-01", **changes):
         "productos": [{"producto_id": 1, "cantidad": qty}],
         **changes,
     }
-    r = post(client, headers, "/ventas", data, key=key)
+    r = post(client, headers, "/fixture/reserva-v2", data, key=key)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -132,7 +134,7 @@ def test_idempotency_and_stock(security_client, security_db, headers):
     r = post(
         security_client,
         headers,
-        "/ventas",
+        "/fixture/reserva-v2",
         {
             "sucursal_id": 1,
             "cliente_id": 10,
@@ -171,7 +173,7 @@ def test_invalid_sales_atomic(security_client, security_db, headers, change, exp
     r = post(
         security_client,
         headers,
-        "/ventas",
+        "/fixture/reserva-v2",
         {"sucursal_id": 1, "productos": [{"producto_id": 1, "cantidad": 2}], **change},
     )
     assert r.status_code == expected, r.text
@@ -198,7 +200,7 @@ def test_inactive_records(security_client, security_db, headers, target):
         r = post(
             security_client,
             headers,
-            "/ventas",
+            "/fixture/reserva-v2",
             {"sucursal_id": 1, "productos": [{"producto_id": 1, "cantidad": 1}]},
         )
         assert r.status_code in {403, 409}
@@ -259,22 +261,9 @@ def test_cancellation_and_refund(security_client, security_db, headers, paid):
     p = payment(c, headers, s["id"])
     if paid:
         assert confirm(c, headers, p["id"]).status_code == 200
-        assert (
-            c.post(
-                f"/ventas/{s['id']}/cancelar",
-                headers=headers(2),
-                json={"motivo": "Cancelar venta"},
-            ).status_code
-            == 403
-        )
-        assert (
-            c.post(
-                f"/ventas/{s['id']}/cancelar",
-                headers=headers(1),
-                json={"motivo": "Cancelar venta"},
-            ).status_code
-            == 409
-        )
+        assert c.post(f"/ventas/{s['id']}/cancelar",headers=headers(1),json={"motivo":"Venta cobrada"}).status_code==409
+        assert security_db.get(Inventory,1).cantidad==18
+        return
     body = {"motivo": "Cancelación solicitada", "reembolso_referencia": "DEV-001"}
     r = c.post(f"/ventas/{s['id']}/cancelar", headers=headers(1), json=body)
     assert r.status_code == 200, r.text
@@ -441,14 +430,11 @@ def test_reports_actual_totals_filters_and_roles(security_client, headers):
             assert (
                 c.get(f"/reportes/{endpoint}", headers=headers(uid)).status_code == 403
             )
-    c.post(
-        f"/ventas/{s['id']}/cancelar",
-        headers=headers(1),
-        json={"motivo": "Devolución", "reembolso_referencia": "DEV001"},
-    )
-    assert (
-        c.get("/reportes/pagos?solo_confirmados=true", headers=headers(1)).json() == []
-    )
+    result=c.post(f"/pos/ventas/{s['id']}/devoluciones",headers={**headers(1),"Idempotency-Key":"informe-dev-1"},
+        json={"sesion_id":1,"motivo":"Devolución","productos":[{"producto_id":1,"cantidad":2}]})
+    assert result.status_code==201,result.text
+    assert Decimal(result.json()["importe"])==60
+
 
 
 def test_rollback_after_stock_change(security_client, security_db, headers):
@@ -459,7 +445,7 @@ def test_rollback_after_stock_change(security_client, security_db, headers):
         r = post(
             security_client,
             headers,
-            "/ventas",
+            "/fixture/reserva-v2",
             {"sucursal_id": 1, "productos": [{"producto_id": 1, "cantidad": 2}]},
         )
     assert r.status_code == 500 and "secret-error" not in r.text

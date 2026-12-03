@@ -17,12 +17,14 @@ def seed_scope_tables(engine, module):
         )
         c.execute(
             text(
-                "CREATE TABLE empleados (id INTEGER PRIMARY KEY, usuario_id INTEGER, sucursal_id INTEGER, activo BOOLEAN NOT NULL)"
+                "CREATE TABLE empleados (id INTEGER PRIMARY KEY, usuario_id INTEGER, sucursal_id INTEGER, activo BOOLEAN NOT NULL, numero_empleado TEXT, puesto TEXT, created_at DATETIME)"
             )
         )
         c.execute(text("INSERT INTO sucursales VALUES (:id, true)"), {"id": branch})
         c.execute(
-            text("INSERT INTO empleados VALUES (1, 2, :branch, true)"),
+            text(
+                "INSERT INTO empleados VALUES (1, 2, :branch, true, 'EMP-00001','Caja',CURRENT_TIMESTAMP)"
+            ),
             {"branch": branch},
         )
         if module == "inventory":

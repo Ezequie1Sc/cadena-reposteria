@@ -43,9 +43,7 @@ def inventory_data(
         "sucursal_id": branch_id,
         "cantidad": quantity,
         "stock_minimo": 5,
-        "updated_at": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -61,9 +59,7 @@ def movement_data():
         "referencia_tipo": None,
         "referencia_id": None,
         "usuario_id": 1,
-        "created_at": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -139,9 +135,7 @@ def db():
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _):
-        connection.execute(
-            "PRAGMA foreign_keys=ON"
-        )
+        connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(
         engine,
@@ -153,8 +147,7 @@ def db():
 
     with engine.begin() as connection:
         connection.exec_driver_sql(
-            "ALTER TABLE roles "
-            "ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1"
+            "ALTER TABLE roles ADD COLUMN activo BOOLEAN NOT NULL DEFAULT 1"
         )
 
         connection.exec_driver_sql("ALTER TABLE roles ADD COLUMN nombre TEXT")
@@ -205,6 +198,13 @@ def users(db):
 
         records[role_id] = user
 
+    from app.modules.pos.model import access
+
+    db.execute(
+        access.insert().values(
+            usuario_id=2, vender=True, operar_caja=True, gestionar_pedidos=True
+        )
+    )
     db.commit()
 
     for user in records.values():
@@ -233,10 +233,7 @@ def client(db):
 def service_mock():
     """Sustituye el servicio de inventarios por un mock."""
 
-    with patch(
-        "app.modules.inventory.routes.inventory_service"
-    ) as mock:
-
+    with patch("app.modules.inventory.routes.inventory_service") as mock:
         mock.get_all.return_value = {
             "total": 1,
             "inventarios": [
@@ -248,21 +245,13 @@ def service_mock():
 
         mock.create.return_value = inventory_data()
 
-        mock.update_minimum_stock.return_value = (
-            inventory_data()
-        )
+        mock.update_minimum_stock.return_value = inventory_data()
 
-        mock.register_entry.return_value = (
-            inventory_data(quantity=20)
-        )
+        mock.register_entry.return_value = inventory_data(quantity=20)
 
-        mock.register_exit.return_value = (
-            inventory_data(quantity=12)
-        )
+        mock.register_exit.return_value = inventory_data(quantity=12)
 
-        mock.adjust_stock.return_value = (
-            inventory_data(quantity=20)
-        )
+        mock.adjust_stock.return_value = inventory_data(quantity=20)
 
         mock.transfer.return_value = {
             "origen": inventory_data(
@@ -438,12 +427,7 @@ def test_inactive_role_returns_403(
 ):
     """Un rol inactivo no autoriza operaciones."""
 
-    db.execute(
-        text(
-            "UPDATE roles SET activo = 0 "
-            "WHERE id = 2"
-        )
-    )
+    db.execute(text("UPDATE roles SET activo = 0 WHERE id = 2"))
     db.commit()
 
     response = client.get(
@@ -579,10 +563,7 @@ def test_admin_can_update_minimum_stock(
 
     service_mock.update_minimum_stock.assert_called_once()
 
-    args = (
-        service_mock.update_minimum_stock
-        .call_args.args
-    )
+    args = service_mock.update_minimum_stock.call_args.args
 
     assert args[1] == 1
     assert args[2].stock_minimo == 8
@@ -1043,9 +1024,7 @@ def test_database_errors_return_503(
     getattr(
         service_mock,
         service_method,
-    ).side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
+    ).side_effect = SQLAlchemyError("Database unavailable")
 
     response = client.request(
         method,
@@ -1101,6 +1080,4 @@ def test_inventory_endpoints_registered_in_openapi(
 
     for path, methods in expected.items():
         assert path in paths
-        assert methods.issubset(
-            paths[path].keys()
-        )
+        assert methods.issubset(paths[path].keys())

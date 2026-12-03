@@ -1,0 +1,247 @@
+from decimal import Decimal
+import pytest
+from sqlalchemy import func, select
+from app.modules.inventory.model import Inventory
+from app.modules.sales.model import Sale
+from app.modules.pos.model import ledger
+from app.modules.products.model import Product
+
+
+@pytest.fixture
+def counter(security_client, headers):
+    c = security_client
+    r = c.post(
+        "/pos/cajas", headers=headers(1), json={"nombre": "Mostrador", "sucursal_id": 1}
+    )
+    assert r.status_code == 201, r.text
+    r = c.post(
+        "/pos/sesiones",
+        headers=headers(2),
+        json={"caja_id": r.json()["id"], "fondo": "100.00"},
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def charge(c, h, sid, key="venta-caja-01", **kwargs):
+    payload = {
+        "sesion_id": sid,
+        "compra": {"productos": [{"producto_id": 1, "cantidad": 1}]},
+        "metodo": "EFECTIVO",
+        "efectivo_recibido": "500",
+    }
+    return c.post(
+        "/pos/checkout",
+        headers={**h(2), "Idempotency-Key": key},
+        json={**payload, **kwargs},
+    )
+
+
+def test_cash_return_and_close(security_client, headers, counter, security_db):
+    c = security_client
+    security_db.get(Product, 1).precio = Decimal("338")
+    security_db.commit()
+    ticket = charge(c, headers, counter)
+    assert ticket.status_code == 201, ticket.text
+    t = ticket.json()
+    assert t["cambio"] == "162.00" and t["pagos"][0]["monto"] == "338.00"
+    assert t["venta"]["estado"] == "CONFIRMADA" and t["pagado"]
+    assert charge(c, headers, counter).json()["id"] == t["id"]
+    assert charge(c, headers, counter, efectivo_recibido="600").status_code == 409
+    assert (
+        charge(
+            c, headers, counter, key="efectivo-corto", efectivo_recibido="337"
+        ).status_code
+        == 409
+    )
+    assert security_db.scalar(select(func.count()).select_from(Sale)) == 1
+    p = f"/pos/sesiones/{counter}"
+    assert (
+        Decimal(str(c.get(p + "/arqueo", headers=headers(2)).json()["esperado"])) == 438
+    )
+    assert c.get(f"/tickets/{t['id']}/descargar", headers=headers(2)).status_code == 200
+    r = {
+        "sesion_id": counter,
+        "motivo": "Producto dañado",
+        "productos": [{"producto_id": 1, "cantidad": 1}],
+    }
+    url = f"/pos/ventas/{t['venta']['id']}/devoluciones"
+    assert (
+        c.post(
+            url, headers={**headers(2), "Idempotency-Key": "dev-empleado"}, json=r
+        ).status_code
+        == 403
+    )
+    for key, status in [
+        ("devolver-001", 201),
+        ("devolver-001", 201),
+        ("devolver-002", 409),
+    ]:
+        res = c.post(url, headers={**headers(1), "Idempotency-Key": key}, json=r)
+        assert res.status_code == status, res.text
+    assert security_db.get(Inventory, 1).cantidad == 19
+    assert (
+        Decimal(
+            str(
+                c.post(p + "/cerrar", headers=headers(2), json={"contado": 99}).json()[
+                    "diferencia"
+                ]
+            )
+        )
+        == -1
+    )
+    assert charge(c, headers, counter, key="caja-cerrada").status_code == 409
+
+
+@pytest.mark.parametrize("method", ["TARJETA", "SPEI"])
+def test_verified_external(security_client, headers, counter, method):
+    c = security_client
+    data = dict(metodo=method, efectivo_recibido=None, referencia="BANCO-123")
+    assert charge(c, headers, counter, **data).status_code == 422
+    r = charge(c, headers, counter, verificado=True, **data)
+    assert r.status_code == 201, r.text
+    assert (
+        charge(
+            c, headers, counter, key="otro-intento", verificado=True, **data
+        ).status_code
+        == 409
+    )
+    assert (
+        Decimal(
+            str(
+                c.get(f"/pos/sesiones/{counter}/arqueo", headers=headers(2)).json()[
+                    "esperado"
+                ]
+            )
+        )
+        == 100
+    )
+
+
+def test_held_and_catalog(security_client, security_db, headers, counter):
+    c = security_client
+    assert (
+        c.get("/pos/catalogo?q=TEST-1", headers=headers(2)).json()[0]["cantidad"] == 20
+    )
+    assert c.get("/pos/catalogo?sucursal_id=2", headers=headers(2)).status_code == 403
+    path = f"/pos/sesiones/{counter}/carritos"
+    body = {"productos": [{"producto_id": 1, "cantidad": 2}]}
+    item = c.post(path, headers=headers(2), json=body)
+    assert item.status_code == 201, item.text
+    assert security_db.get(Inventory, 1).cantidad == 20
+    assert c.get(path, headers=headers(5)).status_code == 404
+    security_db.get(Inventory, 1).cantidad = 0
+    security_db.commit()
+    assert (
+        charge(
+            c, headers, counter, compra=None, carrito_id=item.json()["id"]
+        ).status_code
+        == 409
+    )
+    assert c.delete(path + "/" + str(item.json()["id"]), headers=headers(2)).is_success
+    assert c.delete("/pos/sucursales/1/productos/1", headers=headers(1)).is_success
+    assert c.get("/pos/catalogo", headers=headers(2)).json() == []
+    assert c.put("/pos/sucursales/1/productos/1", headers=headers(1)).is_success
+    assert (
+        c.get("/pos/catalogo?agotados=true", headers=headers(2)).json()[0]["cantidad"]
+        == 0
+    )
+    assert c.get("/pos/categorias", headers=headers(2)).is_success
+
+
+def test_legacy_http_disabled_and_late_failure(
+    security_client, security_db, headers, counter, monkeypatch
+):
+    from app.modules.pos import service
+    from app.modules.payments.model import Payment
+    from app.modules.tickets.model import Ticket
+    from app.modules.inventory.model import InventoryMovement
+    from app.shared.commerce_models import IdempotencyRecord
+
+    c = security_client
+    old = c.post(
+        "/ventas",
+        headers={**headers(2), "Idempotency-Key": "venta-antigua"},
+        json={"sucursal_id": 1, "productos": [{"producto_id": 1, "cantidad": 1}]},
+    )
+    assert old.status_code == 410
+
+    def fail(*args):
+        raise RuntimeError("detalle-privado")
+
+    monkeypatch.setattr(service, "finish_idempotency", fail)
+    r = charge(c, headers, counter)
+    assert r.status_code == 500 and "detalle-privado" not in r.text
+    for model in [Sale, Payment, Ticket, ledger, InventoryMovement, IdempotencyRecord]:
+        assert security_db.scalar(select(func.count()).select_from(model)) == 0
+    assert security_db.get(Inventory, 1).cantidad == 20
+
+
+def test_cash_movements_and_consecutive_sales(security_client, headers, counter):
+    c = security_client
+    p = f"/pos/sesiones/{counter}"
+    for key in ("venta-consecutiva-1", "venta-consecutiva-2"):
+        assert charge(c, headers, counter, key=key).status_code == 201
+    for uid, kind, value, key, status in [
+        (2, "INGRESO", 50, "entrada-1", 200),
+        (2, "RETIRO", 20, "retiro-01", 403),
+        (1, "RETIRO", 211, "retiro-02", 409),
+        (1, "RETIRO", 10, "retiro-03", 200),
+    ]:
+        r = c.post(
+            p + "/movimientos",
+            headers={**headers(uid), "Idempotency-Key": key},
+            json={"tipo": kind, "importe": value, "motivo": "Prueba de caja"},
+        )
+        assert r.status_code == status, r.text
+    assert Decimal(c.get(p + "/arqueo", headers=headers(2)).json()["esperado"]) == 200
+    assert c.get(p + "/resumen", headers=headers(2)).json()["cobros"] == 2
+
+
+def test_caja_privada_y_reintento(security_db, security_client, headers, counter):
+    from app.modules.employees.model import Employee
+    from app.modules.pos.model import access
+
+    security_db.scalar(select(Employee).where(Employee.usuario_id == 5)).sucursal_id = 1
+    security_db.commit()
+    url = f"/pos/sesiones/{counter}"
+    for action in ("resumen", "movimientos", "arqueo"):
+        assert (
+            security_client.get(url + "/" + action, headers=headers(5)).status_code
+            == 404
+        )
+    assert security_client.get("/pos/sesiones", headers=headers(5)).json() == []
+    body = {"tipo": "INGRESO", "importe": 10, "motivo": "Ajuste autorizado"}
+    h = {**headers(2), "Idempotency-Key": "movimiento-caja"}
+    assert security_client.post(url + "/movimientos", headers=h, json=body).is_success
+    security_db.execute(
+        access.update().where(access.c.usuario_id == 2).values(operar_caja=False)
+    )
+    security_db.commit()
+    assert (
+        security_client.post(url + "/movimientos", headers=h, json=body).status_code
+        == 403
+    )
+    security_db.execute(access.delete().where(access.c.usuario_id == 2))
+    security_db.commit()
+    assert security_client.get("/auth/me", headers=headers(2)).json()["permisos"] == []
+    assert security_client.get("/pos/catalogo", headers=headers(2)).status_code == 403
+
+
+def test_multiples_pagos_no_multiplican_venta(
+    security_db, security_client, headers, counter
+):
+    from app.modules.payments.model import Payment
+
+    ticket = charge(security_client, headers, counter).json()
+    security_db.add(
+        Payment(
+            venta_id=ticket["venta"]["id"],
+            metodo_pago_id=1,
+            monto=30,
+            estado="REEMBOLSADO",
+        )
+    )
+    security_db.commit()
+    row = security_client.get("/reportes/canales", headers=headers(1)).json()["FISICA"]
+    assert Decimal(row["productos"]) == Decimal(row["neto"]) == 30

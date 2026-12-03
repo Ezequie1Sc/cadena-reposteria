@@ -38,6 +38,16 @@ def commerce_pg(pg_case):
             db.add(user)
             db.flush()
             actors.append(user.id)
+            from app.modules.pos.model import access
+
+            db.execute(
+                access.insert().values(
+                    usuario_id=user.id,
+                    vender=True,
+                    operar_caja=True,
+                    gestionar_pedidos=True,
+                )
+            )
             db.add(
                 Employee(
                     usuario_id=user.id,
@@ -58,6 +68,16 @@ def commerce_pg(pg_case):
         db.add(admin)
         db.flush()
         ids["admin"] = admin.id
+        from app.modules.pos.service import add
+        from app.modules.pos.model import register, shift
+
+        db.flush()
+        ids["shifts"] = []
+        for uid in actors:
+            box = add(db, register, nombre=f"Caja {uid}", sucursal_id=ids["branch"])
+            emp = db.scalar(select(Employee).where(Employee.usuario_id == uid))
+            row = add(db, shift, caja_id=box["id"], empleado_id=emp.id, fondo=100)
+            ids["shifts"].append(row["id"])
         db.add(PaymentMethod(codigo="EFECTIVO", nombre="Efectivo", activo=True))
         db.commit()
     return factory, ids, actors
@@ -257,3 +277,261 @@ def test_real_postgres_timezone_grouping(commerce_pg):
             assert result[0]["grupo"].startswith(prefix) and result[0][
                 "total"
             ] == Decimal("20")
+
+
+@pytest.mark.parametrize("replay", [True, False])
+def test_pos_simultaneous_last_unit(commerce_pg, replay):
+    from app.modules.pos.schemas import Checkout
+    from app.modules.pos.service import checkout
+    from app.modules.pos.model import ledger
+    from app.modules.tickets.model import Ticket
+
+    factory, ids, actors = commerce_pg
+    with factory.begin() as db:
+        db.get(Inventory, ids["inventory"]).cantidad = 1
+
+    def charge(i):
+        i = 0 if replay else i
+        with factory() as db:
+            body = Checkout(
+                sesion_id=ids["shifts"][i],
+                metodo="EFECTIVO",
+                efectivo_recibido=20,
+                compra={"productos": [{"producto_id": ids["product"], "cantidad": 1}]},
+            )
+            return checkout(db, db.get(User, actors[i]), body, f"concurrente-{i}").id
+
+    results = simultaneous(charge)
+    if replay:
+        assert len(set(results)) == 1 and 409 not in results
+    else:
+        assert results.count(409) == 1
+    with factory() as db:
+        for model in [Payment, Ticket, Sale, InventoryMovement, ledger]:
+            assert db.scalar(select(func.count()).select_from(model)) == 1
+        assert db.get(Inventory, ids["inventory"]).cantidad == 0
+
+
+def test_pos_close_versus_checkout(commerce_pg):
+    from app.modules.pos.schemas import Checkout, Count
+    from app.modules.pos.service import checkout, close_shift
+    from app.modules.pos.model import shift
+
+    factory, ids, actors = commerce_pg
+    sid = ids["shifts"][0]
+
+    def operation(i):
+        with factory() as db:
+            actor = db.get(User, actors[0])
+            if i:
+                close_shift(db, actor, sid, Count(contado=100))
+            else:
+                body = Checkout(
+                    sesion_id=sid,
+                    metodo="EFECTIVO",
+                    efectivo_recibido=10,
+                    compra={
+                        "productos": [{"producto_id": ids["product"], "cantidad": 1}]
+                    },
+                )
+                checkout(db, actor, body, "venta-al-cierre")
+            return 200
+
+    result = simultaneous(operation)
+    assert result[1] == 200
+    with factory() as db:
+        count = db.scalar(select(func.count()).select_from(Sale))
+        assert count == (1 if result[0] == 200 else 0)
+        assert (
+            db.scalar(select(shift.c.esperado_cierre).where(shift.c.id == sid))
+            == 100 + count * 10
+        )
+
+
+def test_pos_refund_race(commerce_pg):
+    from app.modules.pos.schemas import Checkout, Refund
+    from app.modules.pos.service import checkout, return_items
+    from app.modules.pos.model import refund
+
+    factory, ids, actors = commerce_pg
+    sid = ids["shifts"][0]
+    products = [{"producto_id": ids["product"], "cantidad": 1}]
+    with factory() as db:
+        res = checkout(
+            db,
+            db.get(User, actors[0]),
+            Checkout(
+                sesion_id=sid,
+                compra={"productos": products},
+                metodo="EFECTIVO",
+                efectivo_recibido=10,
+            ),
+            "venta-de-prueba",
+        )
+        vid = res.venta.id
+
+    def operation(i):
+        with factory() as db:
+            return_items(
+                db,
+                db.get(User, ids["admin"]),
+                vid,
+                Refund(
+                    sesion_id=ids["shifts"][i], productos=products, motivo="Reembolso"
+                ),
+                f"devolucion-{i}",
+            )
+            return 200
+
+    assert sorted(simultaneous(operation)) == [200, 409]
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(refund)) == 1
+        assert db.get(Inventory, ids["inventory"]).cantidad == 9
+
+
+@pytest.mark.parametrize("compete_pos", [True, False])
+def test_reserva_movil_compite_sin_sobreventa(commerce_pg, compete_pos):
+    from app.modules.customers.model import Customer
+    from app.modules.orders.model import Order
+    from app.modules.mobile.service import estimate, checkout as mobile_checkout
+    from app.modules.mobile.schemas import QuoteRequest, Confirm
+    from app.modules.pos.schemas import Checkout
+    from app.modules.pos.service import checkout
+
+    factory, ids, actors = commerce_pg
+    products = [{"producto_id": ids["product"], "cantidad": 1}]
+    with factory() as db:
+        db.execute(text("INSERT INTO roles(id) VALUES (3)"))
+        customer = User(
+            rol_id=3,
+            nombre="Cliente",
+            apellido="Prueba",
+            email="local@example.org",
+            password_hash="!",
+            activo=True,
+        )
+        db.add(customer)
+        db.flush()
+        uid = customer.id
+        db.get(Customer, ids["customer"]).usuario_id = uid
+        db.get(Inventory, ids["inventory"]).cantidad = 1
+        db.add(PaymentMethod(codigo="SPEI", nombre="Transferencia", activo=True))
+        db.commit()
+        q = estimate(
+            db,
+            customer,
+            QuoteRequest(
+                modalidad="RECOGIDA", sucursal_id=ids["branch"], productos=products
+            ),
+            None,
+        )
+
+    def run(i):
+        with factory() as db:
+            if compete_pos and i:
+                payload = Checkout(
+                    sesion_id=ids["shifts"][0],
+                    compra={"productos": products},
+                    metodo="EFECTIVO",
+                    efectivo_recibido=20,
+                )
+                checkout(db, db.get(User, actors[0]), payload, "pos-concurrente")
+            else:
+                mobile_checkout(
+                    db,
+                    db.get(User, uid),
+                    Confirm(cotizacion_id=q["cotizacion_id"]),
+                    "movil-concurrente",
+                )
+            return 200
+
+    results = simultaneous(run)
+    assert sorted(results) == ([200, 409] if compete_pos else [200, 200])
+    with factory() as db:
+        assert db.get(Inventory, ids["inventory"]).cantidad == 0
+        assert db.scalar(select(func.count()).select_from(Sale)) == 1
+        assert db.scalar(select(func.count()).select_from(InventoryMovement)) == 1
+
+
+def test_aperturas_concurrentes(commerce_pg):
+    from app.modules.pos.model import shift, register
+    from app.modules.pos.service import open_shift
+    from app.modules.pos.schemas import Open
+    from sqlalchemy import delete
+
+    factory, ids, actors = commerce_pg
+    with factory.begin() as db:
+        db.execute(delete(shift))
+        bid = db.scalar(select(register.c.id).order_by(register.c.id))
+
+    def attempt(index):
+        with factory() as db:
+            open_shift(db, db.get(User, actors[index]), Open(caja_id=bid, fondo=100))
+            return 201
+
+    assert sorted(simultaneous(attempt)) == [201, 409]
+
+
+def test_expiracion_automatica_concurrente(commerce_pg):
+    from datetime import timedelta
+    from app.modules.sales.service import expire_sales
+    from app.shared.commerce import utcnow
+    from app.shared.commerce_models import CommercialEvent
+
+    factory, ids, actors = commerce_pg
+    with factory() as db:
+        sale = create_sale(db, db.get(User, actors[0]), data(ids), "expira-concurrente")
+        db.get(Sale, sale.id).vence_at = utcnow() - timedelta(minutes=1)
+        db.commit()
+
+    def attempt(index):
+        with factory() as db:
+            return expire_sales(db, None, limit=1)["ventas_canceladas"]
+
+    assert sorted(map(len, simultaneous(attempt))) == [0, 1]
+    with factory() as db:
+        assert db.get(Inventory, ids["inventory"]).cantidad == 10
+        ev = db.scalar(
+            select(CommercialEvent).where(CommercialEvent.origen == "SISTEMA")
+        )
+        assert ev.usuario_id is None and ev.estado == "CANCELADA"
+
+
+def test_revocacion_y_checkout(commerce_pg):
+    from app.modules.pos.model import access
+    from app.modules.pos.schemas import Checkout
+    from app.modules.pos.service import checkout
+
+    factory, ids, actors = commerce_pg
+    uid = actors[0]
+    body = Checkout(
+        sesion_id=ids["shifts"][0],
+        metodo="EFECTIVO",
+        efectivo_recibido=20,
+        compra={"productos": [{"producto_id": ids["product"], "cantidad": 1}]},
+    )
+
+    def attempt(index):
+        with factory() as db:
+            if index:
+                user = db.scalar(select(User).where(User.id == uid).with_for_update())
+                db.execute(
+                    access.update()
+                    .where(access.c.usuario_id == uid)
+                    .values(vender=False)
+                )
+                user.session_version += 1
+                db.commit()
+                return 204
+            checkout(db, db.get(User, uid), body, "revocacion-caja")
+            return 201
+
+    results = simultaneous(attempt)
+    assert results[1] == 204 and results[0] in (201, 401, 403)
+    with factory() as db:
+        with pytest.raises(HTTPException) as denied:
+            checkout(db, db.get(User, uid), body, "revocacion-caja")
+        assert denied.value.status_code == 403
+        assert db.get(Inventory, ids["inventory"]).cantidad == (
+            9 if results[0] == 201 else 10
+        )

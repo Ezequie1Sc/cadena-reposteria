@@ -36,8 +36,11 @@ def pg_case():
     engine = create_engine(
         url, hide_parameters=True, connect_args={"options": f"-csearch_path={schema}"}
     )
+    engine = engine.execution_options(schema_translate_map={"gestion_interna":schema})
     try:
         Base.metadata.create_all(engine)
+        from app.modules.auth.access_model import PrivateBase
+        PrivateBase.metadata.create_all(engine)
         factory = sessionmaker(engine, expire_on_commit=False, autoflush=False)
         with factory() as db:
             category = Category(nombre="Test", activo=True)

@@ -40,12 +40,13 @@ def test_lock_refreshes_preloaded_stock(pg_case):
 def test_two_orders_cannot_oversell(pg_case):
     factory, ids = pg_case
     barrier = Barrier(2)
-    original = inventory_repository.get_by_id
+    from app.modules.orders.repository import order_repository
 
-    def synchronized(db, inventory_id, *, for_update=False):
-        if for_update:
-            barrier.wait(timeout=10)
-        return original(db, inventory_id, for_update=for_update)
+    original = order_repository.locked_stock
+
+    def synchronized(db, branch, ids):
+        barrier.wait(timeout=10)
+        return original(db, branch, ids)
 
     def create(_):
         with factory() as db:
@@ -55,7 +56,7 @@ def test_two_orders_cannot_oversell(pg_case):
             except HTTPException as exc:
                 return exc.status_code
 
-    with patch.object(inventory_repository, "get_by_id", side_effect=synchronized):
+    with patch.object(order_repository, "locked_stock", side_effect=synchronized):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(create, range(2)))
     assert sorted(results) == [201, 409]
