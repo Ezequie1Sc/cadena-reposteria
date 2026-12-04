@@ -14,16 +14,27 @@
   }
   <div class="panel listing">
     <div class="toolbar">
-      @if (name() !== 'clientes') {
+      <label class="field"
+        >{{ name() === 'clientes' ? 'Buscar en esta página' : 'Buscar' }}
+        <input
+          type="search"
+          [maxlength]="100"
+          [ngModel]="query()"
+          (ngModelChange)="filter($event)"
+          [placeholder]="'Buscar en ' + def().title.toLowerCase()"
+      /></label>
+      @if (name() === 'productos') {
         <label class="field"
-          >Buscar
-          <input
-            type="search"
-            [maxlength]="100"
-            [ngModel]="query()"
-            (ngModelChange)="filter($event)"
-            [placeholder]="'Buscar en ' + def().title.toLowerCase()"
-        /></label>
+          >Categoría del producto<select
+            [ngModel]="category()"
+            (ngModelChange)="page.set(1); category.set($event)"
+          >
+            <option value="">Todas</option>
+            @for (cat of choices()['categorias']; track cat.id) {
+              <option [value]="cat.id">{{ cat.nombre }}</option>
+            }
+          </select></label
+        >
       }
       <label class="field"
         >Estado del registro<select
@@ -31,7 +42,9 @@
           (ngModelChange)="page.set(1); active.set($event)"
         >
           <option [ngValue]="true">Activos</option>
-          <option [ngValue]="false">Inactivos</option>
+          <option [ngValue]="false">
+            {{ name() === 'productos' ? 'Todos los estados' : 'Inactivos' }}
+          </option>
         </select></label
       >
       @if (!loading() && !listError()) {
@@ -107,17 +120,14 @@
                     >
                       Editar
                     </button>
-                    @if (!self(row)) {
-                      <button
-                        class="link"
-                        (click)="changeState(row)"
-                        [attr.aria-label]="
-                          (row.activo ? 'Desactivar ' : 'Reactivar ') + nameOf(row)
-                        "
-                      >
-                        {{ row.activo ? 'Desactivar' : 'Reactivar' }}
-                      </button>
-                    }
+
+                    <button
+                      class="link"
+                      (click)="changeState(row)"
+                      [attr.aria-label]="(row.activo ? 'Desactivar ' : 'Reactivar ') + nameOf(row)"
+                    >
+                      {{ row.activo ? 'Desactivar' : 'Reactivar' }}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -180,6 +190,18 @@
         }
       </dl>
       <footer>
+        @if (name() === 'sucursales') {
+          <a class="btn" routerLink="/admin/employees" [queryParams]="{ sucursal: row.id }"
+            >Empleados asignados</a
+          ><a class="btn" routerLink="/admin/inventory" [queryParams]="{ sucursal: row.id }"
+            >Ver inventario</a
+          >
+        }
+        @if (name() === 'clientes') {
+          <a class="btn" routerLink="/admin/orders" [queryParams]="{ cliente: row.id }"
+            >Historial de pedidos</a
+          >
+        }
         <button class="btn btn-primary" (click)="open('edit', row)">
           Editar {{ def().singular }}
         </button>

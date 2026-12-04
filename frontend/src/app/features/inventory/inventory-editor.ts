@@ -1,3 +1,4 @@
+import { errorMessage } from '../../core/http/api';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth';
@@ -46,20 +47,31 @@ export class InventoryEditor {
   readonly destinations = computed(() => {
     const item = this.item();
     if (!item) return [];
-    const known = new Set(
-      this.inventories()
-        .filter((row) => row.producto_id === item.producto_id)
-        .map((row) => row.sucursal_id),
-    );
-    return this.branches().filter((b) => b.activo && b.id !== item.sucursal_id && known.has(b.id));
+    return this.branches().filter((b) => b.activo && b.id !== item.sucursal_id);
   });
+  searchName = '';
+  readonly matches = signal<Product[] | null>(null);
+  readonly searching = signal(false);
+  async findProducts() {
+    if (this.searching()) return;
+    this.searching.set(true);
+    this.error.set('');
+    try {
+      this.product.set(null);
+      this.matches.set((await this.api.searchProducts(this.searchName.trim())).productos);
+    } catch (e) {
+      this.error.set(errorMessage(e));
+    } finally {
+      this.searching.set(false);
+    }
+  }
   readonly availableProducts = computed(() => {
     const existing = new Set(
       this.inventories()
         .filter((row) => row.sucursal_id === this.branch())
         .map((row) => row.producto_id),
     );
-    return this.products().filter((p) => p.activo && !existing.has(p.id));
+    return (this.matches() ?? this.products()).filter((p) => p.activo && !existing.has(p.id));
   });
   readonly itemName = computed(() => {
     const item = this.item();

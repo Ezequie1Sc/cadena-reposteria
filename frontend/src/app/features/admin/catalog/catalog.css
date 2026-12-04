@@ -19,14 +19,14 @@
 .record-count {
   margin-left: auto;
   align-self: center;
-  color: #6f6259;
+  color: var(--muted);
   font-size: 0.82rem;
 }
 .record-link,
 .link {
   background: none;
   border: 0;
-  color: #513b30;
+  color: var(--text);
   cursor: pointer;
 }
 .record-link {
@@ -43,18 +43,18 @@
 }
 .record-id {
   display: block;
-  color: #766b64;
+  color: var(--muted);
 }
 .row-actions {
   display: flex;
   gap: 0.35rem;
 }
 .off {
-  background: #f0ebe6;
-  color: #665b53;
+  background: var(--soft-accent);
+  color: var(--muted);
 }
 .pagination {
-  border-top: 1px solid #e8e2da;
+  border-top: 1px solid var(--soft-accent);
   justify-content: end;
   align-items: center;
 }
@@ -66,9 +66,9 @@
   overflow: hidden;
 }
 dialog {
-  color: #342d29;
-  background: #fffaf6;
-  border: 1px solid #e6dbd1;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 20px;
   padding: clamp(18px, 3vw, 32px);
   width: min(630px, calc(100% - 24px));
@@ -103,13 +103,13 @@ footer {
   gap: 1rem;
 }
 .details > div {
-  border-bottom: 1px solid #e8e2da;
+  border-bottom: 1px solid var(--soft-accent);
   padding-bottom: 0.65rem;
   min-width: 0;
 }
 .details dt {
   font-size: 0.78rem;
-  color: #73665d;
+  color: var(--muted);
 }
 .details dd {
   margin: 0.35rem 0 0;
@@ -120,7 +120,7 @@ footer {
 }
 footer {
   justify-content: end;
-  border-top: 1px solid #e8e2da;
+  border-top: 1px solid var(--soft-accent);
   margin-top: 1.2rem;
   padding-top: 1rem;
 }

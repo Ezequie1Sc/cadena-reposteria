@@ -22,7 +22,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { ProductPhoto } from '../../administration/product-photo';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Api, errorMessage } from '../../../core/http/api';
 import { AuthService } from '../../../core/auth/auth';
@@ -53,7 +53,16 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 
 @Component({
   selector: 'app-admin-catalog',
-  imports: [Nearby, EmptyState, Skeleton, ProductPhoto, NavIcon, FormsModule, ReactiveFormsModule],
+  imports: [
+    RouterLink,
+    Nearby,
+    EmptyState,
+    Skeleton,
+    ProductPhoto,
+    NavIcon,
+    FormsModule,
+    ReactiveFormsModule,
+  ],
   templateUrl: './catalog.html',
   styleUrl: './catalog.css',
 })
@@ -62,9 +71,7 @@ export class CatalogPage {
   private readonly router = inject(Router);
   readonly editable = computed(() =>
     this.def().fields.filter(
-      (f) =>
-        !(this.name() === 'productos' && ['sku', 'imagen_url'].includes(f.key)) &&
-        !(this.name() === 'empleados' && ['usuario_id', 'numero_empleado'].includes(f.key)),
+      (f) => !(this.name() === 'productos' && ['sku', 'imagen_url'].includes(f.key)),
     ),
   );
   setPhoto(url: string) {
@@ -83,8 +90,9 @@ export class CatalogPage {
   readonly total = signal(0);
   readonly page = signal(1);
   readonly query = signal('');
+  readonly category = signal('');
   readonly active = signal(true);
-  readonly paged = computed(() => this.name() === 'usuarios' || this.name() === 'clientes');
+  readonly paged = computed(() => ['clientes', 'productos'].includes(this.name()));
   readonly loading = signal(true);
   readonly listError = signal('');
   readonly record = signal<CatalogRecord | null>(null);
@@ -100,7 +108,19 @@ export class CatalogPage {
   private searchTimer?: ReturnType<typeof setTimeout>;
   private search = signal('');
   readonly visible = computed(() => {
-    if (this.paged()) return this.records();
+    if (this.name() === 'productos') return this.records();
+    if (this.paged()) {
+      const query = this.query().trim().toLocaleLowerCase('es');
+      return this.records().filter(
+        (row) =>
+          !query ||
+          ['nombre', 'apellido', 'email', 'telefono'].some((key) =>
+            String(row[key] ?? '')
+              .toLocaleLowerCase('es')
+              .includes(query),
+          ),
+      );
+    }
     const rows = this.records().filter((row) => row.activo === this.active());
     return rows.slice((this.page() - 1) * size, this.page() * size);
   });
@@ -116,6 +136,7 @@ export class CatalogPage {
       this.name.set(data['resource'] as CatalogName);
       clearTimeout(this.searchTimer);
       this.close();
+      this.category.set('');
       this.query.set('');
       this.search.set('');
       this.page.set(1);
@@ -130,6 +151,7 @@ export class CatalogPage {
       this.api.changed();
       this.name();
       this.active();
+      this.category();
       this.search();
       if (this.paged()) this.page();
       untracked(() => void this.refresh());
@@ -138,6 +160,7 @@ export class CatalogPage {
 
   filter(value: string) {
     this.query.set(value);
+    if (this.name() === 'clientes') return;
     clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => {
       this.page.set(1);
@@ -150,7 +173,10 @@ export class CatalogPage {
       name = this.name();
     const query: Record<string, string | number | boolean> = { solo_activos: this.active() };
     // Solo clientes y usuarios interpretan false como «exclusivamente inactivos».
-    if (this.paged()) Object.assign(query, { page: this.page(), page_size: size });
+    if (name === 'productos' && this.category()) query['categoria_id'] = this.category();
+    if (name === 'clientes') Object.assign(query, { page: this.page(), page_size: size });
+    if (name === 'productos')
+      Object.assign(query, { limit: size, offset: (this.page() - 1) * size });
     if (this.search() && name !== 'clientes') query['busqueda'] = this.search();
     this.loading.set(true);
     this.listError.set('');
@@ -169,7 +195,7 @@ export class CatalogPage {
         ),
       ]);
       if (request !== this.loadId) return;
-      const rows = data[this.paged() ? 'items' : name];
+      const rows = data[name === 'clientes' ? 'items' : name];
       if (!Array.isArray(rows))
         throw new Error('La API devolvió un formato de catálogo inesperado.');
       this.records.set(rows as CatalogRecord[]);
@@ -221,16 +247,10 @@ export class CatalogPage {
         !(field.key === 'rol_id' && c.id === 2 && this.record()?.['rol_id'] !== 2),
     );
   }
-  self(row: CatalogRecord | null) {
-    return this.name() === 'usuarios' && row?.id === this.auth.user()?.id;
-  }
-
   async open(mode: 'new' | 'detail' | 'edit', row?: CatalogRecord) {
     if (this.saving()) return;
-    if (mode === 'new' && (this.name() === 'productos' || this.name() === 'empleados')) {
-      await this.router.navigateByUrl(
-        this.name() === 'productos' ? '/admin/products/new' : '/admin/employees/new',
-      );
+    if (mode === 'new' && this.name() === 'productos') {
+      await this.router.navigateByUrl('/admin/products/new');
       return;
     }
     const request = ++this.detailId;
@@ -277,7 +297,6 @@ export class CatalogPage {
         field.key,
         new FormControl(String(row?.[field.key] ?? ''), { nonNullable: true, validators: checks }),
       );
-      if (field.key === 'rol_id' && this.self(row)) this.form.controls[field.key].disable();
     }
   }
 

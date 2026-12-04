@@ -13,6 +13,21 @@
   <form (ngSubmit)="submit()" novalidate>
     <fieldset [disabled]="busy() || uncertain()">
       @if (action() === 'alta') {
+        <div class="flow">
+          <label
+            >Buscar en el catálogo<input
+              name="catalogSearch"
+              [(ngModel)]="searchName"
+              maxlength="100" /></label
+          ><button
+            type="button"
+            class="inv-button"
+            [disabled]="searching()"
+            (click)="findProducts()"
+          >
+            Buscar productos
+          </button>
+        </div>
         <label
           >Sucursal<select
             name="branch"
