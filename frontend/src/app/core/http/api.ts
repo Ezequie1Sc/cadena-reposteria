@@ -16,12 +16,15 @@ export class Api {
     return this.base + path;
   }
 
-  get<T>(path: string, query: Query = {}): Promise<T> {
+  read$<T>(path: string, query: Query = {}): Observable<T> {
     let params = new HttpParams();
     for (const [key, value] of Object.entries(query)) {
       if (value != null && value !== '') params = params.set(key, value);
     }
-    return firstValueFrom(this.client.get<T>(this.url(path), { params }));
+    return this.client.get<T>(this.url(path), { params });
+  }
+  get<T>(path: string, query: Query = {}) {
+    return firstValueFrom(this.read$<T>(path, query));
   }
 
   html(path: string): Promise<string> {
@@ -33,6 +36,9 @@ export class Api {
     return this.mutate(this.client.post<T>(this.url(path), body, { headers }));
   }
 
+  put<T>(path: string, body: unknown) {
+    return this.mutate(this.client.put<T>(this.url(path), body));
+  }
   patch<T>(path: string, body: unknown): Promise<T> {
     return this.mutate(this.client.patch<T>(this.url(path), body));
   }

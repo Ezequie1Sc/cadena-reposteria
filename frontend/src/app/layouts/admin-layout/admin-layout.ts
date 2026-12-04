@@ -1,5 +1,6 @@
+import {ThemeToggle} from '../../shared/components/theme';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, ElementRef, inject, viewChild } from '@angular/core';
+import { Component, computed, signal, ElementRef, inject, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -9,12 +10,13 @@ import { NavIcon } from '../../shared/components/icon/icon';
 
 @Component({
   selector: 'app-admin-layout',
-  imports: [NgTemplateOutlet, RouterLink, RouterLinkActive, RouterOutlet, NavIcon],
+  imports: [ThemeToggle, NgTemplateOutlet, RouterLink, RouterLinkActive, RouterOutlet, NavIcon],
   templateUrl: './admin-layout.html',
   styleUrl: './admin-layout.css',
 })
 export class AdminLayout {
   readonly auth = inject(AuthService);
+  readonly collapsed = signal(false);
   readonly groups = ADMIN_GROUPS;
   private readonly router = inject(Router);
   private readonly drawer = viewChild.required<ElementRef<HTMLDialogElement>>('drawer');

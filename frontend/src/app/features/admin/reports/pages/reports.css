@@ -8,9 +8,9 @@
   margin: 4px 0 18px;
 }
 .report-tabs .current {
-  color: #fff;
-  background: #49352b;
-  border-color: #49352b;
+  color: var(--surface);
+  background: var(--text);
+  border-color: var(--text);
 }
 .filters {
   display: flex;
@@ -31,11 +31,11 @@
 .check input {
   width: 18px;
   height: 18px;
-  accent-color: #684b36;
+  accent-color: var(--muted);
 }
 .zone {
   flex-basis: 100%;
-  color: #6d6058;
+  color: var(--muted);
 }
 .result {
   padding: 0;
@@ -55,7 +55,7 @@
 }
 .result header span {
   font-size: 0.8rem;
-  color: #695b50;
+  color: var(--muted);
 }
 .pages {
   justify-content: end;
@@ -71,3 +71,5 @@
 .table-wrap {
   overflow-x: auto;
 }
+
+.report-bars{display:grid;gap:8px;margin:16px 0 24px}.report-bars figcaption{color:var(--muted);font-size:.85rem}.report-bars div{display:grid;grid-template-columns:minmax(76px,1fr) 2fr minmax(70px,auto);align-items:center;gap:12px;font-size:.8rem}.report-bars i{height:7px;background:var(--text);border-radius:3px}.report-bars strong{font-variant-numeric:tabular-nums}

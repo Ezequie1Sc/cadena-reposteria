@@ -6,20 +6,40 @@ import type { Inventory, Movement, NamedRecord, Operation, Product } from './inv
 export class InventoryApi {
   private readonly api = inject(Api);
 
-  async catalog(admin: boolean) {
+  async catalog(
+    admin: boolean,
+    offset: number,
+    limit: number,
+    branch: number | null,
+    low: boolean,
+  ) {
     const params = { solo_activos: !admin };
     const [products, branches, entries] = await Promise.all([
       this.api.get<{ productos: Product[] }>('/productos', params),
       this.api.get<{ sucursales: NamedRecord[] }>('/sucursales', params),
-      this.api.get<{ inventarios: Inventory[] }>('/inventarios'),
+      this.api.get<{ total: number; inventarios: Inventory[] }>('/inventarios', {
+        offset,
+        limit,
+        sucursal_id: branch,
+        solo_bajo_stock: low,
+      }),
     ]);
+    const ids = new Set(products.productos.map((p) => p.id));
+    const missing = [...new Set(entries.inventarios.map((r) => r.producto_id))].filter(
+      (id) => !ids.has(id),
+    );
+    const extra = await Promise.all(missing.map((id) => this.api.get<Product>('/productos/' + id)));
     return {
-      products: products.productos,
+      total: entries.total ?? entries.inventarios.length,
+      products: [...products.productos, ...extra],
       branches: branches.sucursales,
       entries: entries.inventarios,
     };
   }
 
+  searchProducts(busqueda: string) {
+    return this.api.get<{ productos: Product[] }>('/productos', { busqueda, limit: 50 });
+  }
   get(id: number) {
     return this.api.get<Inventory>(`/inventarios/${id}`);
   }

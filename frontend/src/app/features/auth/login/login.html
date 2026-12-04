@@ -1,72 +1,469 @@
+
 <main class="login-shell">
-  <section class="login-main" aria-labelledby="welcome">
-    <div class="wordmark">
-      <img src="brand.svg" alt="" width="42" height="42" /><span>DulceGestión</span>
-    </div>
-    <div class="login-content">
-      <div class="portal-label">Portal de la repostería</div>
-      <h1 id="welcome">Iniciar sesión</h1>
-      <p class="intro">Accede con tu cuenta de trabajo.</p>
-      <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <label for="email">Correo electrónico</label>
-        <input
-          id="email"
-          formControlName="email"
-          type="email"
-          autocomplete="username"
-          placeholder="nombre@empresa.com"
-          maxlength="254"
-          [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid"
-          aria-describedby="email-help"
+  <div class="login-card">
+
+    <!-- PANEL DE BIENVENIDA -->
+
+    <aside class="welcome-panel">
+      <div class="wordmark">
+        <img
+          src="brand.svg"
+          alt=""
+          width="38"
+          height="38"
         />
-        <span id="email-help" class="validation">
-          @if (form.controls.email.touched && form.controls.email.invalid) {
-            Escribe un correo electrónico válido.
-          }
-        </span>
-        <label for="password">Contraseña</label>
-        <div class="password-wrap">
-          <input
-            id="password"
-            formControlName="password"
-            [type]="visible() ? 'text' : 'password'"
-            autocomplete="current-password"
-            maxlength="128"
-            [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
-            aria-describedby="password-help"
-          />
-          <button
-            type="button"
-            class="eye"
-            (click)="visible.set(!visible())"
-            [attr.aria-label]="visible() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
-            [attr.aria-pressed]="visible()"
+        <span>DulceGestión</span>
+      </div>
+
+      <div class="welcome-content">
+
+        <div class="illustration" aria-hidden="true">
+          <svg
+            viewBox="0 0 400 310"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
           >
-            <dg-icon [name]="visible() ? 'eye-off' : 'eye'" />
-          </button>
+            <!-- Arco decorativo -->
+
+            <path
+              d="M92 263V120C92 60 140 20 200 20C260 20 308 60 308 120V263"
+              fill="#574238"
+            />
+
+            <path
+              d="M110 263V120C110 70 150 38 200 38C250 38 290 70 290 120V263"
+              stroke="#A58A73"
+              stroke-width="1.5"
+            />
+
+            <!-- Elementos decorativos -->
+
+            <circle cx="70" cy="105" r="4" fill="#D6BEA5"/>
+            <circle cx="330" cy="155" r="3" fill="#D6BEA5"/>
+            <circle cx="270" cy="65" r="3" fill="#D6BEA5"/>
+
+            <path
+              d="M65 155V173M56 164H74"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <path
+              d="M326 87V109M315 98H337"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <!-- Hojas -->
+
+            <path
+              d="M105 264C55 255 37 225 43 192C80 195 108 225 105 264Z"
+              fill="#A58A73"
+            />
+
+            <path
+              d="M295 264C345 255 363 225 357 192C320 195 292 225 295 264Z"
+              fill="#A58A73"
+            />
+
+            <path
+              d="M103 264C83 239 69 220 54 207M297 264C317 239 331 220 346 207"
+              stroke="#E4D3BE"
+              stroke-width="1.5"
+            />
+
+            <!-- Base del pastel -->
+
+            <rect
+              x="117"
+              y="247"
+              width="166"
+              height="10"
+              rx="5"
+              fill="#EADCC9"
+            />
+
+            <path
+              d="M185 257H215V276H185V257Z"
+              fill="#D6BEA5"
+            />
+
+            <rect
+              x="155"
+              y="275"
+              width="90"
+              height="8"
+              rx="4"
+              fill="#EADCC9"
+            />
+
+            <!-- Primer nivel -->
+
+            <rect
+              x="128"
+              y="182"
+              width="144"
+              height="65"
+              rx="10"
+              fill="#D6BEA5"
+            />
+
+            <path
+              d="M128 199C144 211 153 187 170 201C186 215 199 189 216 202C232 215 250 191 272 200"
+              stroke="#F5E9DA"
+              stroke-width="8"
+              stroke-linecap="round"
+            />
+
+            <!-- Segundo nivel -->
+
+            <rect
+              x="153"
+              y="131"
+              width="94"
+              height="51"
+              rx="9"
+              fill="#EADCC9"
+            />
+
+            <path
+              d="M153 146C168 157 181 137 199 149C215 161 231 140 247 147"
+              stroke="#F8F0E5"
+              stroke-width="7"
+              stroke-linecap="round"
+            />
+
+            <!-- Decoración superior -->
+
+            <path
+              d="M182 131C182 115 192 110 200 100C208 110 218 115 218 131"
+              fill="#F8F0E5"
+            />
+
+            <circle
+              cx="200"
+              cy="98"
+              r="8"
+              fill="#B77B65"
+            />
+
+            <path
+              d="M200 90C200 81 207 77 213 76"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <!-- Línea inferior -->
+
+            <path
+              d="M38 284H362"
+              stroke="#A58A73"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+          </svg>
         </div>
-        <span id="password-help" class="validation">
-          @if (form.controls.password.touched && form.controls.password.invalid) {
-            Escribe tu contraseña.
+
+        <div class="welcome-copy">
+          <span class="welcome-tag">
+            HECHO PARA TU NEGOCIO
+          </span>
+
+          <h2>
+            Una gestión más<br />
+            dulce y sencilla.
+          </h2>
+
+          <p>
+            Tus ventas, pedidos e inventario.
+            Todo lo que necesitas para gestionar
+            tu negocio desde un solo lugar.
+          </p>
+        </div>
+      </div>
+
+      <div class="welcome-footer">
+        <span class="status-dot"></span>
+        Sistema de gestión de repostería
+      </div>
+    </aside>
+
+    <!-- PANEL DE AUTENTICACIÓN -->
+
+    <section
+      class="login-main"
+      aria-labelledby="welcome"
+    >
+
+      <div class="mobile-brand">
+        <img
+          src="brand.svg"
+          alt=""
+          width="36"
+          height="36"
+        />
+        <span>DulceGestión</span>
+      </div>
+
+      <div class="login-content">
+
+        <div class="login-heading">
+          <span class="portal-label">
+            PORTAL DE TRABAJO
+          </span>
+
+          <h1 id="welcome">
+            Bienvenido de nuevo.
+          </h1>
+
+          <p class="intro">
+            Ingresa tus credenciales para continuar.
+          </p>
+        </div>
+
+        <form
+          [formGroup]="form"
+          (ngSubmit)="submit()"
+          novalidate
+        >
+
+          <!-- USUARIO -->
+
+          <div class="form-field">
+            <label for="email">
+              Usuario o correo electrónico
+            </label>
+
+            <div class="input-wrap">
+
+              <svg
+                class="input-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect
+                  x="3"
+                  y="5"
+                  width="18"
+                  height="14"
+                  rx="3"
+                />
+                <path d="m3 7 9 6 9-6"/>
+              </svg>
+
+              <input
+                id="email"
+                formControlName="email"
+                type="text"
+                placeholder="Ingresa tu usuario o correo"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                maxlength="254"
+                [attr.aria-invalid]="
+                  form.controls.email.touched &&
+                  form.controls.email.invalid
+                "
+                aria-describedby="email-help"
+              />
+            </div>
+
+            <span
+              id="email-help"
+              class="validation"
+            >
+              @if (
+                form.controls.email.touched &&
+                form.controls.email.invalid
+              ) {
+                Escribe tu usuario o correo.
+              }
+            </span>
+          </div>
+
+          <!-- CONTRASEÑA -->
+
+          <div class="form-field">
+
+            <label for="password">
+              Contraseña
+            </label>
+
+            <div class="input-wrap password-wrap">
+
+              <svg
+                class="input-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect
+                  x="5"
+                  y="10"
+                  width="14"
+                  height="11"
+                  rx="3"
+                />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+                <path d="M12 14v3"/>
+              </svg>
+
+              <input
+                id="password"
+                formControlName="password"
+                [type]="visible() ? 'text' : 'password'"
+                placeholder="Ingresa tu contraseña"
+                autocomplete="current-password"
+                maxlength="128"
+                [attr.aria-invalid]="
+                  form.controls.password.touched &&
+                  form.controls.password.invalid
+                "
+                aria-describedby="password-help"
+              />
+
+              <button
+                type="button"
+                class="eye"
+                (click)="visible.set(!visible())"
+                [attr.aria-label]="
+                  visible()
+                    ? 'Ocultar contraseña'
+                    : 'Mostrar contraseña'
+                "
+                [attr.aria-pressed]="visible()"
+              >
+                <dg-icon
+                  [name]="visible() ? 'eye-off' : 'eye'"
+                />
+              </button>
+            </div>
+
+            <span
+              id="password-help"
+              class="validation"
+            >
+              @if (
+                form.controls.password.touched &&
+                form.controls.password.invalid
+              ) {
+                Escribe tu contraseña.
+              }
+            </span>
+          </div>
+
+          <div class="forgot-password">
+            <a routerLink="/restablecer">
+              ¿Olvidaste tu contraseña?
+            </a>
+          </div>
+
+          <!-- ERRORES DE AUTENTICACIÓN -->
+
+          @if (error() || auth.notice()) {
+            <div
+              class="login-error"
+              role="alert"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 7v6M12 16v1"/>
+              </svg>
+
+              <span>
+                {{ error() || auth.notice() }}
+              </span>
+            </div>
           }
-        </span>
-        @if (error() || auth.notice()) {
-          <div class="login-error" role="alert">{{ error() || auth.notice() }}</div>
-        }
-        <button type="submit" class="enter" [disabled]="busy() || retrySeconds() > 0">
-          {{
-            busy()
-              ? 'Verificando acceso…'
-              : retrySeconds()
-                ? 'Reintentar en ' + retrySeconds() + ' s'
-                : 'Iniciar sesión'
-          }}<dg-icon name="next" />
-        </button>
-      </form>
-    </div>
-    <p class="login-footer">Sistema de gestión de repostería</p>
-  </section>
-  <aside class="login-photo" aria-label="Fotografía de repostería artesanal">
-    <img src="images/atelier.webp" alt="" fetchpriority="high" />
-  </aside>
+
+          <!-- BOTÓN PRINCIPAL -->
+
+          <button
+            type="submit"
+            class="enter"
+            [disabled]="busy() || retrySeconds() > 0"
+            [attr.aria-busy]="busy()"
+          >
+            @if (busy()) {
+              <span
+                class="spinner"
+                aria-hidden="true"
+              ></span>
+            }
+
+            <span>
+              {{
+                busy()
+                  ? 'Verificando acceso…'
+                  : retrySeconds()
+                    ? 'Reintentar en ' +
+                      retrySeconds() +
+                      ' s'
+                    : 'Iniciar sesión'
+              }}
+            </span>
+
+            @if (!busy() && !retrySeconds()) {
+              <dg-icon name="next"/>
+            }
+          </button>
+
+        </form>
+
+        <!-- ACTIVACIÓN DE CUENTA -->
+
+        <div class="access-divider"></div>
+
+        <div class="activate-account">
+          <p>¿Es tu primera vez aquí?</p>
+
+          <a routerLink="/activar">
+            Activar mi cuenta
+            <dg-icon name="next"/>
+          </a>
+        </div>
+
+      </div>
+
+      <footer class="login-footer">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+
+        Acceso exclusivo para personal autorizado.
+      </footer>
+
+    </section>
+  </div>
+
+  <p class="copyright">
+    © 2026 DulceGestión. Todos los derechos reservados.
+  </p>
 </main>

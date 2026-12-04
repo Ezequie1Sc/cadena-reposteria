@@ -100,15 +100,15 @@
     <section class="inv-panel" aria-label="Listado de existencias">
       <div class="inv-filters">
         <label class="inv-search"
-          >Buscar producto<input
+          >Buscar en esta página<input
             type="search"
             placeholder="Nombre, SKU o ID"
             [ngModel]="search()"
-            (ngModelChange)="search.set($event); page.set(0)"
+            (ngModelChange)="search.set($event)"
         /></label>
         @if (auth.isAdmin()) {
           <label
-            >Sucursal<select [ngModel]="branch()" (ngModelChange)="branch.set($event); page.set(0)">
+            >Sucursal<select [ngModel]="branch()" (ngModelChange)="branch.set($event); paginate(0)">
               <option [ngValue]="null">Todas las sucursales</option>
               @for (b of branchList(); track b.id) {
                 <option [ngValue]="b.id">{{ b.nombre }}</option>
@@ -120,14 +120,14 @@
           ><input
             type="checkbox"
             [ngModel]="low()"
-            (ngModelChange)="low.set($event); page.set(0)"
+            (ngModelChange)="low.set($event); paginate(0)"
           />Solo stock bajo</label
         >
         <button class="inv-button" [disabled]="loading()" (click)="load()">Actualizar</button>
       </div>
       @if (loading()) {
         <dg-skeleton shape="table" />
-      } @else if (!error() && visible().length) {
+      } @else if (!error() && (visible().length || pageCount() > 1)) {
         <div class="inv-table" tabindex="0" aria-label="Existencias por producto">
           <table>
             <thead>
@@ -187,19 +187,17 @@
           </table>
         </div>
         <div class="inv-pager">
-          <span
-            >{{ filtered().length }} {{ filtered().length === 1 ? 'registro' : 'registros' }}</span
-          >
+          <span>{{ total() }} {{ total() === 1 ? 'registro' : 'registros' }}</span>
           @if (pageCount() > 1) {
             <nav aria-label="Páginas de inventario">
-              <button class="inv-button" [disabled]="page() === 0" (click)="page.set(page() - 1)">
+              <button class="inv-button" [disabled]="page() === 0" (click)="paginate(page() - 1)">
                 Anterior
               </button>
               <span>{{ page() + 1 }} / {{ pageCount() }}</span
               ><button
                 class="inv-button"
                 [disabled]="page() + 1 >= pageCount()"
-                (click)="page.set(page() + 1)"
+                (click)="paginate(page() + 1)"
               >
                 Siguiente
               </button>

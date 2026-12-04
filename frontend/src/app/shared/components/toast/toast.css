@@ -23,7 +23,6 @@
   pointer-events: none;
   position: relative;
   overflow: hidden;
-  pointer-events: auto;
   background: color-mix(in srgb, var(--tone) 6%, white);
   border-color: color-mix(in srgb, var(--tone) 40%, white);
   border-left-color: var(--tone);

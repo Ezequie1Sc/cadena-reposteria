@@ -1,25 +1,793 @@
-<section class="page">
-  <div class="page-header">
+
+<section class="profile-page">
+
+  <!-- ENCABEZADO -->
+
+  <header class="profile-heading">
     <div>
       <h1>Mi perfil</h1>
-      <p class="muted">Datos de tu sesión de trabajo.</p>
+      <p>Administra tu información personal y la seguridad de tu cuenta.</p>
     </div>
-  </div>
-  @if (auth.user(); as account) {
-    <article class="panel profile-card">
-      <div class="initials" aria-hidden="true">
-        {{ account.nombre.charAt(0) }}{{ account.apellido.charAt(0) }}
+  </header>
+
+  <!-- MENSAJES DEL SISTEMA -->
+
+  @if (message()) {
+    <div class="feedback feedback-success" role="status">
+
+      <svg width="21" height="21" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="m8 12 3 3 5-6"/>
+      </svg>
+
+      <div class="feedback-content">
+        <strong>Cambios guardados</strong>
+        <p>{{ message() }}</p>
       </div>
-      <h2>{{ account.nombre }} {{ account.apellido }}</h2>
-      <dl>
-        <dt>Correo electrónico</dt>
-        <dd>{{ account.email }}</dd>
-        <dt>Rol</dt>
-        <dd>Empleado</dd>
-        <dt>Sucursal asignada</dt>
-        <dd>{{ account.sucursal_id ? '#' + account.sucursal_id : 'Sin asignación activa' }}</dd>
-      </dl>
-      <button class="btn btn-secondary" type="button" (click)="auth.logout()">Cerrar sesión</button>
-    </article>
+
+      <button type="button" class="icon-button"
+        aria-label="Cerrar mensaje"
+        (click)="message.set('')">
+        <svg width="17" height="17" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="m6 6 12 12M18 6 6 18"/>
+        </svg>
+      </button>
+
+    </div>
   }
+
+  @if (error()) {
+    <div class="feedback feedback-error" role="alert">
+
+      <svg width="21" height="21" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M12 8v4M12 16h.01"/>
+      </svg>
+
+      <div class="feedback-content">
+        <strong>No se pudieron guardar los cambios</strong>
+        <p>{{ error() }}</p>
+      </div>
+
+      <button type="button" class="icon-button"
+        aria-label="Cerrar mensaje"
+        (click)="error.set('')">
+        <svg width="17" height="17" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="m6 6 12 12M18 6 6 18"/>
+        </svg>
+      </button>
+
+    </div>
+  }
+
+  <!-- IDENTIDAD DEL USUARIO -->
+
+  @if (auth.user(); as u) {
+
+    <article class="panel identity-card">
+
+      <div class="identity-main">
+
+        <div class="profile-avatar">
+          {{ initials() }}
+        </div>
+
+        <div class="identity-name">
+
+          <h2>{{ u.nombre }} {{ u.apellido }}</h2>
+
+          <div class="identity-meta">
+
+            <span class="role-label">
+              {{ auth.isAdmin() ? 'Administrador' : 'Empleado' }}
+            </span>
+
+            @if (u.puesto) {
+              <span class="meta-dot"></span>
+              <span>{{ u.puesto }}</span>
+            }
+
+          </div>
+
+          @if (u.sucursal_id) {
+
+            <div class="branch-label">
+
+              <svg width="15" height="15" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9l2-6h14l2 6"/>
+                <path d="M3 9v2a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0V9"/>
+                <path d="M5 14v7h14v-7M9 21v-6h6v6"/>
+              </svg>
+
+              Sucursal {{ u.sucursal_id }}
+
+            </div>
+
+          }
+
+        </div>
+
+      </div>
+
+      <div class="account-grid">
+
+        <!-- USUARIO -->
+
+        <div class="account-item">
+
+          <div class="account-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+            </svg>
+          </div>
+
+          <div>
+            <span class="account-label">Nombre de usuario</span>
+            <strong>{{ u.username || 'Sin asignar' }}</strong>
+          </div>
+
+        </div>
+
+        <!-- CORREO -->
+
+        <div class="account-item">
+
+          <div class="account-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <path d="m3 7 9 6 9-6"/>
+            </svg>
+          </div>
+
+          <div>
+            <span class="account-label">Correo electrónico</span>
+            <strong>{{ u.email || 'Sin registrar' }}</strong>
+          </div>
+
+        </div>
+
+        @if (u.numero_empleado) {
+
+          <!-- NUMERO DE EMPLEADO -->
+
+          <div class="account-item">
+
+            <div class="account-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2"/>
+                <circle cx="9" cy="10" r="2"/>
+                <path d="M6 16v-1a3 3 0 0 1 6 0v1M15 9h3M15 13h3"/>
+              </svg>
+            </div>
+
+            <div>
+              <span class="account-label">Número de empleado</span>
+              <strong>{{ u.numero_empleado }}</strong>
+            </div>
+
+          </div>
+
+          <!-- PUESTO -->
+
+          <div class="account-item">
+
+            <div class="account-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="7" width="18" height="14" rx="2"/>
+                <path d="M8 7V4h8v3M3 13h18M10 13v2h4v-2"/>
+              </svg>
+            </div>
+
+            <div>
+              <span class="account-label">Puesto de trabajo</span>
+              <strong>{{ u.puesto || 'Sin asignar' }}</strong>
+            </div>
+
+          </div>
+
+        }
+
+      </div>
+
+    </article>
+
+  }
+
+  <!-- NAVEGACION -->
+
+  <nav class="profile-tabs" aria-label="Configuración del perfil">
+
+    <button
+      type="button"
+      class="profile-tab"
+      [class.active]="activeTab() === 'personal'"
+      [attr.aria-pressed]="activeTab() === 'personal'"
+      [disabled]="busy()"
+      (click)="setTab('personal')"
+    >
+
+      <svg width="19" height="19" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+      </svg>
+
+      Datos personales
+
+    </button>
+
+    <button
+      type="button"
+      class="profile-tab"
+      [class.active]="activeTab() === 'security'"
+      [attr.aria-pressed]="activeTab() === 'security'"
+      [disabled]="busy()"
+      (click)="setTab('security')"
+    >
+
+      <svg width="19" height="19" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" stroke-width="1.8"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+
+      Seguridad
+
+    </button>
+
+  </nav>
+
+  <!-- DATOS PERSONALES -->
+
+  @if (activeTab() === 'personal') {
+
+    <article class="panel settings-card">
+
+      <header class="settings-header">
+
+        <div class="settings-icon">
+          <svg width="23" height="23" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+          </svg>
+        </div>
+
+        <div>
+          <h2>Información personal</h2>
+          <p>Actualiza tus datos personales y de contacto.</p>
+        </div>
+
+      </header>
+
+      <form
+        [formGroup]="details"
+        (ngSubmit)="save()"
+        ngNativeValidate
+      >
+
+        <div class="settings-body">
+
+          <div class="fields-grid">
+
+            <div class="field">
+
+              <label for="nombre">Nombre</label>
+
+              <input
+                id="nombre"
+                formControlName="nombre"
+                autocomplete="given-name"
+                placeholder="Tu nombre"
+                maxlength="100"
+                required
+                [readOnly]="busy()"
+              />
+
+              @if (
+                details.controls.nombre.touched &&
+                details.controls.nombre.invalid
+              ) {
+                <small class="field-error">
+                  Ingresa un nombre válido.
+                </small>
+              }
+
+            </div>
+
+            <div class="field">
+
+              <label for="apellido">Apellido</label>
+
+              <input
+                id="apellido"
+                formControlName="apellido"
+                autocomplete="family-name"
+                placeholder="Tu apellido"
+                maxlength="100"
+                required
+                [readOnly]="busy()"
+              />
+
+              @if (
+                details.controls.apellido.touched &&
+                details.controls.apellido.invalid
+              ) {
+                <small class="field-error">
+                  Ingresa un apellido válido.
+                </small>
+              }
+
+            </div>
+
+            <div class="field full-width">
+
+              <label for="telefono">Teléfono</label>
+
+              <div class="input-with-icon">
+
+                <svg class="input-icon" width="19" height="19"
+                  viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.7"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 3.1 5.2 2 2 0 0 1 5.1 3h3a2 2 0 0 1 2 1.7l.6 3a2 2 0 0 1-.6 2.1l-1.3 1.3a16 16 0 0 0 4.1 4.1l1.3-1.3a2 2 0 0 1 2.1-.6l3 .6a2 2 0 0 1 1.7 2Z"/>
+                </svg>
+
+                <input
+                  id="telefono"
+                  formControlName="telefono"
+                  type="tel"
+                  autocomplete="tel"
+                  placeholder="Número de teléfono"
+                  maxlength="20"
+                  [readOnly]="busy()"
+                />
+
+              </div>
+
+              <small class="field-hint">
+                Número de contacto asociado a tu cuenta.
+              </small>
+
+            </div>
+
+          </div>
+
+        </div>
+
+        <footer class="settings-footer">
+
+          <span class="footer-description">
+            Mantén actualizada tu información.
+          </span>
+
+          <div class="footer-actions">
+
+            <button
+              type="button"
+              class="btn secondary-button"
+              [disabled]="busy() || !details.dirty"
+              (click)="resetDetails()"
+            >
+              Cancelar
+            </button>
+
+            <button
+              type="submit"
+              class="btn btn-primary primary-button"
+              [disabled]="busy() || details.invalid || !details.dirty"
+            >
+
+              @if (busy()) {
+
+                <span class="button-spinner"></span>
+                Guardando...
+
+              } @else {
+
+                <svg width="18" height="18" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m5 12 4 4L19 6"/>
+                </svg>
+
+                Guardar cambios
+
+              }
+
+            </button>
+
+          </div>
+
+        </footer>
+
+      </form>
+
+    </article>
+
+  } @else {
+
+    <!-- SEGURIDAD -->
+
+    <article class="panel settings-card">
+
+      <header class="settings-header">
+
+        <div class="settings-icon">
+
+          <svg width="23" height="23" viewBox="0 0 24 24"
+            fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10" width="16" height="12" rx="2"/>
+            <path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v2"/>
+          </svg>
+
+        </div>
+
+        <div>
+          <h2>Cambiar contraseña</h2>
+          <p>Protege el acceso a tu cuenta de DulceGestión.</p>
+        </div>
+
+      </header>
+
+      <form
+        [formGroup]="password"
+        (ngSubmit)="save(true)"
+        ngNativeValidate
+      >
+
+        <div class="settings-body security-layout">
+
+          <div class="password-fields">
+
+            <!-- CONTRASEÑA ACTUAL -->
+
+            <div class="field">
+
+              <label for="actual">Contraseña actual</label>
+
+              <div class="password-input">
+
+                <input
+                  id="actual"
+                  formControlName="actual"
+                  [type]="showCurrent() ? 'text' : 'password'"
+                  autocomplete="current-password"
+                  placeholder="Ingresa tu contraseña actual"
+                  required
+                  [readOnly]="busy()"
+                />
+
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showCurrent()
+                    ? 'Ocultar contraseña actual'
+                    : 'Mostrar contraseña actual'"
+                  (click)="showCurrent.set(!showCurrent())"
+                  hidden
+                ></button>
+
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showCurrent()
+                    ? 'Ocultar contraseña actual'
+                    : 'Mostrar contraseña actual'"
+                  [attr.aria-pressed]="showCurrent()"
+                  (click)="showCurrent.set(!showCurrent())"
+                >
+
+                  <svg width="20" height="20" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round">
+
+                    @if (showCurrent()) {
+                      <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+                      <path d="M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.2 2 12 2 12s4 7 10 7a10 10 0 0 0 4.2-1"/>
+                    } @else {
+                      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    }
+
+                  </svg>
+
+                </button>
+
+              </div>
+
+            </div>
+
+            <!-- NUEVA CONTRASEÑA -->
+
+            <div class="field">
+
+              <label for="nueva">Nueva contraseña</label>
+
+              <div class="password-input">
+
+                <input
+                  id="nueva"
+                  formControlName="nueva"
+                  [type]="showNew() ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  placeholder="Ingresa tu nueva contraseña"
+                  minlength="15"
+                  maxlength="128"
+                  required
+                  [readOnly]="busy()"
+                />
+
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showNew()
+                    ? 'Ocultar nueva contraseña'
+                    : 'Mostrar nueva contraseña'"
+                  [attr.aria-pressed]="showNew()"
+                  (click)="showNew.set(!showNew())"
+                >
+
+                  <svg width="20" height="20" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round">
+
+                    @if (showNew()) {
+                      <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+                      <path d="M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.2 2 12 2 12s4 7 10 7a10 10 0 0 0 4.2-1"/>
+                    } @else {
+                      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    }
+
+                  </svg>
+
+                </button>
+
+              </div>
+
+              <!-- INDICADOR DE CONTRASEÑA -->
+
+              @if (passwordLength() > 0) {
+
+                <div class="strength-container">
+
+                  <div class="strength-bars">
+
+                    @for (level of [1, 2, 3, 4]; track level) {
+
+                      <span
+                        class="strength-bar"
+                        [class.filled]="passwordStrength() >= level"
+                        [class.weak]="passwordStrength() === 1"
+                        [class.medium]="passwordStrength() === 2"
+                        [class.good]="passwordStrength() === 3"
+                        [class.strong]="passwordStrength() === 4"
+                      ></span>
+
+                    }
+
+                  </div>
+
+                  <div class="strength-caption">
+
+                    <span>
+                      Fortaleza estimada: {{ passwordStrengthLabel() }}
+                    </span>
+
+                    <span>{{ passwordLength() }}/128</span>
+
+                  </div>
+
+                </div>
+
+              }
+
+              <small class="field-hint">
+                Debe contener entre 15 y 128 caracteres.
+              </small>
+
+            </div>
+
+            <!-- CONFIRMAR CONTRASEÑA -->
+
+            <div class="field">
+
+              <label for="confirm">Confirmar contraseña</label>
+
+              <div class="password-input">
+
+                <input
+                  id="confirm"
+                  formControlName="confirm"
+                  [type]="showConfirm() ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  placeholder="Repite tu nueva contraseña"
+                  required
+                  maxlength="128"
+                  [readOnly]="busy()"
+                />
+
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showConfirm()
+                    ? 'Ocultar confirmación'
+                    : 'Mostrar confirmación'"
+                  [attr.aria-pressed]="showConfirm()"
+                  (click)="showConfirm.set(!showConfirm())"
+                >
+
+                  <svg width="20" height="20" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round">
+
+                    @if (showConfirm()) {
+                      <path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+                      <path d="M9.9 5.2A10 10 0 0 1 12 5c6 0 10 7 10 7a16 16 0 0 1-3 3.7M6.2 6.2C3.5 8.2 2 12 2 12s4 7 10 7a10 10 0 0 0 4.2-1"/>
+                    } @else {
+                      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/>
+                      <circle cx="12" cy="12" r="3"/>
+                    }
+
+                  </svg>
+
+                </button>
+
+              </div>
+
+              @if (password.controls.confirm.value) {
+
+                @if (passwordsMatch()) {
+
+                  <small class="field-success">
+                    Las contraseñas coinciden.
+                  </small>
+
+                } @else {
+
+                  <small class="field-error">
+                    Las contraseñas no coinciden.
+                  </small>
+
+                }
+
+              }
+
+            </div>
+
+          </div>
+
+          <!-- RECOMENDACIONES DE SEGURIDAD -->
+
+          <aside class="security-advice">
+
+            <div class="advice-icon">
+
+              <svg width="24" height="24" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+
+            </div>
+
+            <h3>Protege tu cuenta</h3>
+
+            <p>
+              Utiliza una contraseña única y difícil de adivinar.
+            </p>
+
+            <ul class="security-requirements">
+
+              <li [class.completed]="passwordLength() >= 15 && passwordLength() <= 128">
+                <svg width="17" height="17" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="m8 12 3 3 5-6"/>
+                </svg>
+                Entre 15 y 128 caracteres.
+              </li>
+
+              <li [class.completed]="passwordsMatch()">
+                <svg width="17" height="17" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="m8 12 3 3 5-6"/>
+                </svg>
+                Confirmación correcta.
+              </li>
+
+            </ul>
+
+            <div class="security-divider"></div>
+
+            <div class="session-notice">
+
+              <svg width="19" height="19" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M12 11v5M12 8h.01"/>
+              </svg>
+
+              <p>
+                Por seguridad, deberás iniciar sesión nuevamente
+                después de cambiar tu contraseña.
+              </p>
+
+            </div>
+
+          </aside>
+
+        </div>
+
+        <footer class="settings-footer">
+
+          <span class="footer-description">
+            La nueva contraseña reemplazará a la actual.
+          </span>
+
+          <div class="footer-actions">
+
+            <button
+              type="submit"
+              class="btn btn-primary primary-button"
+              [disabled]="busy() || password.invalid || !passwordsMatch()"
+            >
+
+              @if (busy()) {
+
+                <span class="button-spinner"></span>
+                Actualizando...
+
+              } @else {
+
+                <svg width="18" height="18" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="10" width="16" height="12" rx="2"/>
+                  <path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v2"/>
+                </svg>
+
+                Actualizar contraseña
+
+              }
+
+            </button>
+
+          </div>
+
+        </footer>
+
+      </form>
+
+    </article>
+
+  }
+
 </section>

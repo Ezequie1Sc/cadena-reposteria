@@ -1,3 +1,5 @@
+import { Entry } from '../../../commerce/models';
+import { SalesChart } from './sales-chart';
 import { NavIcon } from '../../../../shared/components/icon/icon';
 import { Skeleton } from '../../../../shared/components/feedback/feedback';
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
@@ -18,14 +20,18 @@ import {
 
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [NavIcon, Skeleton, FormsModule, RouterLink],
+  imports: [SalesChart, NavIcon, Skeleton, FormsModule, RouterLink],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
 })
 export class DashboardPage {
   readonly auth = inject(AuthService);
   private readonly api = inject(Api);
+  readonly employeeTotal = signal<number | null>(null);
   readonly summary = signal<DashboardData | null>(null);
+  readonly recent = signal<Entry[]>([]);
+  readonly recentError = signal('');
+  readonly previousTotal = signal<number | null>(null);
   readonly sales = signal<SalesGroup[]>([]);
   readonly productNames = signal<Record<number, string>>({});
   readonly branches = signal<CatalogEntry[]>([]);
@@ -58,16 +64,8 @@ export class DashboardPage {
       return { date, ventas: data?.ventas ?? 0, total: data?.total ?? '0' };
     });
   });
-  readonly max = computed(() => Math.max(1, ...this.series().map((s) => Number(s.total))));
-  readonly points = computed(() =>
-    this.series()
-      .map((s, i, items) => {
-        const x = 8 + (i * 584) / Math.max(1, items.length - 1),
-          y = 136 - (Number(s.total) / this.max()) * 126;
-        return x.toFixed(2) + ',' + y.toFixed(2);
-      })
-      .join(' '),
-  );
+  readonly periodCount = computed(() => this.sales().reduce((n, r) => n + r.ventas, 0));
+  readonly periodSales = computed(() => this.sales().reduce((n, r) => n + Number(r.total), 0));
   readonly firstDay = computed(() => this.label(this.series()[0].date));
   readonly lastDay = computed(() => this.label(this.series().at(-1)!.date));
 
@@ -103,16 +101,34 @@ export class DashboardPage {
     this.chartBusy.set(true);
     this.chartError.set('');
     try {
-      const rows = await this.api.get<SalesGroup[]>('/reportes/ventas', {
+      const common = {
         sucursal_id: branch || undefined,
         zona_horaria: zone,
-        desde: startOfDay(shiftDay(today, 1 - days)),
-        hasta: startOfDay(shiftDay(today, 1)),
-        agrupacion: 'dia',
         orden: 'grupo',
         limit: 100,
-      });
-      if (id === this.chartId) this.sales.set(rows);
+      };
+      const from = shiftDay(today, 1 - days);
+      const [rows, prior] = await Promise.all([
+        this.api.get<SalesGroup[]>('/reportes/ventas', {
+          ...common,
+          desde: startOfDay(from),
+          hasta: startOfDay(shiftDay(today, 1)),
+          agrupacion: 'dia',
+        }),
+        this.api
+          .get<SalesGroup[]>('/reportes/ventas', {
+            ...common,
+            desde: startOfDay(shiftDay(from, -days)),
+            hasta: startOfDay(from),
+            agrupacion: 'mes',
+          })
+          .then((result) => result.reduce((sum, row) => sum + Number(row.total), 0))
+          .catch(() => null),
+      ]);
+      if (id === this.chartId) {
+        this.sales.set(rows);
+        this.previousTotal.set(prior);
+      }
     } catch (e) {
       if (id === this.chartId) this.chartError.set(errorMessage(e));
     } finally {
@@ -124,6 +140,17 @@ export class DashboardPage {
     this.loading.set(true);
     this.error.set('');
     this.branchBusy.set(true);
+    this.employeeTotal.set(null);
+    void this.api
+      .get<{ total: number }>('/empleados', {
+        limit: 1,
+        estado: 'ACTIVO',
+        sucursal_id: branch || undefined,
+      })
+      .then((r) => {
+        if (id === this.sequence) this.employeeTotal.set(r.total);
+      })
+      .catch(() => {});
     this.branchError.set('');
     void this.api
       .get<{ sucursales: CatalogEntry[] }>('/sucursales', { solo_activos: false })
@@ -136,21 +163,35 @@ export class DashboardPage {
       .finally(() => {
         if (id === this.sequence) this.branchBusy.set(false);
       });
+    this.recent.set([]);
+    this.recentError.set('');
     void this.api
-      .get<{ productos: CatalogEntry[] }>('/productos', { solo_activos: false })
+      .get<{ ventas: Entry[] }>('/ventas', { limit: 5, sucursal_id: branch || undefined })
       .then((r) => {
-        if (id === this.sequence)
-          this.productNames.set(Object.fromEntries(r.productos.map((p) => [p.id, p.nombre])));
+        if (id === this.sequence) this.recent.set(r.ventas);
       })
-      .catch(() => {
-        if (id === this.sequence) this.productNames.set({});
+      .catch((e) => {
+        if (id === this.sequence) this.recentError.set(errorMessage(e));
       });
     try {
       const r = await this.api.get<DashboardData>('/reportes/dashboard', {
         sucursal_id: branch || undefined,
         zona_horaria: zone,
       });
-      if (id === this.sequence) this.summary.set(r);
+      if (id === this.sequence) {
+        this.summary.set(r);
+        const missing = r.productos_mas_vendidos.filter((p) => !this.productNames()[p.producto_id]);
+        void Promise.all(
+          missing.map(async (p) => {
+            try {
+              const item = await this.api.get<CatalogEntry>('/productos/' + p.producto_id);
+              this.productNames.update((names) => ({ ...names, [item.id]: item.nombre }));
+            } catch {
+              /* El ranking conserva el ID confirmado. */
+            }
+          }),
+        );
+      }
     } catch (e) {
       if (id === this.sequence) this.error.set(errorMessage(e));
     } finally {

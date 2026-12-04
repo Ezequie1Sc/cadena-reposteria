@@ -12,9 +12,7 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
   const toast = inject(ToastService);
   const publicRoute = [
     '/auth/login',
-    '/incorporacion/codigo',
-    '/incorporacion/verificar',
-    '/incorporacion/solicitud',
+    '/auth/activar-cuenta', '/auth/restablecer-contrasena',
   ].includes(request.url.slice(base.length));
   if (publicRoute)
     return next(request).pipe(
@@ -30,6 +28,7 @@ export const sessionInterceptor: HttpInterceptorFn = (request, next) => {
     catchError((error) => {
       if (error instanceof HttpErrorResponse && error.status === 401 && session.token() === token)
         session.expire();
+      if (error.status === 403 && error.error?.detail === 'Vuelve a iniciar sesión para confirmar la operación' && session.token() === token) session.challenge.set(true);
       if (error.status !== 401)
         toast.show(
           error.status === 403 || error.status === 409 ? 'warning' : 'error',

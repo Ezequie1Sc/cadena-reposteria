@@ -1,0 +1,676 @@
+
+<section class="dashboard">
+
+  <!-- ENCABEZADO -->
+  <header class="dashboard-header">
+    <div class="welcome">
+      <div class="eyebrow dashboard-date">
+        {{ formattedDate() }}
+      </div>
+
+      <h1>
+        {{ greeting() }}, {{ auth.user()?.nombre }}.
+      </h1>
+
+      <p>
+        Consulta el estado de tu operación y administra
+        tu jornada desde un solo lugar.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <button
+        type="button"
+        class="refresh-button"
+        [disabled]="busy()"
+        (click)="refresh()"
+        aria-label="Actualizar dashboard"
+        title="Actualizar información"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          [class.spinning]="busy()"
+          aria-hidden="true"
+        >
+          <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+          <path d="M20 4v7h-7" />
+        </svg>
+      </button>
+
+      @for (n of links(); track n.path) {
+        @if (isPos(n.label)) {
+          <a
+            class="primary-action"
+            [routerLink]="['..', n.path]"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+
+            Nueva venta
+          </a>
+        }
+      }
+    </div>
+  </header>
+
+  <!-- MENSAJES -->
+  @if (busy()) {
+    <div class="loading-indicator" role="status">
+      <span class="loading-dot"></span>
+      Actualizando información…
+    </div>
+  }
+
+  @if (error()) {
+    <div class="feedback error-feedback" role="alert">
+      {{ error() }}
+    </div>
+  }
+
+  @if (cashError() || ordersError()) {
+    <div class="feedback" role="alert">
+      No se pudo consultar toda la información.
+      Puedes intentar actualizar el dashboard.
+    </div>
+  }
+
+  <!-- INDICADORES DEL TURNO -->
+  @if (auth.can('operar_caja')) {
+    <section
+      class="metrics-grid"
+      aria-label="Indicadores del turno"
+    >
+
+      <!-- VENTAS -->
+      <article class="metric-card">
+        <div class="metric-top">
+          <span>Ventas del turno</span>
+
+          <div class="metric-icon">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 3v18h18" />
+              <path d="m7 14 4-4 4 4 6-7" />
+              <path d="M16 7h5v5" />
+            </svg>
+          </div>
+        </div>
+
+        <strong class="metric-value">
+          @if (cashAvailable() && summary()) {
+            {{ peso(salesTotal()) }}
+          } @else {
+            —
+          }
+        </strong>
+
+        <span class="metric-description">
+          Ingresos netos del turno
+        </span>
+      </article>
+
+      <!-- COBROS -->
+      <article class="metric-card">
+        <div class="metric-top">
+          <span>Cobros realizados</span>
+
+          <div class="metric-icon">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="3" />
+              <path d="M3 10h18M7 15h4" />
+            </svg>
+          </div>
+        </div>
+
+        <strong class="metric-value">
+          @if (cashAvailable() && summary()) {
+            {{ payments() }}
+          } @else {
+            —
+          }
+        </strong>
+
+        <span class="metric-description">
+          Operaciones registradas
+        </span>
+      </article>
+
+      <!-- EFECTIVO -->
+      <article class="metric-card">
+        <div class="metric-top">
+          <span>Efectivo esperado</span>
+
+          <div class="metric-icon">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="2" y="5" width="20" height="14" rx="3" />
+              <circle cx="12" cy="12" r="3" />
+              <path d="M6 12h.01M18 12h.01" />
+            </svg>
+          </div>
+        </div>
+
+        <strong class="metric-value">
+          @if (cashAvailable() && balance()) {
+            {{ peso(expectedCash()) }}
+          } @else {
+            —
+          }
+        </strong>
+
+        <span class="metric-description">
+          Saldo esperado según el sistema
+        </span>
+      </article>
+
+      <!-- FONDO -->
+      <article class="metric-card">
+        <div class="metric-top">
+          <span>Fondo inicial</span>
+
+          <div class="metric-icon">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="7" width="18" height="14" rx="3" />
+              <path d="M7 7V4h10v3M3 12h18M10 15h4" />
+            </svg>
+          </div>
+        </div>
+
+        <strong class="metric-value">
+          @if (cashAvailable() && shift()) {
+            {{ peso(initialFund()) }}
+          } @else {
+            —
+          }
+        </strong>
+
+        <span class="metric-description">
+          Efectivo de apertura
+        </span>
+      </article>
+
+    </section>
+  }
+
+  <!-- GRÁFICA Y ESTADO DE CAJA -->
+  @if (auth.can('operar_caja')) {
+    <div class="analytics-grid">
+
+      <!-- GRÁFICA -->
+      <article class="dashboard-card chart-card">
+        <header class="card-heading">
+          <div>
+            <h2>Rendimiento del turno</h2>
+            <p>Resumen financiero de tu jornada actual.</p>
+          </div>
+
+          <span class="period-label">
+            Turno actual
+          </span>
+        </header>
+
+        @if (
+          cashAvailable() &&
+          hasShift() &&
+          summary() &&
+          balance()
+        ) {
+          <div class="chart-total">
+            <span>Ventas netas</span>
+            <strong>{{ peso(salesTotal()) }}</strong>
+          </div>
+
+          <div
+            class="chart"
+            role="group"
+            aria-label="Resumen financiero del turno"
+          >
+            <div class="chart-axis">
+              @for (tick of chartTicks(); track $index) {
+                <span>{{ peso(tick) }}</span>
+              }
+            </div>
+
+            <div class="chart-body">
+              <div class="chart-grid">
+                @for (tick of chartTicks(); track $index) {
+                  <div></div>
+                }
+              </div>
+
+              <div class="chart-bars">
+                @for (item of chartData(); track item.label) {
+                  <div class="bar-column">
+                    <div class="bar-track">
+                      <div
+                        class="chart-bar"
+                        [class]="item.color"
+                        [style.height.%]="barHeight(item.value)"
+                        [class.zero-bar]="item.value === 0"
+                        [attr.aria-label]="
+                          item.label + ': ' + peso(item.value)
+                        "
+                        tabindex="0"
+                      >
+                        <span class="bar-tooltip">
+                          {{ item.label }}:
+                          {{ peso(item.value) }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <span class="bar-label">
+                      {{ item.short }}
+                    </span>
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-legend">
+            @for (item of chartData(); track item.label) {
+              <div class="legend-item">
+                <span
+                  class="legend-dot"
+                  [class]="item.color"
+                ></span>
+
+                <span>{{ item.label }}</span>
+              </div>
+            }
+          </div>
+
+        } @else {
+          <div class="empty-state chart-empty">
+            <div class="empty-icon">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M3 3v18h18" />
+                <path d="M8 16v-4M13 16V7M18 16v-7" />
+              </svg>
+            </div>
+
+            <h3>
+              @if (cashError()) {
+                Información no disponible
+              } @else if (!cashAvailable()) {
+                Consultando información
+              } @else {
+                Comienza tu jornada
+              }
+            </h3>
+
+            <p>
+              @if (cashError()) {
+                Actualiza el dashboard para consultar tus datos.
+              } @else if (!cashAvailable()) {
+                Estamos consultando el estado de tu turno.
+              } @else {
+                Abre un turno para visualizar tu actividad financiera.
+              }
+            </p>
+
+            @if (cashAvailable() && !hasShift()) {
+              <a class="secondary-action" routerLink="../cash">
+                Abrir mi caja
+              </a>
+            }
+          </div>
+        }
+      </article>
+
+      <!-- ESTADO DE CAJA -->
+      <article class="dashboard-card cash-card">
+        <header class="card-heading">
+          <div>
+            <h2>Mi caja</h2>
+            <p>Estado de tu operación.</p>
+          </div>
+
+          <div
+            class="shift-status"
+            [class.is-open]="cashAvailable() && hasShift()"
+          >
+            <span></span>
+            {{ status() }}
+          </div>
+        </header>
+
+        @if (cashAvailable() && shift(); as available) {
+          @if (shift(); as s) {
+            <div class="cash-amount">
+              <span>Efectivo esperado</span>
+
+              <strong>
+                @if (balance()) {
+                  {{ peso(expectedCash()) }}
+                } @else {
+                  —
+                }
+              </strong>
+
+              <small>
+                Saldo calculado por el sistema
+              </small>
+            </div>
+
+            <div class="cash-details">
+              <div>
+                <span>Caja asignada</span>
+                <strong>Caja {{ s.caja_id }}</strong>
+              </div>
+
+              <div>
+                <span>Turno actual</span>
+                <strong>#{{ s.id }}</strong>
+              </div>
+
+              <div>
+                <span>Fondo inicial</span>
+                <strong>{{ peso(s.fondo) }}</strong>
+              </div>
+
+              <div>
+                <span>Sucursal</span>
+                <strong>
+                  #{{ auth.user()?.sucursal_id }}
+                </strong>
+              </div>
+            </div>
+          }
+        } @else {
+          <div class="empty-state cash-empty">
+            <div class="empty-icon">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="15" rx="3" />
+                <path d="M3 10h18M9 15h6" />
+              </svg>
+            </div>
+
+            <h3>
+              @if (cashError()) {
+                Caja no disponible
+              } @else if (!cashAvailable()) {
+                Consultando caja
+              } @else {
+                No tienes un turno abierto
+              }
+            </h3>
+
+            <p>
+              Consulta el módulo de caja para administrar
+              tu jornada.
+            </p>
+          </div>
+        }
+
+        <a
+          class="cash-link"
+          routerLink="../cash"
+        >
+          <span>
+            @if (cashAvailable() && !hasShift()) {
+              Abrir mi caja
+            } @else {
+              Administrar mi caja
+            }
+          </span>
+
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14m-6-6 6 6-6 6" />
+          </svg>
+        </a>
+      </article>
+    </div>
+  }
+
+  <!-- ACCESOS RÁPIDOS -->
+  <section class="quick-section">
+    <header class="section-heading">
+      <div>
+        <h2>Accesos rápidos</h2>
+        <p>Todo lo que necesitas para operar tu sucursal.</p>
+      </div>
+    </header>
+
+    <div class="quick-grid">
+      @for (n of links(); track n.path) {
+        <a
+          class="quick-card"
+          [class.quick-primary]="isPos(n.label)"
+          [routerLink]="['..', n.path]"
+        >
+          <div class="quick-top">
+            <div class="quick-icon">
+              <dg-icon [name]="n.icon" />
+            </div>
+
+            <svg
+              class="quick-arrow"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M7 17 17 7M7 7h10v10" />
+            </svg>
+          </div>
+
+          <div class="quick-content">
+            <strong>{{ n.label }}</strong>
+            <span>{{ description(n.path) }}</span>
+          </div>
+        </a>
+      }
+    </div>
+  </section>
+
+  <!-- PEDIDOS RECIENTES -->
+  @if (auth.can('gestionar_pedidos')) {
+    <article class="dashboard-card orders-card">
+      <header class="card-heading">
+        <div>
+          <h2>Pedidos recientes</h2>
+          <p>Últimos pedidos registrados en tu operación.</p>
+        </div>
+
+        <a
+          class="text-link"
+          routerLink="../orders"
+        >
+          Ver todos
+          <span aria-hidden="true">→</span>
+        </a>
+      </header>
+
+      @if (ordersError()) {
+        <div class="empty-state">
+          <h3>No pudimos consultar los pedidos</h3>
+          <p>Intenta actualizar la información.</p>
+        </div>
+      } @else if (!ordersAvailable()) {
+        <div class="empty-state">
+          <p role="status">Consultando pedidos…</p>
+        </div>
+      } @else if (orders().length) {
+        <div class="orders-table-wrapper">
+          <table class="orders-table">
+            <thead>
+              <tr>
+                <th>Pedido</th>
+                <th>Estado</th>
+                <th>Total</th>
+                <th>
+                  <span class="visually-hidden">Acción</span>
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+              @for (r of orders(); track r.id) {
+                <tr>
+                  <td>
+                    <div class="order-identity">
+                      <div class="order-icon">
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="4" y="4" width="16" height="17" rx="2" />
+                          <path d="M8 9h8M8 13h8M8 17h5" />
+                        </svg>
+                      </div>
+
+                      <strong>{{ r.numero_pedido }}</strong>
+                    </div>
+                  </td>
+
+                  <td>
+                    <span
+                      class="order-status"
+                      [class]="orderTone(r.estado)"
+                    >
+                      {{ orderStatus(r.estado) }}
+                    </span>
+                  </td>
+
+                  <td class="order-total">
+                    {{ peso(r.total) }}
+                  </td>
+
+                  <td>
+                    <a
+                      class="order-link"
+                      routerLink="../orders"
+                      [queryParams]="{ pedido: r.id }"
+                      [attr.aria-label]="
+                        'Consultar pedido ' + r.numero_pedido
+                      "
+                    >
+                      Ver pedido →
+                    </a>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="empty-state orders-empty">
+          <div class="empty-icon">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 7h16v14H4zM3 3h18v4H3z" />
+              <path d="m9 14 2 2 4-4" />
+            </svg>
+          </div>
+
+          <h3>No hay pedidos recientes</h3>
+
+          <p>
+            Los nuevos pedidos aparecerán aquí cuando
+            estén disponibles.
+          </p>
+        </div>
+      }
+    </article>
+  }
+
+  <!-- PIE DEL DASHBOARD -->
+  <footer class="dashboard-footer">
+    <span>DulceGestión · Operación de tienda</span>
+
+    <span>
+      Sucursal {{ auth.user()?.sucursal_id }}
+    </span>
+  </footer>
+</section>

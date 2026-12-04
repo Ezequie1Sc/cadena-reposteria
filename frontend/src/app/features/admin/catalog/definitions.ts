@@ -1,5 +1,4 @@
-export type CatalogName =
-  'productos' | 'categorias' | 'sucursales' | 'empleados' | 'usuarios' | 'clientes';
+export type CatalogName = 'productos' | 'categorias' | 'sucursales' | 'clientes';
 export type Scalar = string | number | boolean | null;
 export interface CatalogRecord {
   id: number;
@@ -55,6 +54,7 @@ export const catalogDefinitions: Record<CatalogName, Definition> = {
     columns: ['nombre', 'sku', 'categoria_id', 'precio'],
     fields: [
       name(2, 150),
+      { key: 'codigo_barras', label: 'Código de barras', maxLength: 64 },
       { key: 'sku', label: 'SKU', required: true, maxLength: 50 },
       {
         key: 'categoria_id',
@@ -100,49 +100,6 @@ export const catalogDefinitions: Record<CatalogName, Definition> = {
       phone,
       { key: 'latitud', label: 'Latitud', kind: 'decimal', min: -90, max: 90 },
       { key: 'longitud', label: 'Longitud', kind: 'decimal', min: -180, max: 180 },
-    ],
-  },
-  empleados: {
-    title: 'Empleados',
-    singular: 'empleado',
-    create: 'Nuevo empleado',
-    description: 'Personal operativo, puestos y sucursales asignadas.',
-    disabledEffect: 'El empleado dejará de estar activo para operar en su sucursal.',
-    columns: ['numero_empleado', 'puesto', 'sucursal_id', 'usuario_id'],
-    fields: [
-      { key: 'numero_empleado', label: 'Número de empleado', required: true, maxLength: 30 },
-      { key: 'puesto', label: 'Puesto', required: true, maxLength: 100 },
-      { ...user, required: true },
-      {
-        key: 'sucursal_id',
-        label: 'Sucursal',
-        kind: 'select',
-        source: 'sucursales',
-        required: true,
-      },
-    ],
-  },
-  usuarios: {
-    title: 'Usuarios',
-    singular: 'usuario',
-    create: 'Nueva cuenta',
-    description: 'Cuentas de acceso, datos personales y roles asignados.',
-    disabledEffect: 'La cuenta perderá acceso al sistema.',
-    columns: ['nombre', 'apellido', 'email', 'rol_id'],
-    fields: [
-      name(),
-      { ...lastname, required: true },
-      { ...email, required: true },
-      phone,
-      { key: 'rol_id', label: 'Rol', kind: 'select', source: 'roles', required: true },
-      {
-        key: 'password',
-        label: 'Contraseña',
-        kind: 'password',
-        required: true,
-        minLength: 12,
-        maxLength: 128,
-      },
     ],
   },
   clientes: {

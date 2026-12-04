@@ -1,3 +1,4 @@
+import { ActivatedRoute } from '@angular/router';
 import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
 import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
@@ -34,9 +35,18 @@ export class InventoryPage {
   readonly products = computed(() => new Map(this.productList().map((p) => [p.id, p])));
   readonly branches = computed(() => new Map(this.branchList().map((b) => [b.id, b])));
   readonly search = signal('');
-  readonly branch = signal<number | null>(null);
+  readonly branch = signal<number | null>(
+    this.auth.isAdmin()
+      ? Number(inject(ActivatedRoute).snapshot.queryParamMap.get('sucursal')) || null
+      : (this.auth.user()?.sucursal_id ?? null),
+  );
   readonly low = signal(false);
   readonly page = signal(0);
+  readonly total = signal(0);
+  paginate(page: number) {
+    this.page.set(page);
+    void this.load();
+  }
   readonly pageSize = 15;
   readonly loading = signal(true);
   readonly error = signal('');
@@ -67,10 +77,8 @@ export class InventoryPage {
       );
     });
   });
-  readonly visible = computed(() =>
-    this.filtered().slice(this.page() * this.pageSize, (this.page() + 1) * this.pageSize),
-  );
-  readonly pageCount = computed(() => Math.ceil(this.filtered().length / this.pageSize));
+  readonly visible = computed(() => this.filtered());
+  readonly pageCount = computed(() => Math.ceil(this.total() / this.pageSize));
   readonly actions = computed(() => {
     const actor = this.auth.user();
     const item = this.selected();
@@ -97,8 +105,15 @@ export class InventoryPage {
     this.loading.set(true);
     this.error.set('');
     try {
-      const catalog = await this.api.catalog(this.auth.isAdmin());
+      const catalog = await this.api.catalog(
+        this.auth.isAdmin(),
+        this.page() * this.pageSize,
+        this.pageSize,
+        this.branch(),
+        this.low(),
+      );
       if (request !== this.listRequest) return;
+      this.total.set(catalog.total);
       this.inventories.set(catalog.entries);
       this.productList.set(catalog.products);
       this.branchList.set(catalog.branches);

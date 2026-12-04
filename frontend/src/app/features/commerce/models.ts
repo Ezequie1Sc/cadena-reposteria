@@ -1,3 +1,4 @@
+import { reportZone } from '../../core/config/api-config';
 export type Resource = 'ventas' | 'pedidos' | 'pagos' | 'tickets' | 'facturas';
 export type Action =
   | 'crear-pedido'
@@ -68,7 +69,7 @@ export interface EventEntry {
   estado: string;
   anterior: string | null;
   motivo: string | null;
-  usuario_id: number;
+  usuario_id: number | null;
   created_at: string;
 }
 export interface Method {
@@ -144,7 +145,11 @@ export function human(value: string | null | undefined): string {
   if (!value) return '—';
   return value[0] + value.slice(1).toLocaleLowerCase('es-MX').replaceAll('_', ' ');
 }
-const dates = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
+const dates = new Intl.DateTimeFormat('es-MX', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: reportZone,
+});
 export function dateLabel(value?: string | null): string {
   return value ? dates.format(new Date(value)) : '—';
 }

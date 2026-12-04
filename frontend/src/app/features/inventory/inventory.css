@@ -1,7 +1,7 @@
 :host {
   display: block;
   min-width: 0;
-  color: #342d29;
+  color: var(--text);
 }
 .inv-page {
   display: grid;
@@ -9,8 +9,8 @@
 }
 .inv-panel {
   min-width: 0;
-  background: white;
-  border: 1px solid #e8e2da;
+  background: var(--surface);
+  border: 1px solid var(--soft-accent);
   border-radius: 16px;
   box-shadow: 0 3px 14px #473b2c07;
   overflow: hidden;
@@ -47,7 +47,7 @@
 .inv-empty p,
 .field-note,
 .inv-pager span {
-  color: #6c6159;
+  color: var(--muted);
   font-size: 0.88rem;
   margin: 0.3rem 0;
 }
@@ -66,7 +66,7 @@
   display: grid;
   gap: 0.35rem;
   font-size: 0.82rem;
-  color: #544b44;
+  color: var(--muted);
   font-weight: 600;
 }
 .inv-filters .inv-search {
@@ -81,28 +81,13 @@
 .inv-filters .switch input {
   width: 18px;
   min-height: 18px;
-  accent-color: #604735;
-}
-.inv-filters input,
-.inv-filters select,
-.editor input,
-.editor select,
-.editor textarea {
-  min-width: 0;
-  min-height: 42px;
-  padding: 0.56rem 0.72rem;
-  border-radius: 8px;
-  border: 1px solid #d7cfc5;
-  font: inherit;
-  font-weight: 400;
-  background: white;
-  color: #342d29;
+  accent-color: var(--muted);
 }
 .inv-button,
 .inv-back {
-  background: white;
-  color: #493a31;
-  border: 1px solid #d9d0c7;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 9px;
   padding: 0.55rem 0.82rem;
   min-height: 40px;
@@ -118,15 +103,15 @@
   background: transparent;
 }
 .inv-button:hover:enabled {
-  background: #f6f1eb;
+  background: var(--surface-soft);
 }
 .inv-button.primary {
-  background: #513b2f;
-  color: white;
-  border-color: #513b2f;
+  background: var(--text);
+  color: var(--background);
+  border-color: var(--text);
 }
 .inv-button.primary:hover:enabled {
-  background: #38271e;
+  background: var(--text);
 }
 .inv-button:disabled {
   opacity: 0.55;
@@ -145,13 +130,13 @@
 .inv-table th,
 .inv-table td {
   padding: 0.85rem 1rem;
-  border-bottom: 1px solid #eee8e2;
+  border-bottom: 1px solid var(--soft-accent);
   vertical-align: middle;
 }
 .inv-table th {
-  color: #64584e;
+  color: var(--muted);
   font-weight: 600;
-  background: #faf8f5;
+  background: var(--surface);
   font-size: 0.78rem;
   white-space: nowrap;
 }
@@ -161,7 +146,7 @@
 }
 .inv-table td small {
   margin-top: 0.15rem;
-  color: #6c6159;
+  color: var(--muted);
 }
 .inv-table td:last-child .inv-button {
   white-space: nowrap;
@@ -172,13 +157,13 @@
   border-radius: 100px;
   padding: 0.28rem 0.62rem;
   font-size: 0.75rem;
-  background: #eef4ed;
+  background: var(--surface-soft);
   color: #395a3e;
   font-weight: 600;
 }
 .inv-badge.low {
-  background: #fff0d9;
-  color: #85551d;
+  background: var(--surface-soft);
+  color: var(--muted);
 }
 .stock {
   font-weight: 650;
@@ -188,11 +173,11 @@
 .inv-empty {
   padding: 1.6rem;
   margin: 0;
-  color: #695e55;
+  color: var(--muted);
 }
 .inv-message.bad {
   color: #872f27;
-  background: #fff4f1;
+  background: var(--surface-soft);
 }
 .inv-message .inv-button {
   margin-left: 0.5rem;
@@ -212,12 +197,12 @@
   display: flex;
   gap: 2.4rem;
   flex-wrap: wrap;
-  border-block: 1px solid #eee8e2;
+  border-block: 1px solid var(--soft-accent);
   margin: 0;
 }
 .inv-details dt {
   font-size: 0.83rem;
-  color: #6c6159;
+  color: var(--muted);
 }
 .inv-details dd {
   margin: 0.3rem 0 0;
@@ -250,7 +235,7 @@
   margin: 1.25rem 0 0;
 }
 :where(button, input, select, textarea, div[tabindex]):focus-visible {
-  outline: 3px solid #8e6443;
+  outline: 3px solid var(--muted);
   outline-offset: 2px;
 }
 @media (max-width: 640px) {

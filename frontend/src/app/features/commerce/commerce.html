@@ -1,40 +1,143 @@
-<section class="page commerce">
+<section class="page commerce" [class.payments-page]="resource() === 'pagos'">
   <header class="page-header">
     <div>
       <h1>{{ modules[resource()].title }}</h1>
-      <p class="muted">{{ modules[resource()].description }}</p>
+      <p class="muted">
+        {{
+          resource() === 'pagos'
+            ? 'Consulta los cobros y atiende los pagos que requieren verificación.'
+            : modules[resource()].description
+        }}
+      </p>
     </div>
+
     <div class="actions">
       @switch (resource()) {
         @case ('pedidos') {
-          <button class="btn btn-primary" (click)="task.set(tasks.order)">Nuevo pedido</button>
+          <button
+            class="btn btn-primary"
+            (click)="task.set(tasks.order)"
+          >
+            Nuevo pedido
+          </button>
         }
+
         @case ('ventas') {
           @if (auth.isAdmin()) {
-            <button class="btn" (click)="expireSales()">Revisar ventas vencidas</button>
-          }
-          @if (!auth.isAdmin()) {
-            <a routerLink="/employee/pos" class="btn btn-primary">Abrir punto de venta</a>
+            <button class="btn" (click)="expireSales()">
+              Revisar ventas vencidas
+            </button>
+          } @else {
+            <a
+              routerLink="/empleado/pos"
+              class="btn btn-primary"
+            >
+              Abrir punto de venta
+            </a>
           }
         }
+
         @case ('tickets') {
-          <a [routerLink]="url('ventas')" class="btn">Generar desde una venta</a>
+          <a [routerLink]="url('ventas')" class="btn">
+            Generar desde una venta
+          </a>
         }
+
         @case ('facturas') {
-          <a [routerLink]="url('ventas')" class="btn">Solicitar desde una venta</a>
+          <a [routerLink]="url('ventas')" class="btn">
+            Solicitar desde una venta
+          </a>
         }
+
         @case ('pagos') {
-          <a [routerLink]="url('ventas')" class="btn">Cobrar una venta</a
-          ><a [routerLink]="url('pedidos')" class="btn">Cobrar un pedido</a>
+          @if (auth.isAdmin()) {
+            <a [routerLink]="url('ventas')" class="btn">
+              Cobrar una venta
+            </a>
+
+            <a [routerLink]="url('pedidos')" class="btn">
+              Cobrar un pedido
+            </a>
+          } @else if (auth.can('vender')) {
+            <a
+              routerLink="/empleado/pos"
+              class="btn btn-primary"
+            >
+              Ir al punto de venta
+            </a>
+          }
+
+          <button
+            class="btn"
+            [disabled]="loading()"
+            (click)="refresh()"
+          >
+            Actualizar
+          </button>
         }
       }
     </div>
   </header>
 
+  <!-- Indicadores de pagos -->
+
+  @if (resource() === 'pagos') {
+    <section
+      class="payment-overview"
+      aria-label="Resumen de pagos visibles"
+    >
+      <div class="payment-summary-heading">
+        <h2>Resumen de esta página</h2>
+
+        <p class="muted">
+          Importes y cantidades de los registros visibles,
+          no del total de la sucursal.
+        </p>
+      </div>
+
+      @if (!loading() && !listError()) {
+        <div class="payment-metrics">
+          <article>
+            <span>Importe aprobado</span>
+            <strong>{{ approvedAmount() }}</strong>
+            <small>MXN · página actual</small>
+          </article>
+
+          <article>
+            <span>Aprobados</span>
+            <strong>{{ paymentCount('APROBADO') }}</strong>
+            <small>Cobros confirmados</small>
+          </article>
+
+          <article>
+            <span>Pendientes</span>
+            <strong>{{ paymentCount('PENDIENTE') }}</strong>
+            <small>Por revisar</small>
+          </article>
+
+          <article>
+            <span>En proceso</span>
+            <strong>{{ paymentCount('EN_PROCESO') }}</strong>
+            <small>Esperando resolución</small>
+          </article>
+        </div>
+      } @else if (loading()) {
+        <dg-skeleton shape="detail" />
+      }
+    </section>
+  }
+
+  <!-- Búsqueda de pedidos -->
+
   @if (resource() === 'pedidos') {
-    <form class="panel filters" (ngSubmit)="findOrder()" ngNativeValidate>
-      <label class="field"
-        >Número de pedido
+    <form
+      class="panel filters"
+      (ngSubmit)="findOrder()"
+      ngNativeValidate
+    >
+      <label class="field">
+        Número de pedido
+
         <input
           type="search"
           name="numeroPedido"
@@ -42,41 +145,125 @@
           [ngModel]="orderNumber()"
           (ngModelChange)="orderNumber.set($event)"
           autocomplete="off"
+          placeholder="Número de pedido"
         />
       </label>
-      <button type="submit" class="btn" [disabled]="findingOrder() || !orderNumber().trim()">
+
+      <button
+        type="submit"
+        class="btn"
+        [disabled]="findingOrder() || !orderNumber().trim()"
+      >
         {{ findingOrder() ? 'Buscando…' : 'Buscar pedido' }}
       </button>
+
       @if (lookupError()) {
-        <p class="alert-error" role="alert">{{ lookupError() }}</p>
+        <p class="alert-error" role="alert">
+          {{ lookupError() }}
+        </p>
       }
     </form>
   }
 
+  <!-- Carga y errores del detalle -->
+
+  @if (detailOpen()) {
+    <div class="detail-overlay">
+      <button
+        type="button"
+        class="detail-backdrop"
+        aria-label="Cerrar detalle"
+        (click)="close()"
+      ></button>
+
+      <aside
+        class="detail-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Detalle de la operación"
+        (keydown.escape)="close()"
+      >
+        <header class="drawer-header">
+          <div>
+            <span class="drawer-eyebrow">Información de la operación</span>
+            <h2>Detalle del registro</h2>
+          </div>
+
+          <button
+            type="button"
+            class="drawer-close"
+            aria-label="Cerrar detalle"
+            (click)="close()"
+          >
+            ×
+          </button>
+        </header>
+
+        <div class="drawer-body">
   @if (detailLoading()) {
     <dg-skeleton shape="detail" />
   }
+
   @if (detailError()) {
     <div class="panel">
-      <p class="alert-error" role="alert">{{ detailError() }}</p>
+      <p class="alert-error" role="alert">
+        {{ detailError() }}
+      </p>
+
       <div class="actions">
-        <button class="btn" (click)="close()">Cerrar detalle</button
-        ><button class="btn" (click)="reloadDetail()">Reintentar</button>
+        <button class="btn" (click)="close()">
+          Cerrar detalle
+        </button>
+
+        <button class="btn" (click)="reloadDetail()">
+          Reintentar
+        </button>
       </div>
     </div>
   }
 
+  <!-- Detalle de la operación -->
+
   @if (selected(); as row) {
-    <article class="panel detail" aria-label="Detalle del registro">
+    <article
+      class="panel detail"
+      aria-label="Detalle del registro"
+    >
       <div class="detail-heading">
         <div>
-          <p class="eyebrow">Detalle de {{ modules[resource()].singular.toLowerCase() }}</p>
+          <p class="eyebrow">
+            Detalle de
+            {{ modules[resource()].singular.toLowerCase() }}
+          </p>
+
           <h2>{{ nameOf(row, resource()) }}</h2>
-          <span class="badge" [attr.data-state]="stateOf(row)">{{ human(stateOf(row)) }}</span>
+
+          <span
+            class="badge"
+            [attr.data-state]="stateOf(row)"
+          >
+            {{ human(stateOf(row)) }}
+          </span>
         </div>
-        <button class="btn" (click)="close()">Cerrar detalle</button>
+
+        <button class="btn" (click)="close()">
+          Cerrar detalle
+        </button>
       </div>
-      <dl class="facts">
+
+      @if (row.monto || row.total || row.venta?.total) {
+          <div class="drawer-amount">
+            <span>Importe de la operación</span>
+
+            <strong>
+              {{ amount(row.monto || row.total || row.venta?.total) }}
+            </strong>
+
+            <small>MXN</small>
+          </div>
+        }
+
+        <dl class="facts">
         @for (f of facts(row, resource()); track f.label) {
           <div>
             <dt>{{ f.label }}</dt>
@@ -84,12 +271,16 @@
           </div>
         }
       </dl>
+
+      <!-- Productos de la operación -->
+
       @if (row.detalles || row.venta?.detalles) {
         <div class="table-wrap">
           <table>
             <caption>
               Productos de la operación
             </caption>
+
             <thead>
               <tr>
                 <th>Producto</th>
@@ -98,143 +289,345 @@
                 <th>Importe</th>
               </tr>
             </thead>
+
             <tbody>
-              @for (line of row.detalles || row.venta?.detalles; track line.producto_id) {
+              @for (
+                line of row.detalles || row.venta?.detalles;
+                track line.producto_id
+              ) {
                 <tr>
-                  <td>{{ line.producto_nombre || 'Producto #' + line.producto_id }}</td>
+                  <td>
+                    {{
+                      line.producto_nombre ||
+                        'Producto #' + line.producto_id
+                    }}
+                  </td>
+
                   <td>{{ line.cantidad }}</td>
-                  <td>{{ amount(line.precio_unitario) }}</td>
-                  <td>{{ amount(line.subtotal) }}</td>
+
+                  <td>
+                    {{ amount(line.precio_unitario) }}
+                  </td>
+
+                  <td class="money">
+                    {{ amount(line.subtotal) }}
+                  </td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
       }
+
+      <!-- Pagos asociados -->
+
       @if (row.pagos?.length) {
         <h3>Pagos asociados</h3>
+
         <ul class="plain-list">
           @for (p of row.pagos; track p.id) {
             <li>
-              <a [routerLink]="url('pagos')" [queryParams]="{ id: p.id }">Pago #{{ p.id }}</a> ·
-              {{ row.metodos?.[p.metodo_pago_id!] || p.proveedor }} · {{ human(p.estado) }} ·
-              {{ amount(p.monto) }}
+              <a
+                [routerLink]="url('pagos')"
+                [queryParams]="{ id: p.id }"
+              >
+                Pago #{{ p.id }}
+              </a>
+
+              ·
+              {{
+                row.metodos?.[p.metodo_pago_id!] ||
+                  p.proveedor
+              }}
+              · {{ human(p.estado) }}
+              · {{ amount(p.monto) }}
             </li>
           }
         </ul>
       }
+
       @if (row.aviso) {
         <p class="muted">{{ row.aviso }}</p>
       }
+
+      <!-- Acciones disponibles -->
+
       <div class="actions record-actions">
         @switch (resource()) {
           @case ('ventas') {
-            @if (canPay(row)) {
-              <button class="btn btn-primary" (click)="task.set(tasks.payment)">
+            @if (auth.isAdmin() && canPay(row)) {
+              <button
+                class="btn btn-primary"
+                (click)="task.set(tasks.payment)"
+              >
                 Registrar pago
               </button>
             }
-            @if (canInvoice(row)) {
-              <button class="btn" (click)="task.set(tasks.invoice)">Solicitar factura</button>
+
+            @if (auth.isAdmin() && canInvoice(row)) {
+              <button
+                class="btn"
+                (click)="task.set(tasks.invoice)"
+              >
+                Solicitar factura
+              </button>
             }
-            <button class="btn" [disabled]="processing()" (click)="ticket(row)">
+
+            <button
+              class="btn"
+              [disabled]="processing()"
+              (click)="ticket(row)"
+            >
               Obtener ticket
             </button>
+
             @if (
+              auth.isAdmin() &&
               row.vence_at &&
-              (row.estado === 'PENDIENTE' || (auth.isAdmin() && row.estado === 'CONFIRMADA'))
+              (
+                row.estado === 'PENDIENTE' ||
+                row.estado === 'CONFIRMADA'
+              )
             ) {
-              <button class="btn btn-danger" (click)="task.set(tasks.cancel)">
+              <button
+                class="btn btn-danger"
+                (click)="task.set(tasks.cancel)"
+              >
                 Cancelar venta
               </button>
             }
-            @if (row.pedido_id) {
-              <a class="btn" [routerLink]="url('pedidos')" [queryParams]="{ id: row.pedido_id }"
-                >Ver pedido</a
+
+            @if (row.pedido_id && auth.isAdmin()) {
+              <a
+                class="btn"
+                [routerLink]="url('pedidos')"
+                [queryParams]="{ id: row.pedido_id }"
               >
+                Ver pedido
+              </a>
             }
           }
+
           @case ('pedidos') {
-            @if (canPay(row)) {
-              <button class="btn btn-primary" (click)="task.set(tasks.payment)">
-                Registrar pago</button
-              ><button class="btn btn-danger" (click)="orderState('CANCELADO')">
+            @if (auth.isAdmin() && canPay(row)) {
+              <button
+                class="btn btn-primary"
+                (click)="task.set(tasks.payment)"
+              >
+                Registrar pago
+              </button>
+
+              <button
+                class="btn btn-danger"
+                (click)="orderState('CANCELADO')"
+              >
                 Cancelar pedido
               </button>
             }
+
             @if (next[row.estado || '']; as nextState) {
-              <button class="btn btn-primary" (click)="orderState(nextState)">
-                Cambiar a {{ human(nextState).toLowerCase() }}
+              <button
+                class="btn btn-primary"
+                (click)="orderState(nextState)"
+              >
+                Cambiar a
+                {{ human(nextState).toLowerCase() }}
               </button>
             }
-            @if (auth.isAdmin() && next[row.estado || '']) {
-              <a class="btn" [routerLink]="url('ventas')">Gestionar devolución desde ventas</a>
+
+            @if (
+              auth.isAdmin() &&
+              next[row.estado || '']
+            ) {
+              <a
+                class="btn"
+                [routerLink]="url('ventas')"
+              >
+                Gestionar devolución desde ventas
+              </a>
             }
           }
+
           @case ('pagos') {
-            @if (row.estado === 'PENDIENTE' && row.proveedor === 'INTERNO') {
-              <button class="btn btn-primary" (click)="paymentState('APROBADO')">
-                Verificar pago</button
-              ><button class="btn" (click)="paymentState('RECHAZADO')">Rechazar</button
-              ><button class="btn btn-danger" (click)="paymentState('CANCELADO')">
+            @if (
+              row.estado === 'PENDIENTE' &&
+              row.proveedor === 'INTERNO'
+            ) {
+              <button
+                class="btn btn-primary"
+                (click)="paymentState('APROBADO')"
+              >
+                Verificar pago
+              </button>
+
+              <button
+                class="btn"
+                (click)="paymentState('RECHAZADO')"
+              >
+                Rechazar
+              </button>
+
+              <button
+                class="btn btn-danger"
+                (click)="paymentState('CANCELADO')"
+              >
                 Cancelar pago
               </button>
             }
-            <a class="btn" [routerLink]="url('ventas')" [queryParams]="{ id: row.venta_id }"
-              >Ver venta</a
-            >
+
+            @if (
+              row.venta_id &&
+              (auth.isAdmin() || auth.can('vender'))
+            ) {
+              <a
+                class="btn"
+                [routerLink]="url('ventas')"
+                [queryParams]="{ id: row.venta_id }"
+              >
+                Ver venta
+              </a>
+            }
+
+            @if (row.pedido_id) {
+              <a
+                class="btn"
+                [routerLink]="url('pedidos')"
+                [queryParams]="{ id: row.pedido_id }"
+              >
+                Ver pedido
+              </a>
+            }
           }
+
           @case ('tickets') {
-            <button class="btn btn-primary" [disabled]="processing()" (click)="print(row)">
-              Imprimir ticket</button
-            ><a class="btn" [routerLink]="url('ventas')" [queryParams]="{ id: row.venta?.id }"
-              >Ver venta</a
+            <button
+              class="btn btn-primary"
+              [disabled]="processing()"
+              (click)="print(row)"
             >
+              Imprimir ticket
+            </button>
+
+            <a
+              class="btn"
+              [routerLink]="url('ventas')"
+              [queryParams]="{ id: row.venta?.id }"
+            >
+              Ver venta
+            </a>
           }
+
           @case ('facturas') {
-            @if (auth.isAdmin() && row.estado === 'PENDIENTE') {
-              <button class="btn btn-primary" (click)="invoiceState('EMITIDA')">
+            @if (
+              auth.isAdmin() &&
+              row.estado === 'PENDIENTE'
+            ) {
+              <button
+                class="btn btn-primary"
+                (click)="invoiceState('EMITIDA')"
+              >
                 Registrar emisión externa
               </button>
             }
-            @if (auth.isAdmin() && (row.estado === 'EMITIDA' || row.estado === 'PENDIENTE')) {
-              <button class="btn btn-danger" (click)="invoiceState('CANCELADA')">
+
+            @if (
+              auth.isAdmin() &&
+              (
+                row.estado === 'EMITIDA' ||
+                row.estado === 'PENDIENTE'
+              )
+            ) {
+              <button
+                class="btn btn-danger"
+                (click)="invoiceState('CANCELADA')"
+              >
                 Cancelar solicitud
               </button>
             }
-            <a class="btn" [routerLink]="url('ventas')" [queryParams]="{ id: row.venta_id }"
-              >Ver venta</a
+
+            <a
+              class="btn"
+              [routerLink]="url('ventas')"
+              [queryParams]="{ id: row.venta_id }"
             >
+              Ver venta
+            </a>
           }
         }
       </div>
+
+      <!-- Devoluciones del punto de venta -->
+
+      @if (
+        auth.isAdmin() &&
+        resource() === 'ventas' &&
+        row.tipo === 'FISICA' &&
+        row.estado === 'CONFIRMADA'
+      ) {
+        <dg-pos-refund [sale]="row" />
+      }
+
+      <!-- Historial de actividad -->
+
       @if (resource() !== 'tickets') {
-        <section class="timeline" aria-label="Historial del registro">
-          <h3>Historial</h3>
+        <section
+          class="timeline"
+          aria-label="Historial del registro"
+        >
+          <h3>Historial de actividad</h3>
+
           @for (event of history(); track event.id) {
             <div class="timeline-item">
-              <i></i>
+              <i aria-hidden="true"></i>
+
               <div>
-                <strong>{{ human(event.estado) }}</strong><span class="muted">
-                  · {{ dateLabel(event.created_at) }} · Usuario #{{ event.usuario_id }}</span
-                >
+                <strong>
+                  {{ human(event.estado) }}
+                </strong>
+
+                <span class="muted">
+                  · {{ dateLabel(event.created_at) }}
+                  ·
+                  {{
+                    event.usuario_id === null
+                      ? 'Sistema'
+                      : 'Usuario #' + event.usuario_id
+                  }}
+                </span>
+
                 @if (event.motivo) {
                   <p>{{ event.motivo }}</p>
                 }
               </div>
             </div>
           }
-          @if (!history().length && !historyLoading() && !historyError()) {
-            <p class="muted">Sin eventos registrados.</p>
+
+          @if (
+            !history().length &&
+            !historyLoading() &&
+            !historyError()
+          ) {
+            <p class="muted">
+              Sin eventos registrados.
+            </p>
           }
+
           @if (historyLoading()) {
             <dg-skeleton shape="table" />
           }
+
           @if (historyError()) {
-            <p role="alert" class="alert-error">{{ historyError() }}</p>
+            <p role="alert" class="alert-error">
+              {{ historyError() }}
+            </p>
           }
+
           @if (hasHistory() || historyError()) {
-            <button class="btn" [disabled]="historyLoading()" (click)="loadHistory()">
+            <button
+              class="btn"
+              [disabled]="historyLoading()"
+              (click)="loadHistory()"
+            >
               Cargar historial
             </button>
           }
@@ -243,133 +636,343 @@
     </article>
   }
 
-  <section class="panel ledger" aria-label="Listado de registros">
+        </div>
+      </aside>
+    </div>
+  }
+  <!-- Listado principal -->
+
+  <section
+    class="panel ledger"
+    aria-label="Listado de registros"
+  >
+    @if (resource() === 'pagos') {
+      <div class="payment-list-heading">
+        <h2>Actividad de pagos</h2>
+
+        <p class="muted">
+          Selecciona un estado o consulta el detalle
+          de una operación.
+        </p>
+      </div>
+
+
+    }
+
+    <!-- Filtros -->
+
     @if (resource() !== 'tickets') {
-      <form class="filters" (ngSubmit)="filter()" ngNativeValidate>
-        <label class="field"
-          >Estado<select name="estado" [(ngModel)]="draft.estado">
-            <option value="">Todos los estados</option>
-            @for (state of modules[resource()].states; track state) {
-              <option [value]="state">{{ human(state) }}</option>
+      <form
+        class="filters"
+        (ngSubmit)="filter()"
+        ngNativeValidate
+      >
+        <label class="field">
+          Estado
+
+          <select
+            name="estado"
+            [(ngModel)]="draft.estado"
+          >
+            <option value="">
+              Todos los estados
+            </option>
+
+            @for (
+              state of modules[resource()].states;
+              track state
+            ) {
+              <option [value]="state">
+                {{ human(state) }}
+              </option>
             }
-          </select></label
-        >
-        @if (auth.isAdmin() && resource() !== 'facturas') {
-          <label class="field"
-            >ID de sucursal<input
+          </select>
+        </label>
+
+        @if (
+          auth.isAdmin() &&
+          resource() !== 'facturas'
+        ) {
+          <label class="field">
+            ID de sucursal
+
+            <input
               type="number"
               name="sucursal"
               min="1"
               [(ngModel)]="draft.sucursal"
               placeholder="Todas"
-          /></label>
+            />
+          </label>
         }
+
         @if (resource() === 'pedidos') {
-          <label class="field"
-            >ID del cliente<input
+          <label class="field">
+            ID del cliente
+
+            <input
               type="number"
               name="cliente"
               min="1"
               [(ngModel)]="draft.cliente"
               placeholder="Todos"
-          /></label>
+            />
+          </label>
         }
-        @if (resource() === 'ventas') {
-          <label class="field"
-            >ID del empleado<input
+
+        @if (
+          resource() === 'ventas' &&
+          auth.isAdmin()
+        ) {
+          <label class="field">
+            ID del empleado
+
+            <input
               type="number"
               name="empleado"
               min="1"
               [(ngModel)]="draft.empleado"
               placeholder="Todos"
-          /></label>
+            />
+          </label>
         }
-        @if (resource() === 'pagos' && methodsLoading()) {
+
+        @if (
+          resource() === 'pagos' &&
+          methodsLoading()
+        ) {
           <dg-skeleton shape="filter" />
         } @else if (resource() === 'pagos') {
-          <label class="field"
-            >Método<select name="metodo" [(ngModel)]="draft.metodo">
-              <option value="">Todos los métodos</option>
+          <label class="field">
+            Método de pago
+
+            <select
+              name="metodo"
+              [(ngModel)]="draft.metodo"
+            >
+              <option value="">
+                Todos los métodos
+              </option>
+
               @for (m of methods(); track m.id) {
-                <option [value]="m.codigo">{{ m.nombre }}</option>
+                <option [value]="m.codigo">
+                  {{ m.nombre }}
+                </option>
               }
-            </select></label
-          >
+            </select>
+          </label>
         }
+
         @if (resource() === 'pagos' || resource() === 'ventas') {
-          <label class="field"
-            >Desde<input type="date" name="desde" [(ngModel)]="draft.desde" /></label
-          ><label class="field"
-            >Hasta<input type="date" name="hasta" [min]="draft.desde" [(ngModel)]="draft.hasta"
-          /></label>
+          <div class="period-filter">
+            <span class="period-label">Periodo de consulta</span>
+
+            <div class="period-options" role="group" aria-label="Periodo">
+              @for (period of datePeriods; track period.value) {
+                <button
+                  type="button"
+                  [class.active]="datePeriod() === period.value"
+                  [attr.aria-pressed]="datePeriod() === period.value"
+                  (click)="setPeriod(period.value)"
+                >
+                  {{ period.label }}
+                </button>
+              }
+            </div>
+
+            @if (datePeriod() === 'custom') {
+              <div class="custom-dates">
+                <label class="field">
+                  Fecha inicial
+                  <input
+                    type="date"
+                    name="desde"
+                    [(ngModel)]="draft.desde"
+                  />
+                </label>
+
+                <label class="field">
+                  Fecha final
+                  <input
+                    type="date"
+                    name="hasta"
+                    [min]="draft.desde"
+                    [(ngModel)]="draft.hasta"
+                  />
+                </label>
+              </div>
+            }
+          </div>
         }
+
         <div class="actions">
-          <button class="btn btn-primary">Aplicar</button
-          ><button type="button" class="btn" (click)="clear()">Limpiar</button>
+          <button
+            type="submit"
+            class="btn btn-primary"
+          >
+            Aplicar filtros
+          </button>
+
+          <button
+            type="button"
+            class="btn"
+            (click)="clear()"
+          >
+            Limpiar
+          </button>
         </div>
       </form>
     }
-    @if (methodsError() && resource() === 'pagos') {
+
+    <!-- Error de métodos de pago -->
+
+    @if (
+      methodsError() &&
+      resource() === 'pagos'
+    ) {
       <div class="alert-error" role="alert">
-        {{ methodsError() }} <button class="btn" (click)="loadMethods()">Consultar métodos</button>
+        {{ methodsError() }}
+
+        <button
+          class="btn"
+          (click)="loadMethods()"
+        >
+          Consultar métodos
+        </button>
       </div>
     }
+
+    <!-- Estados de carga -->
+
     @if (loading()) {
       <dg-skeleton shape="table" />
     } @else if (listError()) {
       <div class="state">
-        <p role="alert" class="alert-error">{{ listError() }}</p>
-        <button class="btn" (click)="refresh()">Volver a consultar</button>
+        <p role="alert" class="alert-error">
+          {{ listError() }}
+        </p>
+
+        <button
+          class="btn"
+          (click)="refresh()"
+        >
+          Volver a consultar
+        </button>
       </div>
     } @else if (!rows().length) {
       <dg-empty
-        [title]="'Sin resultados en ' + modules[resource()].title.toLowerCase()"
+        [title]="
+          'Sin resultados en ' +
+          modules[resource()].title.toLowerCase()
+        "
         description="Ajusta los filtros para consultar otros registros."
         icon="orders"
       >
-        <button class="btn" (click)="clear()">Ver listado inicial</button>
+        <button
+          class="btn"
+          (click)="clear()"
+        >
+          Ver listado inicial
+        </button>
       </dg-empty>
     } @else {
+      <!-- Tabla de operaciones -->
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>{{ modules[resource()].singular }}</th>
+              <th>
+                {{ modules[resource()].singular }}
+              </th>
+
               <th>Fecha</th>
+
               <th>Estado</th>
+
               @if (resource() !== 'facturas') {
                 <th>Importe (MXN)</th>
               }
-              <th><span class="sr-only">Detalle</span></th>
+
+              <th>
+                <span class="sr-only">
+                  Detalle
+                </span>
+              </th>
             </tr>
           </thead>
+
           <tbody>
             @for (row of rows(); track row.id) {
-              <tr [class.is-selected]="selected()?.id === row.id">
+              <tr
+                [class.is-selected]="
+                  selected()?.id === row.id
+                "
+              >
                 <td>
-                  <strong>{{ nameOf(row, resource()) }}</strong><small>{{ subtitle(row) }}</small>
+                  <strong>
+                    {{ nameOf(row, resource()) }}
+                  </strong>
+
+                  <small>
+                    {{ subtitle(row) }}
+                  </small>
                 </td>
+
                 <td>
                   {{
-                    dateLabel(row.fecha || row.fecha_pedido || row.created_at || row.fecha_emision)
+                    dateLabel(
+                      row.fecha ||
+                        row.fecha_pedido ||
+                        row.created_at ||
+                        row.fecha_emision
+                    )
                   }}
                 </td>
+
                 <td>
-                  <span class="badge" [attr.data-state]="stateOf(row)">{{
-                    human(stateOf(row))
-                  }}</span>
-                </td>
-                @if (resource() !== 'facturas') {
-                  <td class="money">{{ amount(row.total || row.monto || row.venta?.total) }}</td>
-                }
-                <td>
-                  <a
-                    class="btn"
-                    [routerLink]="url(resource())"
-                    [queryParams]="{ id: row.id }"
-                    [attr.aria-label]="'Ver detalle de ' + nameOf(row, resource())"
-                    >Ver detalle</a
+                  <span
+                    class="badge"
+                    [attr.data-state]="stateOf(row)"
                   >
+                    {{ human(stateOf(row)) }}
+                  </span>
+                </td>
+
+                @if (resource() !== 'facturas') {
+                  <td class="money">
+                    {{
+                      amount(
+                        row.total ||
+                          row.monto ||
+                          row.venta?.total
+                      )
+                    }}
+                  </td>
+                }
+
+                <td>
+                  <button type="button"
+                    class="btn"
+                    [class.btn-primary]="
+                      resource() === 'pagos' &&
+                      row.estado === 'PENDIENTE' &&
+                      row.proveedor === 'INTERNO'
+                    "
+                    (click)="openDetail(row)"
+                    [attr.aria-label]="
+                      'Ver detalle de ' +
+                      nameOf(row, resource())
+                    "
+                  >
+                    {{
+                      resource() === 'pagos' &&
+                      row.estado === 'PENDIENTE' &&
+                      row.proveedor === 'INTERNO'
+                        ? 'Revisar pago'
+                        : 'Ver detalle'
+                    }}
+                  </button>
                 </td>
               </tr>
             }
@@ -377,27 +980,59 @@
         </table>
       </div>
     }
-    @if (!loading() && !listError() && (rows().length || offset())) {
+
+    <!-- Paginación -->
+
+    @if (
+      !loading() &&
+      !listError() &&
+      (rows().length || offset())
+    ) {
       <footer class="pager">
-        <span
-          >{{ rows().length ? offset() + 1 : 0 }}–{{ offset() + rows().length }}
+        <span>
+          Mostrando
+          {{ rows().length ? offset() + 1 : 0 }}
+          –
+          {{ offset() + rows().length }}
+
           @if (total() !== null) {
-            de {{ total() }}
+            de {{ total() }} registros
           }
         </span>
+
         <div class="actions">
-          <button class="btn" [disabled]="offset() === 0" (click)="page(-1)">Anterior</button
-          ><button class="btn" [disabled]="!more()" (click)="page(1)">Siguiente</button>
+          <button
+            class="btn"
+            [disabled]="offset() === 0"
+            (click)="page(-1)"
+          >
+            Anterior
+          </button>
+
+          <button
+            class="btn"
+            [disabled]="!more()"
+            (click)="page(1)"
+          >
+            Siguiente
+          </button>
         </div>
       </footer>
     }
   </section>
 </section>
+
+<!-- Diálogo de operaciones comerciales -->
+
 @if (task(); as current) {
   <commerce-action-dialog
     [task]="current"
     [resource]="resource()"
-    [row]="current.action === 'crear-pedido' ? null : selected()"
+    [row]="
+      current.action === 'crear-pedido'
+        ? null
+        : selected()
+    "
     (saved)="saved($event)"
     (dismissed)="task.set(null)"
   />
