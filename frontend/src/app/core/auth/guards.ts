@@ -11,6 +11,12 @@ export function requireRole(role: number): CanMatchFn {
   };
 }
 
+export function permit(key: import('./permissions').Permission): CanMatchFn {
+  return () => {
+    const auth = inject(AuthService);
+    return auth.can(key) || inject(Router).parseUrl(auth.home);
+  };
+}
 export const guestOnly: CanMatchFn = () => {
   const auth = inject(AuthService);
   return !auth.token() || !auth.user() || inject(Router).parseUrl(auth.home);

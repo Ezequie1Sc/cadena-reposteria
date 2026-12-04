@@ -5,12 +5,21 @@ import { firstValueFrom } from 'rxjs';
 import { ToastService } from '../../shared/services/toast.service';
 import { API_BASE } from '../config/api-config';
 
+import { Permission } from './permissions';
 export interface SessionProfile {
   id: number;
   rol_id: number;
+  permisos: Permission[];
   nombre: string;
   apellido: string;
-  email: string;
+  email: string | null;
+  username: string | null;
+  telefono: string | null;
+  rol: string;
+  estado: string;
+  empleado_id: number | null;
+  numero_empleado: string | null;
+  puesto: string | null;
   activo: boolean;
   cliente_id: number | null;
   sucursal_id: number | null;
@@ -31,20 +40,23 @@ export class AuthService {
   private deadline = 0;
 
   get home() {
-    return this.isAdmin() ? '/admin/dashboard' : '/employee/pos';
+    return this.isAdmin() ? '/admin/dashboard' : '/empleado/inicio';
   }
 
+  can(key: Permission) {
+    return this.isAdmin() || this.user()?.permisos?.includes(key) === true;
+  }
   token(): string | null {
     if (this.accessToken && this.deadline <= Date.now()) this.expire();
     return this.accessToken;
   }
 
-  async login(email: string, password: string) {
+  async login(identifier: string, password: string) {
     this.clear();
     this.notice.set('');
     const result = await firstValueFrom(
       this.http.post<{ access_token: string; token_type: string }>(this.base + '/auth/login', {
-        email: email.trim(),
+        identifier: identifier.trim(),
         password,
       }),
     );
@@ -80,6 +92,35 @@ export class AuthService {
     }
   }
 
+  readonly challenge = signal(false);
+  async renew(password: string) {
+    const user = this.user();
+    const token = this.token();
+    if (!user || !token) throw Error('Inicia sesión nuevamente.');
+    const result = await firstValueFrom(
+      this.http.post<{ access_token: string; perfil: SessionProfile; token_type: string }>(
+        this.base + '/auth/login',
+        { identifier: user.username || user.email, password },
+      ),
+    );
+    if (
+      this.token() !== token ||
+      result.perfil?.id !== user.id ||
+      result.perfil.rol_id !== user.rol_id ||
+      result.token_type !== 'bearer'
+    )
+      throw Error('La sesión cambió. Inicia sesión nuevamente.');
+    const exp = JSON.parse(
+      atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')),
+    ).exp;
+    if (!Number.isFinite(exp) || exp * 1000 <= Date.now()) throw Error('Sesión vencida.');
+    this.accessToken = result.access_token;
+    this.deadline = exp * 1000;
+    clearTimeout(this.expiryTimer);
+    this.scheduleExpiration();
+    this.current.set(result.perfil);
+  }
+
   private scheduleExpiration() {
     const remaining = this.deadline - Date.now();
     if (remaining <= 0) return this.expire();
@@ -93,13 +134,35 @@ export class AuthService {
     void this.router.navigateByUrl('/login', { replaceUrl: true });
   }
 
-  logout() {
+  async updateProfile(body: { nombre: string; apellido: string; telefono: string | null }) {
+    const token = this.token();
+    const updated = await firstValueFrom(
+      this.http.patch<SessionProfile>(this.base + '/auth/me', body),
+    );
+    if (!token || token !== this.token() || updated.id !== this.user()?.id) {
+      throw new Error('La sesión cambió mientras se actualizaba el perfil.');
+    }
+    this.current.set(updated);
+  }
+
+  async logout() {
+    const request = firstValueFrom(this.http.post<void>(this.base + '/auth/logout', {}));
+    this.endSession();
+    try {
+      await request;
+    } catch {
+      this.notice.set('Saliste de este dispositivo. El servidor no confirmó la revocación.');
+    }
+  }
+
+  endSession() {
     this.clear();
     this.notice.set('');
     void this.router.navigateByUrl('/login', { replaceUrl: true });
   }
 
   private clear() {
+    this.challenge.set(false);
     this.toast.clear();
     clearTimeout(this.expiryTimer);
     this.accessToken = null;

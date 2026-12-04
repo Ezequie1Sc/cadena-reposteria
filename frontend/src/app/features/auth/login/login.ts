@@ -2,13 +2,13 @@ import { NavIcon } from '../../../shared/components/icon/icon';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth';
 import { errorMessage } from '../../../core/http/api';
 
 @Component({
   selector: 'app-login',
-  imports: [NavIcon, ReactiveFormsModule],
+  imports: [RouterLink, NavIcon, ReactiveFormsModule],
   templateUrl: './login.html',
   styleUrl: './login.css',
 })
@@ -19,7 +19,7 @@ export class LoginPage {
   readonly visible = signal(false);
   readonly error = signal('');
   readonly form = inject(FormBuilder).nonNullable.group({
-    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
+    email: ['', [Validators.required, Validators.maxLength(254)]],
     password: ['', [Validators.required, Validators.maxLength(128)]],
   });
 
