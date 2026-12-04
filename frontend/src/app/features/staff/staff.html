@@ -1,0 +1,233 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1>{{ title }}</h1>
+      <p>Gestiona las cuentas y el acceso de tu equipo.</p>
+    </div>
+    <button class="btn btn-primary" (click)="start()">
+      <dg-icon name="plus" />Registrar {{ employee ? 'empleado' : 'administrador' }}
+    </button>
+  </header>
+  <section class="panel">
+    <form class="toolbar" (ngSubmit)="load()">
+      <label class="field"
+        >Buscar<input
+          name="search"
+          [(ngModel)]="search"
+          maxlength="100"
+          placeholder="Nombre o usuario" /></label
+      ><label class="field"
+        >Estado<select name="state" [(ngModel)]="state" (change)="load()">
+          <option value="">Todos</option>
+          @for (
+            key of employee
+              ? ['ACTIVO', 'PENDIENTE_ACTIVACION', 'SUSPENDIDO', 'BAJA']
+              : ['ACTIVO', 'PENDIENTE_ACTIVACION', 'SUSPENDIDO'];
+            track key
+          ) {
+            <option [value]="key">
+              {{
+                key === 'ACTIVO'
+                  ? 'Activo'
+                  : key === 'SUSPENDIDO'
+                    ? 'Suspendido'
+                    : 'Pendiente de activación'
+              }}
+            </option>
+          }
+        </select></label
+      >
+      @if (employee) {
+        <label class="field"
+          >Sucursal<select name="branch" [(ngModel)]="branch" (change)="load()">
+            <option value="">Todas</option>
+            @for (b of branches(); track b.id) {
+              <option [value]="b.id">{{ b.nombre }}</option>
+            }
+          </select></label
+        >
+      }
+      <button class="btn">Buscar</button>
+    </form>
+    @if (error()) {
+      <p role="alert">
+        {{ error() }} <button class="btn" (click)="load(offset)">Reintentar</button>
+      </p>
+    } @else if (loading()) {
+      <p role="status">Consultando cuentas…</p>
+    } @else if (!rows().length) {
+      <p class="empty">Sin cuentas para esta consulta.</p>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nombre</th>
+              <th>Usuario</th>
+              @if (employee) {
+                <th>Número de empleado</th>
+              }
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (a of rows(); track a.usuario_id) {
+              <tr>
+                <td>{{ a.nombre }} {{ a.apellido }}</td>
+                <td>{{ a.username || a.email }}</td>
+                @if (employee) {
+                  <td>{{ a.numero_empleado }}</td>
+                }
+                <td>{{ states[a.estado] }}</td>
+                <td>
+                  <button class="btn" [disabled]="busy()" (click)="detail(a)">Ver cuenta</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn" [disabled]="offset === 0" (click)="load(offset - 20)">Anterior</button
+        ><span>{{ offset + 1 }}–{{ offset + rows().length }} de {{ total() }}</span
+        ><button class="btn" [disabled]="offset + 20 >= total()" (click)="load(offset + 20)">
+          Siguiente
+        </button>
+      </div>
+    }
+  </section>
+</section>
+<dialog
+  #dialog
+  class="account-dialog"
+  aria-labelledby="account-title"
+  (close)="clear()"
+  (cancel)="busy() && $event.preventDefault()"
+>
+  <h2 id="account-title">
+    {{
+      mode() === 'new'
+        ? 'Registrar cuenta'
+        : mode() === 'edit'
+          ? 'Editar cuenta'
+          : mode() === 'code'
+            ? 'Código de entrega personal'
+            : mode() === 'confirm' && action
+              ? actions[action]
+              : 'Detalles de la cuenta'
+    }}
+  </h2>
+  @if (mode() === 'new' || mode() === 'edit') {
+    <form class="form-stack" (ngSubmit)="save()" ngNativeValidate>
+      <label
+        >Nombre<input name="nombre" required maxlength="100" [(ngModel)]="draft.nombre" /></label
+      ><label
+        >Apellido<input name="apellido" required maxlength="100" [(ngModel)]="draft.apellido"
+      /></label>
+      @if (mode() === 'new') {
+        <label
+          >Nombre de usuario<input
+            name="username"
+            required
+            pattern="[a-zA-Z0-9._\-]{3,50}"
+            [(ngModel)]="draft.username"
+            title="3 a 50 letras, números, puntos, guiones o guiones bajos"
+        /></label>
+      }
+      <label
+        >Correo electrónico (opcional)<input
+          type="email"
+          name="email"
+          [(ngModel)]="draft.email" /></label
+      ><label
+        >Teléfono (opcional)<input
+          type="tel"
+          name="telefono"
+          minlength="10"
+          maxlength="20"
+          [(ngModel)]="draft.telefono"
+      /></label>
+      @if (employee) {
+        <label
+          >Puesto<input name="puesto" required maxlength="100" [(ngModel)]="draft.puesto" /></label
+        ><label
+          >Sucursal<select name="sucursal" required [(ngModel)]="draft.sucursal_id">
+            <option [ngValue]="null">Selecciona una sucursal</option>
+            @for (b of branches(); track b.id) {
+              <option [ngValue]="b.id">{{ b.nombre }}</option>
+            }
+          </select></label
+        >
+      }
+      @if (employee) {
+        <fieldset>
+          <legend>Permisos operativos</legend>
+          @for (p of keys; track p) {
+            <label
+              ><input type="checkbox" [checked]="draft.permisos.includes(p)" (change)="toggle(p)" />
+              {{ permissions[p] }}</label
+            >
+          }
+        </fieldset>
+      }
+      <button class="btn btn-primary" [disabled]="busy()">Guardar cuenta</button>
+    </form>
+  } @else if (mode() === 'code') {
+    @if (code(); as c) {
+      <p>Entrega este código a {{ selected()?.nombre }}. Vence el {{ expires(c.expira_en) }}.</p>
+      <code class="personal-code">{{ c.codigo }}</code><button class="btn" (click)="copy()">
+        Copiar código
+      </button>
+    }
+  } @else if (mode() === 'confirm') {
+    <p>
+      Confirma la operación para <strong>{{ selected()?.nombre }} {{ selected()?.apellido }}</strong
+      >.
+    </p>
+    <button class="btn btn-primary" [disabled]="busy()" (click)="save()">
+      Confirmar operación
+    </button>
+  } @else if (selected(); as a) {
+    <h3>{{ a.nombre }} {{ a.apellido }}</h3>
+    <dl class="account-details">
+      <dt>Usuario</dt>
+      <dd>{{ a.username || 'Sin asignar' }}</dd>
+      <dt>Estado</dt>
+      <dd>{{ states[a.estado] }}</dd>
+      <dt>Correo</dt>
+      <dd>{{ a.email || 'Sin registrar' }}</dd>
+      <dt>Teléfono</dt>
+      <dd>{{ a.telefono || 'Sin registrar' }}</dd>
+      @if (employee) {
+        <dt>Permisos</dt>
+        <dd>
+          @for (p of a.permisos; track p) {
+            <span>{{ permissions[p] }} </span>
+          } @empty {
+            Sin permisos operativos
+          }
+        </dd>
+        <dt>Matrícula</dt>
+        <dd>{{ a.numero_empleado }}</dd>
+        <dt>Puesto</dt>
+        <dd>{{ a.puesto }}</dd>
+        <dt>Sucursal</dt>
+        <dd>#{{ a.sucursal_id }}</dd>
+      }
+    </dl>
+    <div class="actions">
+      <button class="btn" [disabled]="a.estado === 'BAJA'" (click)="edit(a)">Editar</button>
+      @for (op of available(a); track op) {
+        <button class="btn" (click)="confirm(op)">{{ actions[op] }}</button>
+      }
+    </div>
+  }
+  @if (issue()) {
+    <p role="alert">{{ issue() }}</p>
+  }
+  @if (status()) {
+    <p role="status">{{ status() }}</p>
+  }
+  <button class="btn" [disabled]="busy()" (click)="close()">Cerrar</button>
+</dialog>
