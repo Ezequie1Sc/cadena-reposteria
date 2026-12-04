@@ -2,12 +2,11 @@ import { Routes } from '@angular/router';
 import { guestOnly, requireRole } from './core/auth/guards';
 
 export const routes: Routes = [
-  {
-    path: 'incorporacion',
-    title: 'Incorporación · DulceGestión',
-    loadComponent: () =>
-      import('./features/administration/invitation').then((m) => m.InvitationPage),
-  },
+  ...['activar', 'restablecer'].map((path) => ({
+    path,
+    canMatch: [guestOnly],
+    loadComponent: () => import('./features/auth/access').then((m) => m.AccessPage),
+  })),
   { path: '', pathMatch: 'full', redirectTo: 'login' },
   {
     path: 'login',
@@ -21,6 +20,12 @@ export const routes: Routes = [
   },
   {
     path: 'employee',
+    canMatch: [requireRole(2)],
+    loadChildren: () =>
+      import('./features/employee/employee.routes').then((m) => m.EMPLOYEE_ROUTES),
+  },
+  {
+    path: 'empleado',
     canMatch: [requireRole(2)],
     loadChildren: () =>
       import('./features/employee/employee.routes').then((m) => m.EMPLOYEE_ROUTES),

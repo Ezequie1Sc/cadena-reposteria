@@ -18,7 +18,7 @@
     </div>
   }
 </ng-template>
-<div class="admin-shell">
+<div class="admin-shell" [class.collapsed]="collapsed()">
   <aside class="admin-rail" aria-label="Administración">
     <a class="brand-lockup" routerLink="/admin/dashboard"
       ><img src="brand.svg" width="40" height="40" alt="" /><span
@@ -42,10 +42,10 @@
       >
         <dg-icon name="menu" />
       </button>
-      <div class="crumb">
+      <button class="shell-icon-button desktop-toggle" (click)="collapsed.set(!collapsed())" [attr.aria-expanded]="!collapsed()" aria-label="Alternar barra lateral"><dg-icon name="menu"/></button><div class="crumb">
         <span>Administración</span><dg-icon name="arrow" /><strong>{{ section() }}</strong>
       </div>
-      <div class="account-identity">
+      <dg-theme/><a class="account-identity" routerLink="/admin/profile" aria-label="Mi perfil">
         <span class="avatar-initials" aria-hidden="true"
           >{{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}</span
         >
@@ -53,7 +53,7 @@
           <strong>{{ auth.user()?.nombre }} {{ auth.user()?.apellido }}</strong
           ><small>Administrador</small>
         </div>
-      </div>
+      </a>
     </header>
     <main id="admin-content" tabindex="-1" #main class="admin-content"><router-outlet /></main>
   </div>

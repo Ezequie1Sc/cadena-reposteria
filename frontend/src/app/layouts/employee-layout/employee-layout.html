@@ -1,44 +1,186 @@
-<a class="skip-link" href="#store-content" (click)="$event.preventDefault(); main.focus()"
-  >Saltar al contenido</a
+
+<a
+  class="skip-link"
+  href="#store-content"
+  (click)="$event.preventDefault(); main.focus()"
 >
-<header class="store-header">
-  <div class="store-heading">
-    <a class="brand-lockup" routerLink="/employee/pos"
-      ><img src="brand.svg" width="40" height="40" alt="" /><span
-        >DulceGestión<small>Operación de tienda</small></span
-      ></a
-    >
-    <div class="branch-label">
-      <dg-icon name="store" /><span>{{
-        auth.user()?.sucursal_id ? 'Sucursal ' + auth.user()?.sucursal_id : 'Sin sucursal asignada'
-      }}</span>
-    </div>
-    <a class="store-user" routerLink="/employee/profile" aria-label="Ir a mi perfil"
-      ><span class="avatar-initials" aria-hidden="true"
-        >{{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}</span
-      ><strong>{{ auth.user()?.nombre }} {{ auth.user()?.apellido }}</strong></a
-    >
+  Saltar al contenido
+</a>
+
+<div
+  class="employee-shell"
+  [class.compact]="compact()"
+  [class.mobile-open]="mobileOpen()"
+>
+  @if (mobileOpen()) {
     <button
-      class="shell-icon-button"
       type="button"
-      (click)="auth.logout()"
-      aria-label="Cerrar sesión"
-      title="Cerrar sesión"
-    >
-      <dg-icon name="logout" />
-    </button>
-  </div>
-  <nav aria-label="Operaciones de sucursal">
-    @for (item of nav; track item.path) {
+      class="mobile-overlay"
+      aria-label="Cerrar menú"
+      (click)="mobileOpen.set(false)"
+    ></button>
+  }
+
+  <!-- MENÚ LATERAL -->
+  <aside class="employee-sidebar">
+
+    <!-- Identidad de DulceGestión -->
+    <div class="sidebar-header">
       <a
-        [routerLink]="['/employee', item.path]"
-        routerLinkActive="selected"
-        ariaCurrentWhenActive="page"
-        ><dg-icon [name]="item.icon" />{{ item.label }}</a
+        class="sidebar-brand"
+        routerLink="/empleado/inicio"
+        aria-label="DulceGestión, inicio"
+        (click)="mobileOpen.set(false)"
       >
-    }
-  </nav>
-</header>
-<main id="store-content" tabindex="-1" #main class="store-content">
-  <dg-welcome /><router-outlet />
-</main>
+        <img
+          src="brand.svg"
+          width="40"
+          height="40"
+          alt=""
+        />
+
+        <div class="brand-text">
+          <strong>DulceGestión</strong>
+          <small>Operación de tienda</small>
+        </div>
+      </a>
+
+      <button
+        type="button"
+        class="sidebar-toggle desktop-toggle"
+        (click)="compact.set(!compact())"
+        [attr.aria-label]="compact() ? 'Expandir menú' : 'Contraer menú'"
+        [attr.title]="compact() ? 'Expandir menú' : 'Contraer menú'"
+        [attr.aria-expanded]="!compact()"
+        aria-controls="employee-navigation"
+      >
+        <dg-icon name="menu" />
+      </button>
+
+      <button
+        type="button"
+        class="sidebar-toggle mobile-close"
+        aria-label="Cerrar menú"
+        (click)="mobileOpen.set(false)"
+      >
+        <dg-icon name="menu" />
+      </button>
+    </div>
+
+    <div class="sidebar-divider"></div>
+
+    <!-- Navegación -->
+    <nav
+      id="employee-navigation"
+      class="sidebar-navigation"
+      aria-label="Operaciones de sucursal"
+    >
+      <p class="navigation-label">OPERACIONES</p>
+
+      @for (item of nav(); track item.path) {
+        <a
+          class="navigation-link"
+          [attr.aria-label]="item.label"
+          [title]="item.label"
+          [routerLink]="['/empleado', item.path]"
+          routerLinkActive="selected"
+          ariaCurrentWhenActive="page"
+          (click)="mobileOpen.set(false)"
+        >
+          <dg-icon [name]="item.icon" />
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+
+    <!-- Cierre de sesión -->
+    <div class="sidebar-footer">
+      <div class="sidebar-divider"></div>
+
+      <button
+        type="button"
+        class="logout-button"
+        (click)="auth.logout()"
+        aria-label="Cerrar sesión"
+        title="Cerrar sesión"
+      >
+        <dg-icon name="logout" />
+        <span>Cerrar sesión</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ÁREA PRINCIPAL -->
+  <div class="employee-main">
+
+    <!-- Barra superior -->
+    <header class="store-header">
+      <div class="store-heading">
+
+        <button
+          type="button"
+          class="shell-icon-button mobile-menu"
+          aria-label="Abrir menú de navegación"
+          [attr.aria-expanded]="mobileOpen()"
+          aria-controls="employee-navigation"
+          (click)="mobileOpen.set(!mobileOpen())"
+        >
+          <dg-icon name="menu" />
+        </button>
+
+        <!-- Sucursal actual -->
+        <div class="branch-label">
+          <dg-icon name="store" />
+
+          <span>
+            {{
+              auth.user()?.sucursal_id
+                ? 'Sucursal ' + auth.user()?.sucursal_id
+                : 'Sin sucursal asignada'
+            }}
+          </span>
+        </div>
+
+        <!-- Tema claro / oscuro -->
+        <div class="theme-control">
+          <dg-theme />
+        </div>
+
+        <div class="header-spacer"></div>
+
+        <!-- Perfil del empleado -->
+        <a
+          class="store-user"
+          routerLink="/empleado/profile"
+          aria-label="Ir a mi perfil"
+          title="Mi perfil"
+        >
+          <span
+            class="avatar-initials"
+            aria-hidden="true"
+          >
+            {{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}
+          </span>
+
+          <div class="user-information">
+            <strong>
+              {{ auth.user()?.nombre }}
+              {{ auth.user()?.apellido }}
+            </strong>
+            <small>Mi cuenta</small>
+          </div>
+        </a>
+      </div>
+    </header>
+
+    <!-- Contenido de las páginas -->
+    <main
+      id="store-content"
+      tabindex="-1"
+      #main
+      class="store-content"
+    >
+      <router-outlet />
+    </main>
+  </div>
+</div>
