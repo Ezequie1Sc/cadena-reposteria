@@ -1,15 +1,5 @@
 <section class="page commerce" [class.payments-page]="resource() === 'pagos'">
-  <header class="page-header">
-    <div>
-      <h1>{{ modules[resource()].title }}</h1>
-      <p class="muted">
-        {{
-          resource() === 'pagos'
-            ? 'Consulta los cobros y atiende los pagos que requieren verificación.'
-            : modules[resource()].description
-        }}
-      </p>
-    </div>
+  <header class="page-header"><div aria-hidden="true"></div>
 
     <div class="actions">
       @switch (resource()) {

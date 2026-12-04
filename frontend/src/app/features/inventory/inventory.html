@@ -2,19 +2,7 @@
   @if (detailId() || action() === 'alta') {
     <button type="button" class="inv-back" (click)="list()">← Volver a inventario</button>
   }
-  <header class="page-header">
-    <div>
-      <h1>{{ detailId() ? 'Detalle de inventario' : 'Inventario' }}</h1>
-      @if (!detailId()) {
-        <p>
-          {{
-            auth.isAdmin()
-              ? 'Existencias por producto y sucursal.'
-              : 'Disponibilidad y movimientos de tu sucursal.'
-          }}
-        </p>
-      }
-    </div>
+  <header class="page-header"><div>@if (detailId()) { <h1>Detalle de inventario</h1> }</div>
     @if (!detailId() && !action() && auth.isAdmin() && !loading() && !error()) {
       <button class="inv-button primary" (click)="action.set('alta')">Crear inventario</button>
     }
