@@ -66,6 +66,7 @@ async function setup(t, role = 1, override = () => undefined, width = 1280) {
       '/auth/me': {
         id: role,
         rol_id: role,
+        permisos: role === 2 ? ['vender', 'operar_caja'] : [],
         nombre: 'Prueba',
         apellido: 'Local',
         email: 'qa@example.org',
@@ -73,6 +74,10 @@ async function setup(t, role = 1, override = () => undefined, width = 1280) {
         sucursal_id: role === 2 ? 1 : null,
         cliente_id: null,
       },
+      '/pos/sesiones/activa': null,
+      '/pos/catalogo': [],
+      '/pos/categorias': [],
+      '/ventas': { ventas: [], total: 0 },
       '/reportes/dashboard': dashboard,
       '/reportes/ventas': [],
       '/productos': { productos: [], total: 0 },
@@ -84,8 +89,8 @@ async function setup(t, role = 1, override = () => undefined, width = 1280) {
       '/administracion/solicitudes': [person],
       '/administracion/solicitudes/15/historial': [],
       '/administracion/identidad': null,
-      '/administracion/beneficios': [],
-      '/empleados': { empleados: [], total: 0 },
+      '/administradores': { items: [], total: 0 },
+      '/empleados': { items: [], total: 0 },
     };
     const custom = await override({ path, req, route, calls });
     if (custom === true) return;
@@ -107,8 +112,8 @@ async function setup(t, role = 1, override = () => undefined, width = 1280) {
 }
 async function login(page) {
   await page.goto(server.url + '/login');
-  await page.locator('input[type=email]').fill('qa@example.org');
-  await page.locator('input[type=password]').fill('password-de-prueba');
+  await page.locator('#email').fill('qa@example.org');
+  await page.locator('#password').fill('password-de-prueba');
   await page.getByRole('button', { name: 'Iniciar sesión' }).click();
 }
 async function nav(p, name) {
@@ -189,49 +194,6 @@ test('Alta de producto: skeleton, validación, sucursales, 409, clave de reinten
   await page.locator('.toast.success button').click();
   await page.locator('.toast.success').waitFor({ state: 'detached' });
 });
-test('Expedientes: historial, motivo, confirmación, cancelar y aprobar', async (t) => {
-  const { page, calls } = await setup(t, 1, ({ path }) =>
-    path.endsWith('/decision') ? { json: { estado: 'APROBADO' } } : undefined,
-  );
-  await login(page);
-  await nav(page, 'Expedientes');
-  await page.getByRole('button', { name: 'Revisar', exact: true }).click();
-  await visible(page.getByText('Sin eventos registrados.'));
-  await page.getByRole('button', { name: 'Revocar', exact: true }).click();
-  await visible(page.getByText('Indica el motivo de la decisión.'));
-  await page
-    .locator('#admin-content')
-    .getByRole('button', { name: 'Aprobar', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
-  assert.ok(!calls.some((x) => x.path.endsWith('/decision')));
-  await page
-    .locator('#admin-content')
-    .getByRole('button', { name: 'Aprobar', exact: true })
-    .click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).click();
-  await visible(page.locator('.toast.success'));
-  assert.equal(calls.filter((c) => c.path.endsWith('/decision')).length, 1);
-});
-test('Invitación pública: fragmento, código, comprobante y envío sin JWT', async (t) => {
-  const { page, calls } = await setup(t, 1, ({ path }) =>
-    path.startsWith('/incorporacion/')
-      ? { json: path.endsWith('verificar') ? { comprobante: 'a'.repeat(43) } : {} }
-      : undefined,
-  );
-  await page.goto(server.url + '/incorporacion#token=' + 'b'.repeat(48));
-  await page.getByRole('button', { name: 'Solicitar código' }).click();
-  await page.getByLabel('Código recibido').fill('123456');
-  await page.getByRole('button', { name: 'Verificar', exact: true }).click();
-  await page.getByLabel('Nombre *', { exact: true }).fill('Ana');
-  await page.getByLabel('Apellidos').fill('Prueba');
-  await page.getByLabel('Crear contraseña').fill('SoloPrueba1234');
-  await page.getByRole('button', { name: 'Enviar solicitud' }).click();
-  await visible(page.getByRole('heading', { name: 'Solicitud pendiente de aprobación' }));
-  assert.ok(!page.url().includes('token='));
-  assert.ok(calls.every((c) => !c.headers.authorization));
-  assert.equal(JSON.parse(calls.at(-1).body).codigo, 'a'.repeat(43));
-});
 test('Móvil y tablet: menú por teclado, formularios, sin desbordamiento y accesibilidad', async (t) => {
   const { page } = await setup(t, 1, () => undefined, 390);
   await login(page);
@@ -239,8 +201,8 @@ test('Móvil y tablet: menú por teclado, formularios, sin desbordamiento y acce
   for (const width of [390, 768]) {
     await page.setViewportSize({ width, height: 840 });
     await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
-    await page.getByRole('dialog').getByRole('link', { name: 'Beneficios' }).click();
-    await visible(page.getByText('Aún no hay beneficios'));
+    await page.getByRole('dialog').getByRole('link', { name: 'Administradores' }).click();
+    await visible(page.getByText('Sin cuentas para esta consulta.'));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await axe(page);
   }
@@ -248,154 +210,23 @@ test('Móvil y tablet: menú por teclado, formularios, sin desbordamiento y acce
 test('Error 403 conserva la sesión y 401 fuerza un nuevo login', async (t) => {
   let code = 403;
   const { page } = await setup(t, 1, ({ path }) =>
-    path === '/administracion/beneficios'
-      ? { status: code, json: { detail: 'Acceso denegado' } }
-      : undefined,
+    path === '/administradores' ? { status: code, json: { detail: 'Acceso denegado' } } : undefined,
   );
   await login(page);
-  await nav(page, 'Beneficios');
+  await nav(page, 'Administradores');
   await visible(page.locator('.toast.warning'));
   code = 401;
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await page.waitForURL('**/login');
   await visible(page.locator('.toast.info'));
 });
-test('Alta administrativa: matrícula confirmada y únicamente datos laborales', async (t) => {
-  const { page, calls } = await setup(t, 1, ({ path }) =>
-    path === '/administracion/empleados' ? { json: { ...person, estado: 'INVITADO' } } : undefined,
-  );
-  await login(page);
-  await nav(page, 'Empleados');
-  await page.getByRole('button', { name: 'Nuevo empleado' }).click();
-  for (const [name, value] of [
-    ['Nombre *', 'Ana'],
-    ['Apellidos *', 'López'],
-    ['Puesto *', 'Caja'],
-    ['Correo electrónico *', 'ana@example.org'],
-  ])
-    await page.getByLabel(name, { exact: true }).fill(value);
-  await page.locator('select[formcontrolname=sucursal_id]').selectOption({ label: 'Centro' });
-  await page.getByRole('button', { name: 'Registrar e invitar' }).click();
-  await visible(page.getByText('EMP-00015 · Centro · INVITADO'));
-  const sent = calls.find((x) => x.path === '/administracion/empleados');
-  assert.deepEqual(Object.keys(JSON.parse(sent.body)).sort(), [
-    'apellido',
-    'email',
-    'nombre',
-    'puesto',
-    'sucursal_id',
-  ]);
-  assert.ok(sent.headers['idempotency-key']);
-});
-test('Importación: archivo, vista previa, paginación de 401 filas, confirmación y CSV', async (t) => {
-  const rows = Array.from({ length: 401 }, (_, i) => ({
-    fila: i + 2,
-    estado: i ? 'VALIDA' : 'ERROR',
-    datos: { email: 'persona' + i + '@example.org' },
-    error: i ? null : 'Revisa la sucursal',
-  }));
-  const batch = { id: 7, estado: 'PREVIO', filas: rows };
-  const { page, calls } = await setup(t, 1, ({ path }) => {
-    if (path.endsWith('/vista-previa')) return { json: batch };
-    if (path.endsWith('/7/confirmar')) return { json: { id: 7, estado: 'CONFIRMADO' } };
-    if (path.endsWith('/importaciones/7')) return { json: { ...batch, estado: 'TERMINADO' } };
-    if (path.endsWith('/plantilla'))
-      return { json: 'nombre,apellido,email,puesto,codigo_sucursal' };
-    if (path.endsWith('errores.csv')) return { json: 'fila,error' };
-  });
-  await login(page);
-  await nav(page, 'Importar empleados');
-  const plantilla = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Descargar plantilla CSV' }).click();
-  assert.equal((await plantilla).suggestedFilename(), 'plantilla-empleados.csv');
-  await page.getByLabel('Archivo de empleados').setInputFiles({
-    name: 'personal.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from('email,nombre\npersona@example.org,Ana'),
-  });
-  await page.getByRole('button', { name: 'Validar y previsualizar' }).click();
-  await visible(page.getByText('401 filas'));
-  assert.equal(await page.locator('tbody tr').count(), 50);
-  await page.getByRole('button', { name: 'Siguiente' }).click();
-  await visible(page.getByText('persona50@example.org', { exact: true }));
-  await page.getByRole('button', { name: 'Confirmar importación' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Procesar filas' }).click();
-  await visible(page.getByRole('heading', { name: 'Lote 7 · TERMINADO' }));
-  const dl = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Exportar errores' }).click();
-  assert.equal((await dl).suggestedFilename(), 'errores-7.csv');
-  assert.equal(calls.filter((x) => x.path.endsWith('/confirmar')).length, 1);
-});
-test('Identidad y beneficio por sucursal: escritura sólo después de confirmar', async (t) => {
-  let identity = null;
-  let benefits = [];
-  const { page, calls } = await setup(t, 1, ({ path, req }) => {
-    if (path === '/administracion/identidad') {
-      if (req.method() === 'PUT') identity = req.postDataJSON();
-      return { json: identity };
-    }
-    if (path === '/administracion/beneficios/4' && req.method() === 'PUT') {
-      benefits = [{ ...req.postDataJSON(), id: 4 }];
-      return { json: benefits[0] };
-    }
-    if (path === '/administracion/beneficios') {
-      if (req.method() === 'POST') benefits = [{ ...req.postDataJSON(), id: 4 }];
-      return { json: req.method() === 'POST' ? benefits[0] : benefits };
-    }
-  });
-  await login(page);
-  await nav(page, 'Identidad empresarial');
-  await page.getByLabel('Nombre comercial').fill('Repostería de prueba');
-  await page.getByRole('button', { name: 'Guardar identidad' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Guardar identidad' }).click();
-  await visible(page.getByText('Identidad guardada'));
-  await nav(page, 'Beneficios');
-  await page.getByRole('button', { name: 'Nuevo beneficio' }).click();
-  await page.locator('input[formcontrolname=nombre]').fill('Beneficio de prueba');
-  await page.locator('select[formcontrolname=sucursal_id]').selectOption({ label: 'Norte' });
-  await page.getByRole('button', { name: 'Guardar beneficio' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Guardar', exact: true }).click();
-  await visible(page.getByText('Beneficio guardado'));
-  assert.equal(benefits[0].sucursal_id, 2);
-  assert.equal(benefits[0].empleado_id, null);
-  assert.equal(calls.filter((c) => c.method === 'PUT').length, 1);
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
-  await page.getByLabel('Beneficio activo').uncheck();
-  await page.getByRole('button', { name: 'Guardar beneficio' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Guardar', exact: true }).click();
-  await visible(page.getByText('Inactivo', { exact: true }));
-  assert.equal(benefits[0].activo, false);
-});
-test('Bienvenida del empleado: beneficios aplicables y acuse confirmado', async (t) => {
-  const { page, calls } = await setup(t, 2, ({ path }) =>
-    path === '/empleado/bienvenida'
-      ? {
-          json: {
-            pendiente: true,
-            empleado: person,
-            identidad: null,
-            beneficios: [{ nombre: 'Prueba de beneficio', condiciones: 'Condición del ensayo' }],
-          },
-        }
-      : path.endsWith('/vista')
-        ? { json: { pendiente: false } }
-        : undefined,
-  );
-  await login(page);
-  await visible(page.getByRole('heading', { name: '¡Bienvenido, Ana!' }));
-  await visible(page.getByText('Prueba de beneficio · Condición del ensayo'));
-  await page.getByRole('button', { name: 'Entendido' }).click();
-  await visible(page.getByText('Bienvenida completada'));
-  assert.equal(await page.getByRole('button', { name: 'Entendido' }).count(), 0);
-  assert.equal(calls.filter((c) => c.path.endsWith('/vista')).length, 1);
-});
 test('Toasts de error persistentes: deduplicación, límite visible y cola', async (t) => {
   let detail = 'Incidencia 1';
   const { page } = await setup(t, 1, ({ path }) =>
-    path === '/administracion/beneficios' ? { status: 422, json: { detail } } : undefined,
+    path === '/administradores' ? { status: 422, json: { detail } } : undefined,
   );
   await login(page);
-  await nav(page, 'Beneficios');
+  await nav(page, 'Administradores');
   const retry = page.getByRole('button', { name: 'Reintentar' });
   await visible(page.locator('.toast.error'));
   await retry.click();
@@ -506,13 +337,13 @@ test('Inventario de sucursal: entrada confirmada, movimiento y saldo devuelto', 
 test('Avisos temporales: pausa por foco, duración restante y colores ámbar y azul', async (t) => {
   let status = 409;
   const { page } = await setup(t, 1, ({ path }) =>
-    path === '/administracion/beneficios'
+    path === '/administradores'
       ? { status, json: { detail: 'Inventario insuficiente' } }
       : undefined,
   );
   await login(page);
   await page.clock.install();
-  await nav(page, 'Beneficios');
+  await nav(page, 'Administradores');
   const warn = page.locator('.toast.warning');
   await visible(warn);
   assert.equal(
@@ -535,37 +366,6 @@ test('Avisos temporales: pausa por foco, duración restante y colores ámbar y a
       .evaluate((e) => getComputedStyle(e).getPropertyValue('--tone').trim()),
     '#386582',
   );
-});
-test('422 de FastAPI: error junto al campo y corrección sin perder los otros datos', async (t) => {
-  let first = true;
-  const { page } = await setup(t, 1, ({ path }) => {
-    if (path !== '/administracion/empleados') return;
-    if (!first) return { json: person };
-    first = false;
-    return {
-      status: 422,
-      json: { detail: [{ loc: ['body', 'puesto'], msg: 'Puesto inválido para este registro' }] },
-    };
-  });
-  await login(page);
-  await nav(page, 'Empleados');
-  await page.getByRole('button', { name: 'Nuevo empleado' }).click();
-  for (const [key, value] of [
-    ['Nombre *', 'Ana'],
-    ['Apellidos *', 'López'],
-    ['Puesto *', 'Caja'],
-    ['Correo electrónico *', 'ana@example.org'],
-  ])
-    await page.getByLabel(key, { exact: true }).fill(value);
-  await page.locator('select[formcontrolname=sucursal_id]').selectOption({ label: 'Centro' });
-  await page.getByRole('button', { name: 'Registrar e invitar' }).click();
-  await visible(
-    page.locator('label dg-field-issue').getByText('Puesto inválido para este registro'),
-  );
-  assert.equal(await page.getByLabel('Nombre *', { exact: true }).inputValue(), 'Ana');
-  await page.getByLabel(/Puesto/).fill('Encargada');
-  await page.getByRole('button', { name: 'Registrar e invitar' }).click();
-  await visible(page.getByText('Empleado registrado'));
 });
 test('Alta con imagen y stock: un envío multipart reúne fotografía y datos de producto', async (t) => {
   const { page, calls } = await setup(t, 1, ({ path }) =>
@@ -657,15 +457,15 @@ test('Recorrido móvil administrativo: 15 módulos, teclado, contenido y ancho d
     'Inventario',
     'Empleados',
     'Clientes',
-    'Usuarios',
+    'Administradores',
     'Pedidos',
     'Ventas',
     'Pagos',
     'Tickets',
     'Facturas',
     'Reportes',
-    'Importar empleados',
-    'Expedientes',
+    'Mi perfil',
+    'Identidad empresarial',
   ]) {
     await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
     await page.getByRole('dialog').getByRole('link', { name, exact: true }).click();
@@ -683,10 +483,176 @@ test('Accesibilidad de acceso y POS móvil y escritorio con axe-core', async (t)
   await page.goto(server.url + '/login');
   await axe(page);
   await login(page);
+  await page.locator('header nav').getByRole('link', { name: 'Punto de venta' }).click();
   await visible(page.getByText('Catálogo vacío'));
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 840 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await axe(page);
   }
+});
+test('Autenticación reciente exige la misma cuenta y una segunda confirmación de escritura', async (t) => {
+  const operator = {
+    id: 1,
+    rol_id: 1,
+    nombre: 'Prueba',
+    apellido: 'Local',
+    email: 'qa@example.org',
+    activo: true,
+  };
+  let attempts = 0;
+  const { page, calls } = await setup(t, 1, ({ path, req }) => {
+    if (path === '/auth/login')
+      return {
+        json: {
+          access_token:
+            'test.' +
+            Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 1800 })).toString(
+              'base64url',
+            ) +
+            '.test',
+          token_type: 'bearer',
+          perfil: operator,
+        },
+      };
+    if (path === '/administradores' && req.method() === 'POST')
+      return ++attempts === 1
+        ? { status: 403, json: { detail: 'Vuelve a iniciar sesión para confirmar la operación' } }
+        : {
+            status: 201,
+            json: {
+              ...req.postDataJSON(),
+              usuario_id: 17,
+              estado: 'PENDIENTE_ACTIVACION',
+              activacion: {
+                codigo: 'ABCD-1234-ABCD-1234-ABCD-1234-ABCD-1234',
+                expira_en: '2030-01-01T12:00:00Z',
+              },
+            },
+          };
+  });
+  await login(page);
+  await nav(page, 'Administradores');
+  await page.getByRole('button', { name: 'Registrar administrador' }).click();
+  const account = page.getByRole('dialog', { name: 'Registrar cuenta' });
+  await account.getByLabel('Nombre', { exact: true }).fill('María');
+  await account.getByLabel('Apellido').fill('García');
+  await account.getByLabel('Nombre de usuario').fill('maria.local');
+  await account.getByRole('button', { name: 'Guardar cuenta' }).click();
+  const challenge = page.getByRole('dialog', { name: 'Confirma tu identidad' });
+  await challenge.getByLabel('Contraseña de tu cuenta').fill('password-de-prueba');
+  await challenge.getByRole('button', { name: 'Confirmar identidad' }).click();
+  await challenge.waitFor({ state: 'hidden' });
+  assert.equal(attempts, 1);
+  await account.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await visible(page.getByRole('heading', { name: 'Código de entrega personal' }));
+  assert.equal(attempts, 2);
+  assert.equal(calls.filter((x) => x.path === '/auth/login').length, 2);
+  const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+  assert.ok(!stored.includes('ABCD-1234'));
+  assert.ok(!stored.includes('password-de-prueba'));
+});
+test('La caducidad del JWT cierra el portal sin esperar otra petición', async (t) => {
+  const { page } = await setup(t);
+  await page.clock.install();
+  await login(page);
+  await page.waitForURL('**/admin/dashboard');
+  await page.clock.fastForward(31 * 60 * 1000);
+  await page.waitForURL('**/login');
+  await visible(page.getByText('Tu sesión venció. Ingresa de nuevo para continuar.'));
+  await page.goto(server.url + '/employee/pos');
+  await page.waitForURL('**/login');
+});
+
+test('Un repartidor solo consulta entregas asignadas y el guard protege el POS', async (t) => {
+  const item = {
+    pedido_id: 12,
+    folio: 'PED-12',
+    estado: 'LISTO_PARA_ENVIO',
+    modalidad: 'DOMICILIO',
+    metodo: 'CONTRA_ENTREGA',
+    estado_pago: 'PENDIENTE',
+    total: '80.00',
+    envio: '10',
+    productos: [],
+    historial: [],
+    domicilio: { destinatario: 'Cliente de prueba' },
+    ticket_id: null,
+    cambio: null,
+  };
+  const { page, calls } = await setup(t, 2, ({ path, req }) => {
+    if (path === '/auth/me')
+      return {
+        json: {
+          id: 2,
+          rol_id: 2,
+          activo: true,
+          nombre: 'Ruta',
+          apellido: 'Local',
+          sucursal_id: 1,
+          permisos: ['repartir'],
+        },
+      };
+    if (path === '/reparto/asignadas') return { json: [item] };
+    if (path === '/reparto/asignadas/12/estado') {
+      assert.deepEqual(req.postDataJSON(), { estado: 'EN_CAMINO' });
+      item.estado = 'EN_CAMINO';
+      return { json: { estado: item.estado } };
+    }
+  });
+  await login(page);
+  await page.waitForURL('**/empleado/inicio');
+  assert.equal(await page.getByRole('link', { name: 'Punto de venta' }).count(), 0);
+  await page.evaluate(() => {
+    history.pushState(null, '', '/empleado/pos');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await page.waitForURL('**/empleado/inicio');
+  assert.equal(
+    calls.some((c) => c.path === '/pos/catalogo'),
+    false,
+  );
+  await page.locator('header nav').getByRole('link', { name: 'Mis entregas' }).click();
+  await page.getByRole('button', { name: /PED-12/ }).click();
+  await page.getByLabel('Siguiente estado').selectOption('EN_CAMINO');
+  await page.getByRole('button', { name: 'Actualizar estado' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await visible(page.getByRole('button', { name: /PED-12.*EN_CAMINO/ }));
+});
+test('Administración guarda cobertura, horarios y tarifas por sucursal', async (t) => {
+  let saved;
+  const { page } = await setup(t, 1, ({ path, req }) => {
+    if (path === '/administracion/sucursales/1/reparto') {
+      if (req.method() === 'PUT') saved = req.postDataJSON();
+      return {
+        json: saved ?? {
+          habilitada: false,
+          max_km: null,
+          minimo: null,
+          gratis_desde: null,
+          contra_entrega: false,
+          zona_horaria: 'America/Merida',
+          tarifas: [],
+          horarios: [],
+        },
+      };
+    }
+  });
+  await login(page);
+  await nav(page, 'Cobertura y tarifas');
+  await page.getByLabel('Sucursal', { exact: true }).selectOption({ label: 'Centro' });
+  await page.getByLabel('Reparto habilitado').check();
+  await page.getByLabel('Distancia máxima (km)').fill('3');
+  await page.getByRole('button', { name: 'Agregar horario' }).click();
+  await page.getByLabel('Desde', { exact: true }).fill('09:00');
+  await page.getByLabel('Hasta', { exact: true }).fill('18:00');
+  await page.getByRole('button', { name: 'Agregar tramo' }).click();
+  await page.getByLabel('Hasta (km)').fill('3');
+  await page.getByLabel('Tarifa MXN').fill('25');
+  await page.getByRole('button', { name: 'Guardar configuración' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await visible(page.getByText('Configuración guardada.'));
+  assert.deepEqual(saved.tarifas, [{ desde: '0', hasta: '3', tarifa: '25' }]);
+  assert.equal(saved.horarios[0].dia, 0);
+  assert.equal(saved.gratis_desde, null);
 });

@@ -7,6 +7,10 @@ export async function frontendServer() {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/config.json') {
+        res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({apiBaseUrl:'/api',reportTimeZone:'UTC'}));
+        return;
+      }
       if (url.pathname.startsWith('/api/')) {
         if (!process.env.DG_TEST_API) {
           res.writeHead(501).end();

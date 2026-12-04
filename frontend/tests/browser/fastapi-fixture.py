@@ -16,6 +16,8 @@ os.environ.update(
     RESEND_API_KEY="", SUPABASE_STORAGE_KEY="", JWT_SECRET_KEY=secrets.token_urlsafe(40)
 )
 sys.path.insert(0, str(root))
+from tests import conftest as sqlite_schema
+os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(40)
 from tests.security.conftest import security_db
 from app.core.security import hash_password
 from app.db.session import get_db
@@ -26,6 +28,21 @@ import uvicorn
 
 fixture = security_db.__wrapped__(hash_password(os.environ["DG_FIXTURE_PASSWORD"]))
 session = next(fixture)
+from app.modules.payments.model import PaymentMethod
+session.add(PaymentMethod(codigo="EFECTIVO", nombre="Efectivo", activo=True))
+from app.modules.pos.model import register
+from app.modules.branches.model import Branch
+from app.modules.mobile.routing import get_provider
+from decimal import Decimal
+session.add(PaymentMethod(codigo="SPEI", nombre="Transferencia SPEI", activo=True))
+session.execute(register.insert().values(sucursal_id=1,nombre="Caja de prueba"))
+branch = session.get(Branch, 1)
+branch.latitud, branch.longitud = Decimal("20"), Decimal("-90")
+class TestRoads:
+    def kilometres(self, origin, destination, timeout):
+        return Decimal("1.5")
+app.dependency_overrides[get_provider] = lambda: TestRoads()
+session.commit()
 # El fixture original usa una conexión compartida para pytest. Cada solicitud HTTP
 # concurrente necesita su propia conexión y su propio límite de transacción.
 temp = TemporaryDirectory()
@@ -36,6 +53,8 @@ engine = create_engine(URL.create("sqlite", database=str(database)))
 @event.listens_for(engine, "connect")
 def foreign_keys(connection, _):
     connection.execute("PRAGMA foreign_keys=ON")
+from app.modules.auth.access_model import PrivateBase
+PrivateBase.metadata.create_all(engine)
 factory = sessionmaker(engine, expire_on_commit=False)
 
 def db():
