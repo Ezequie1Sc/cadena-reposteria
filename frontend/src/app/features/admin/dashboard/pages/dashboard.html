@@ -1,9 +1,9 @@
 <section class="page overview">
   <header class="page-header">
     <div>
-      <p class="eyebrow">Administración · {{ dateText }}</p>
-      <h1>Resumen del negocio</h1>
-      <p class="muted">Hola, {{ auth.user()?.nombre }}. Consulta la actividad de tus sucursales.</p>
+      <p class="eyebrow">{{ dateText }}</p>
+      <h1>Hola, {{ auth.user()?.nombre }}</h1>
+
     </div>
     @if (branchBusy()) {
       <dg-skeleton shape="filter" />

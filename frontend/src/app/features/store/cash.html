@@ -2,20 +2,7 @@
 
   <!-- ENCABEZADO -->
 
-  <header class="cash-header">
-    <div>
-      <div class="eyebrow">OPERACIÓN DE TIENDA</div>
-
-      <h1>{{ auth.isAdmin() ? 'Cajas y turnos' : 'Mi caja' }}</h1>
-
-      <p>
-        {{
-          auth.isAdmin()
-            ? 'Administra las cajas y consulta los turnos de operación.'
-            : 'Consulta tu efectivo y administra tu turno de trabajo.'
-        }}
-      </p>
-    </div>
+  <header class="cash-header"><div aria-hidden="true"></div>
 
     <button
       type="button"
