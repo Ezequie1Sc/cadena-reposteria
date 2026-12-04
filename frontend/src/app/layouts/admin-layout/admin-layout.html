@@ -1,38 +1,85 @@
-<a class="skip-link" href="#admin-content" (click)="$event.preventDefault(); main.focus()"
-  >Saltar al contenido</a
+
+<a
+  class="skip-link"
+  href="#admin-content"
+  (click)="$event.preventDefault(); main.focus()"
 >
+  Saltar al contenido
+</a>
+
 <ng-template #links>
   @for (group of groups; track group.label) {
     <div class="nav-set">
       <h2>{{ group.label }}</h2>
+
       @for (item of group.items; track item.path) {
         <a
           [routerLink]="['/admin', item.path]"
           routerLinkActive="selected"
           ariaCurrentWhenActive="page"
+          [attr.aria-label]="item.label"
+          [attr.title]="collapsed() ? item.label : null"
           (click)="closeMenu()"
         >
-          <dg-icon [name]="item.icon" />{{ item.label }}
+          <dg-icon [name]="item.icon" />
+          <span class="nav-label">{{ item.label }}</span>
         </a>
       }
     </div>
   }
 </ng-template>
+
 <div class="admin-shell" [class.collapsed]="collapsed()">
-  <aside class="admin-rail" aria-label="Administración">
-    <a class="brand-lockup" routerLink="/admin/dashboard"
-      ><img src="brand.svg" width="40" height="40" alt="" /><span
-        >DulceGestión<small>Administración</small></span
-      ></a
+
+  <!-- Sidebar de escritorio -->
+  <aside
+    class="admin-rail"
+    id="admin-sidebar"
+    aria-label="Administración"
+  >
+    <a
+      class="brand-lockup"
+      routerLink="/admin/dashboard"
+      aria-label="DulceGestión, inicio"
+      title="DulceGestión"
     >
-    <nav aria-label="Navegación administrativa"><ng-container *ngTemplateOutlet="links" /></nav>
-    <button class="logout-link" type="button" (click)="auth.logout()">
-      <dg-icon name="logout" />Cerrar sesión
-    </button>
+      <img
+        src="brand.svg"
+        width="40"
+        height="40"
+        alt=""
+      />
+
+      <span class="brand-text">
+        DulceGestión
+        <small>Administración</small>
+      </span>
+    </a>
+
+    <nav aria-label="Navegación administrativa">
+      <ng-container *ngTemplateOutlet="links" />
+    </nav>
+
+    <div class="sidebar-footer">
+      <button
+        class="logout-link"
+        type="button"
+        aria-label="Cerrar sesión"
+        [attr.title]="collapsed() ? 'Cerrar sesión' : null"
+        (click)="auth.logout()"
+      >
+        <dg-icon name="logout" />
+        <span class="nav-label">Cerrar sesión</span>
+      </button>
+    </div>
   </aside>
 
+  <!-- Área principal -->
   <div class="admin-workspace">
+
+    <!-- Navbar superior -->
     <header class="admin-topbar">
+
       <button
         class="mobile-menu shell-icon-button"
         type="button"
@@ -42,22 +89,67 @@
       >
         <dg-icon name="menu" />
       </button>
-      <button class="shell-icon-button desktop-toggle" (click)="collapsed.set(!collapsed())" [attr.aria-expanded]="!collapsed()" aria-label="Alternar barra lateral"><dg-icon name="menu"/></button><div class="crumb">
-        <span>Administración</span><dg-icon name="arrow" /><strong>{{ section() }}</strong>
+
+      <button
+        class="shell-icon-button desktop-toggle"
+        type="button"
+        (click)="collapsed.set(!collapsed())"
+        [attr.aria-expanded]="!collapsed()"
+        [attr.aria-label]="collapsed() ? 'Expandir barra lateral' : 'Contraer barra lateral'"
+        [attr.title]="collapsed() ? 'Expandir barra lateral' : 'Contraer barra lateral'"
+        aria-controls="admin-sidebar"
+      >
+        <dg-icon name="menu" />
+      </button>
+
+      <div class="topbar-divider"></div>
+
+      <div class="crumb" aria-label="Sección actual">
+        <span>Administración</span>
+        <dg-icon name="arrow" />
+        <strong>{{ section() }}</strong>
       </div>
-      <dg-theme/><a class="account-identity" routerLink="/admin/profile" aria-label="Mi perfil">
-        <span class="avatar-initials" aria-hidden="true"
-          >{{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}</span
+
+      <div class="topbar-spacer"></div>
+
+      <div class="topbar-actions">
+        <dg-theme />
+
+        <div class="topbar-divider"></div>
+
+        <a
+          class="account-identity"
+          routerLink="/admin/profile"
+          aria-label="Mi perfil"
+          title="Mi perfil"
         >
-        <div>
-          <strong>{{ auth.user()?.nombre }} {{ auth.user()?.apellido }}</strong
-          ><small>Administrador</small>
-        </div>
-      </a>
+          <span class="avatar-initials" aria-hidden="true">
+            {{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}
+          </span>
+
+          <div class="account-details">
+            <strong>
+              {{ auth.user()?.nombre }} {{ auth.user()?.apellido }}
+            </strong>
+            <small>Administrador</small>
+          </div>
+        </a>
+      </div>
     </header>
-    <main id="admin-content" tabindex="-1" #main class="admin-content"><router-outlet /></main>
+
+    <!-- Contenido de cada módulo -->
+    <main
+      id="admin-content"
+      tabindex="-1"
+      #main
+      class="admin-content"
+    >
+      <router-outlet />
+    </main>
   </div>
 </div>
+
+<!-- Navegación móvil -->
 <dialog
   class="admin-drawer"
   #drawer
@@ -65,13 +157,29 @@
   (click)="$event.target === drawer && closeMenu()"
 >
   <div class="drawer-inner">
+
     <div class="drawer-heading">
-      <a class="brand-lockup" routerLink="/admin/dashboard" (click)="closeMenu()"
-        ><img src="brand.svg" width="38" height="38" alt="" /><span
-          >DulceGestión<small>Administración</small></span
-        ></a
-      ><button
+      <a
+        class="brand-lockup"
+        routerLink="/admin/dashboard"
+        (click)="closeMenu()"
+      >
+        <img
+          src="brand.svg"
+          width="38"
+          height="38"
+          alt=""
+        />
+
+        <span class="brand-text">
+          DulceGestión
+          <small>Administración</small>
+        </span>
+      </a>
+
+      <button
         class="shell-icon-button"
+        type="button"
         (click)="closeMenu()"
         aria-label="Cerrar navegación"
         autofocus
@@ -79,9 +187,20 @@
         <dg-icon name="close" />
       </button>
     </div>
-    <nav aria-label="Secciones administrativas"><ng-container *ngTemplateOutlet="links" /></nav>
-    <button class="logout-link" (click)="closeMenu(); auth.logout()">
-      <dg-icon name="logout" />Cerrar sesión
-    </button>
+
+    <nav aria-label="Secciones administrativas">
+      <ng-container *ngTemplateOutlet="links" />
+    </nav>
+
+    <div class="sidebar-footer">
+      <button
+        class="logout-link"
+        type="button"
+        (click)="closeMenu(); auth.logout()"
+      >
+        <dg-icon name="logout" />
+        <span class="nav-label">Cerrar sesión</span>
+      </button>
+    </div>
   </div>
 </dialog>
