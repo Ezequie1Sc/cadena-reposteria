@@ -164,8 +164,19 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await consume(activation, pass);
   await login(worker, pass);
   await page.waitForURL('**/empleado/inicio');
-  const oper = (name) =>
-    page.locator('header nav').getByRole('link', { name, exact: true }).click();
+  const oper = async (name) => {
+    const menu = page.locator('button.mobile-menu');
+
+    if (await menu.isVisible()) {
+      if ((await menu.getAttribute('aria-expanded')) !== 'true') {
+        await menu.click();
+      }
+    }
+
+    await page.locator('#employee-navigation')
+      .getByRole('link', { name, exact: true })
+      .click();
+  };
   const confirm = (name = 'Confirmar') =>
     page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
   async function internal(path) {
@@ -231,11 +242,24 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
         el.click();
         el.click();
       });
-      await page.getByRole('button', { name: 'Recuperar resultado del cobro' }).click();
+      await page.getByRole('button', { name: 'Verificar pago', exact: true }).click();
     } else await button.click();
-    const heading = page.getByRole('heading', { name: /Ticket TIC-/ });
-    await heading.waitFor();
-    tickets.push(await heading.innerText());
+    await page.getByRole('heading', {
+      name: '¡Pago confirmado!',
+      exact: true,
+    }).waitFor();
+
+    const receipt = page.locator('main').getByText(
+      /^\s*Ticket\s+TIC-\d+\s*$/,
+    );
+
+    await receipt.waitFor({ state: 'visible' });
+
+    const folio = (await receipt.innerText()).match(/TIC-\d+/);
+
+    assert.ok(folio, 'El ticket debe tener un folio válido');
+
+    tickets.push(folio[0]);
     if (!i) await capture('14-ticket');
     await page.getByRole('button', { name: 'Nueva venta' }).click();
   }
@@ -245,10 +269,32 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   assert.notEqual(charges[1].key, charges[2].key);
   await oper('Mi caja');
   await page.getByText(/Efectivo esperado.*160.00/).waitFor();
-  await page.getByLabel('Efectivo contado').fill('160.00');
-  await page.getByRole('button', { name: 'Cerrar turno' }).click();
+  await page.getByRole('button', { name: /Cerrar turno/ }).click();
+
+  const closeForm = page.locator('form.modal-form');
+
+  await closeForm.waitFor({ state: 'visible' });
+
+  await closeForm.getByLabel(/Efectivo contado/).fill('160.00');
+
+  await closeForm.getByRole('button', {
+    name: 'Confirmar cierre',
+    exact: true,
+  }).click();
+
   await confirm();
-  await page.getByText(/Cierre confirmado.*Diferencia.*0.00/).waitFor();
+
+  await page.locator('.closing-success').waitFor({
+    state: 'visible',
+  });
+
+  const closing = page.locator('.closing-success');
+
+  assert.match(
+    await closing.innerText(),
+    /Diferencia\s*\$?0\.00/,
+    'El cierre debe finalizar sin diferencias',
+  );
   const clientToken = (
     await call('/auth/login', 'POST', { identifier: 'user3@example.com', password: pass })
   ).access_token;
@@ -400,7 +446,27 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await page.getByRole('link', { name: 'Ir a mi perfil' }).click();
   await page.getByLabel('Teléfono', { exact: true }).fill('9810000000');
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await page.getByText('Perfil actualizado.').waitFor();
+  const profileFeedback = page.locator('.feedback-success');
+
+  await profileFeedback.waitFor({ state: 'visible' });
+
+  assert.match(
+    await profileFeedback.innerText(),
+    /Cambios guardados/,
+  );
+
+  const updatedProfile = await call(
+    '/auth/me',
+    'GET',
+    undefined,
+    workerToken,
+  );
+
+  assert.equal(
+    updatedProfile.telefono,
+    '9810000000',
+    'El teléfono debe persistir en el backend',
+  );
   await capture('15-perfil');
   await logout();
   await login('user1@example.com', pass);
@@ -437,6 +503,12 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   );
   assert.equal(refunds.length, 1);
   assert.equal(Number(refunds[0].importe), 30);
+  const detailBackdrop = page.locator('button.detail-backdrop');
+
+  await detailBackdrop.click();
+
+  await detailBackdrop.waitFor({ state: 'hidden' });
+
   await nav('Auditoría');
   await page.getByLabel('ID del registro').fill(String(physical.id));
   await page.getByRole('button', { name: 'Consultar historial' }).click();
@@ -477,7 +549,12 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   const recovery = await dialog.locator('code').innerText();
   await dialog.getByRole('button', { name: 'Cerrar' }).click();
   await logout();
-  await page.getByRole('link', { name: 'Restablecer contraseña' }).click();
+  await page.getByRole('link', {
+    name: '¿Olvidaste tu contraseña?',
+    exact: true,
+  }).click();
+
+  await page.waitForURL('**/restablecer');
   const newPass = randomUUID();
   await consume(recovery, newPass);
   await login(worker, newPass);

@@ -123,12 +123,37 @@ async function visible(l) {
   await l.first().waitFor({ state: 'visible' });
 }
 async function axe(p) {
-  await p.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
-  const findings = await p.evaluate(async () =>
-    (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map(
-      (v) => v.id + ': ' + v.nodes[0]?.target,
-    ),
-  );
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+
+  await p.evaluate(async () => {
+    await document.fonts.ready;
+
+    await new Promise((resolve) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(resolve),
+      ),
+    );
+  });
+
+  await p.addScriptTag({
+    path: require.resolve('axe-core/axe.min.js'),
+  });
+
+  const findings = await p.evaluate(async () => {
+    const result = await window.axe.run(document, {
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'],
+    });
+
+    return result.violations.flatMap((violation) =>
+      violation.nodes.map((node) => ({
+        rule: violation.id,
+        impact: violation.impact,
+        target: node.target,
+        details: node.failureSummary,
+      })),
+    );
+  });
+
   assert.deepEqual(findings, []);
 }
 test('Guard sin sesión y rechazo de cliente por el perfil real de la sesión', async (t) => {
@@ -483,7 +508,14 @@ test('Accesibilidad de acceso y POS móvil y escritorio con axe-core', async (t)
   await page.goto(server.url + '/login');
   await axe(page);
   await login(page);
-  await page.locator('header nav').getByRole('link', { name: 'Punto de venta' }).click();
+  if (!(await page.locator('#employee-navigation').isVisible()) ||
+    await page.locator('button.mobile-menu').isVisible()) {
+    await page.locator('button.mobile-menu').click();
+  }
+
+  await page.locator('#employee-navigation')
+    .getByRole('link', { name: 'Punto de venta', exact: true })
+    .click();
   await visible(page.getByText('Catálogo vacío'));
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 840 });
@@ -612,7 +644,14 @@ test('Un repartidor solo consulta entregas asignadas y el guard protege el POS',
     calls.some((c) => c.path === '/pos/catalogo'),
     false,
   );
-  await page.locator('header nav').getByRole('link', { name: 'Mis entregas' }).click();
+  if (!(await page.locator('#employee-navigation').isVisible()) ||
+    await page.locator('button.mobile-menu').isVisible()) {
+    await page.locator('button.mobile-menu').click();
+  }
+
+  await page.locator('#employee-navigation')
+    .getByRole('link', { name: 'Mis entregas', exact: true })
+    .click();
   await page.getByRole('button', { name: /PED-12/ }).click();
   await page.getByLabel('Siguiente estado').selectOption('EN_CAMINO');
   await page.getByRole('button', { name: 'Actualizar estado' }).click();
