@@ -6,7 +6,7 @@
   --login-bg: #efede9;
   --login-panel: #ffffff;
   --login-text: #25211e;
-  --login-muted: #817a74;
+  --login-muted: #6b625b;
   --login-border: #e5e0db;
   --login-soft: #f8f7f5;
 
@@ -301,7 +301,7 @@ label {
   width: 17px;
   height: 17px;
 
-  color: #928a83;
+  color: #716960;
 
   pointer-events: none;
 
@@ -336,7 +336,7 @@ input {
 }
 
 input::placeholder {
-  color: #a39c96;
+  color: #716960;
   font-size: 0.79rem;
 }
 
@@ -627,7 +627,7 @@ input[aria-invalid='true']:focus {
 .copyright {
   margin: 22px 0 0;
 
-  color: #918981;
+  color: #6b625b;
 
   font-size: 0.7rem;
   text-align: center;

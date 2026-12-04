@@ -109,7 +109,7 @@
 }
 
 .brand-text small {
-  color: rgba(255, 255, 255, 0.72);
+  color: #ffffff;
   font-size: 0.67rem;
   font-weight: 450;
 }
@@ -142,7 +142,7 @@
 }
 
 .sidebar-toggle:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.12);
   border-color: rgba(255, 255, 255, 0.25);
 }
 
@@ -182,7 +182,7 @@
 .navigation-label {
   margin: 0 12px 9px;
 
-  color: rgba(255, 255, 255, 0.62);
+  color: #ffffff;
 
   font-size: 0.65rem;
   font-weight: 650;
@@ -207,7 +207,7 @@
   border: 1px solid transparent;
   border-radius: 9px;
 
-  color: rgba(255, 255, 255, 0.88);
+  color: #ffffff;
   background: transparent;
 
   font-size: 0.83rem;
@@ -229,7 +229,7 @@
 
 .navigation-link:hover {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(0, 0, 0, 0.12);
 }
 
 .navigation-link.selected {
@@ -268,7 +268,7 @@
   border-radius: 9px;
 
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
+  color: #ffffff;
 
   font: inherit;
   font-size: 0.83rem;
@@ -293,7 +293,7 @@
 
 .logout-button:hover {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.12);
 }
 
 /* ========================================
