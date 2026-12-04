@@ -658,3 +658,83 @@
     transition: none;
   }
 }
+
+/* ========================================
+   ESTABILIDAD DEL ENCABEZADO RESPONSIVE
+======================================== */
+
+@media (max-width: 1049px) {
+  .employee-main {
+    margin-left: 0;
+    transition: none;
+  }
+
+  .store-heading {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .branch-label {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .branch-label span {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .header-spacer {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .store-heading {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .branch-label {
+    flex: 1 1 0;
+    gap: 6px;
+  }
+
+  .header-spacer {
+    display: none;
+  }
+
+  .theme-control {
+    flex: 0 0 auto;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .store-user {
+    flex: 0 0 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    box-sizing: border-box;
+    justify-content: center;
+  }
+
+  .avatar-initials {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-width: 380px) {
+  .store-heading {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
