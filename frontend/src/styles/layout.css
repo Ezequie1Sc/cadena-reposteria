@@ -30,8 +30,8 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  color: #533b2d;
-  background: #efe1d2;
+  color: var(--text);
+  background: var(--soft-accent);
   font-size: 0.73rem;
   font-weight: 680;
   text-transform: uppercase;
@@ -58,7 +58,7 @@
   top: -10em;
   z-index: 110;
   background: var(--primary);
-  color: white;
+  color: var(--background);
   padding: 10px 15px;
   border-radius: 8px;
 }
@@ -111,7 +111,7 @@ h3 {
   font-weight: 680;
   letter-spacing: 0.095em;
   text-transform: uppercase;
-  color: #785d49;
+  color: var(--muted);
 }
 .panel,
 .card {
@@ -142,7 +142,7 @@ h3 {
 label {
   font-size: 0.82rem;
   font-weight: 565;
-  color: #51463d;
+  color: var(--text);
 }
 .field small {
   font-weight: 450;
@@ -187,7 +187,7 @@ button.secondary:hover {
 button.primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: white;
+  color: var(--background);
 }
 .btn-primary:hover,
 button.primary:hover {
@@ -196,14 +196,14 @@ button.primary:hover {
 }
 .btn-danger,
 button.danger {
-  background: #fff2ee;
+  background: var(--surface-soft);
   color: #89362e;
-  border-color: #e3c4bb;
+  border-color: var(--border);
 }
 .btn-danger:hover,
 button.danger:hover {
-  background: #fae7e0;
-  border-color: #cea299;
+  background: var(--soft-accent);
+  border-color: var(--border-strong);
 }
 .table-wrap {
   max-width: 100%;
@@ -220,13 +220,13 @@ th,
 td {
   padding: 11px 13px;
   vertical-align: middle;
-  border-bottom: 1px solid #eee9e3;
+  border-bottom: 1px solid var(--soft-accent);
 }
 th {
   font-size: 0.735rem;
   font-weight: 630;
-  color: #64564b;
-  background: #faf7f2;
+  color: var(--muted);
+  background: var(--surface);
 }
 td {
   font-variant-numeric: tabular-nums;
@@ -242,8 +242,8 @@ tbody tr:last-child td {
   line-height: 1.3;
   padding: 4px 8px;
   border-radius: 99px;
-  background: #f2ebe2;
-  color: #644b37;
+  background: var(--soft-accent);
+  color: var(--muted);
   font-weight: 590;
 }
 .state {
@@ -261,8 +261,8 @@ tbody tr:last-child td {
   margin: 0 0 6px;
 }
 .alert-error {
-  border: 1px solid #e7c7be;
-  background: #fff4f0;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
   color: #863b32;
   border-radius: 9px;
   padding: 10px 13px;
@@ -286,4 +286,20 @@ tbody tr:last-child td {
   .card {
     padding: 14px;
   }
+}
+
+.inv-filters input,
+.inv-filters select,
+.editor input,
+.editor select,
+.editor textarea {
+  min-width: 0;
+  min-height: 42px;
+  padding: 0.56rem 0.72rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font: inherit;
+  font-weight: 400;
+  background: var(--surface);
+  color: var(--text);
 }
