@@ -194,7 +194,7 @@ test('Alta de producto: skeleton, validación, sucursales, 409, clave de reinten
   assert.equal(attempts, 0);
   await page.locator('input[formcontrolname=nombre]').fill('Concha');
   await page.getByLabel('Precio (MXN)').fill('18.00');
-  await page.getByLabel('Categoría').selectOption({ label: 'Centro' });
+  await page.locator('select[formcontrolname="categoria_id"]').selectOption({ label: 'Centro' });
   await page.locator('select[formcontrolname=sucursal_id]').selectOption({ label: 'Centro' });
   await page.getByRole('button', { name: 'Agregar sucursal' }).click();
   await page.locator('select[formcontrolname=sucursal_id]').nth(1).selectOption({ label: 'Norte' });
@@ -222,7 +222,7 @@ test('Alta de producto: skeleton, validación, sucursales, 409, clave de reinten
 test('Móvil y tablet: menú por teclado, formularios, sin desbordamiento y accesibilidad', async (t) => {
   const { page } = await setup(t, 1, () => undefined, 390);
   await login(page);
-  await visible(page.getByRole('heading', { name: 'Resumen del negocio' }));
+  await visible(page.getByRole('heading', { name: /^Hola,/ }));
   for (const width of [390, 768]) {
     await page.setViewportSize({ width, height: 840 });
     await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
@@ -411,7 +411,7 @@ test('Alta con imagen y stock: un envío multipart reúne fotografía y datos de
   await page.getByRole('button', { name: 'Nuevo producto' }).click();
   await page.locator('input[formcontrolname=nombre]').fill('Pan');
   await page.getByLabel('Precio (MXN)').fill('25.50');
-  await page.getByLabel('Categoría').selectOption({ label: 'Centro' });
+  await page.locator('select[formcontrolname="categoria_id"]').selectOption({ label: 'Centro' });
   await page.locator('select[formcontrolname=sucursal_id]').selectOption({ label: 'Centro' });
   await page.getByLabel('Existencias iniciales').fill('7');
   await page.getByLabel('Stock mínimo').fill('2');
@@ -474,7 +474,7 @@ test('Recorrido móvil administrativo: 15 módulos, teclado, contenido y ancho d
     390,
   );
   await login(page);
-  await visible(page.getByRole('heading', { name: 'Resumen del negocio' }));
+  await visible(page.getByRole('heading', { name: /^Hola,/ }));
   for (const name of [
     'Productos',
     'Categorías',
@@ -494,7 +494,30 @@ test('Recorrido móvil administrativo: 15 módulos, teclado, contenido y ancho d
   ]) {
     await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
     await page.getByRole('dialog').getByRole('link', { name, exact: true }).click();
-    await visible(page.locator('main h1'));
+    await visible(page.locator('main#admin-content'));
+
+    const activeLink = page.locator(
+      '#admin-sidebar a[aria-current="page"]'
+    ).and(
+      page.locator('#admin-sidebar a').filter({
+        has: page.locator('.nav-label').getByText(name, { exact: true })
+      })
+    );
+
+    await activeLink.waitFor({ state: 'attached' });
+
+    assert.equal(await activeLink.getAttribute('aria-label'), name);
+
+    const expectedPath = await activeLink.getAttribute('href');
+
+    assert.equal(new URL(page.url()).pathname, expectedPath);
+
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+
+    await page.waitForFunction(() => {
+      const main = document.querySelector('main#admin-content');
+      return !!main && main.innerText.trim().length > 0;
+    });
     await page.waitForFunction(() => document.querySelectorAll('main dg-skeleton').length === 0);
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
