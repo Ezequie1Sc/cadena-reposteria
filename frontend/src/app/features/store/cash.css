@@ -32,10 +32,10 @@
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
-  padding: 32px 24px 48px;
+  padding: 0 0 24px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 14px;
 }
 
 .cash-header {
@@ -1029,8 +1029,8 @@
 
 @media (max-width: 600px) {
   .cash-page {
-    padding: 20px 14px 32px;
-    gap: 18px;
+    padding: 0 0 20px;
+    gap: 12px;
   }
 
   .cash-header {
