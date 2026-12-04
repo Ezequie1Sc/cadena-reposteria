@@ -10,9 +10,9 @@
 .chart,
 .ranking,
 .operations {
-  border: 1px solid #e4dbd3;
-  border-radius: 18px;
-  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
   box-shadow: 0 4px 16px #47342206;
 }
 .metric {
@@ -22,7 +22,7 @@
   align-content: space-between;
 }
 .metric > span {
-  color: #615249;
+  color: var(--muted);
   font-size: 0.86rem;
   font-weight: 600;
 }
@@ -36,26 +36,18 @@
 .metric a,
 .metric small {
   font-size: 0.76rem;
-  color: #695b51;
+  color: var(--muted);
 }
 .metric a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.featured {
-  background: #473328;
-  color: white;
-  border-color: #473328;
-}
-.featured span,
-.featured small {
-  color: #f2e3d6;
-}
+
 .charts {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   gap: 18px;
-  margin: 20px 0;
+  margin: 0;
 }
 .chart,
 .ranking,
@@ -85,7 +77,7 @@ h2 {
 }
 .plot > span,
 .axis {
-  color: #706358;
+  color: var(--muted);
   font-size: 0.76rem;
 }
 .plot svg {
@@ -103,7 +95,7 @@ h2 {
 }
 .ranking li {
   justify-content: start;
-  border-top: 1px solid #eee7e1;
+  border-top: 1px solid var(--soft-accent);
   padding: 0.75rem 0;
 }
 .ranking li strong {
@@ -115,7 +107,7 @@ h2 {
 }
 .ranking li small {
   display: block;
-  color: #6d625a;
+  color: var(--muted);
   font-size: 0.75rem;
   margin-top: 4px;
 }
@@ -123,8 +115,8 @@ h2 {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: #f5eee8;
-  color: #77583e;
+  background: var(--surface-soft);
+  color: var(--muted);
   display: grid;
   place-items: center;
   font-size: 0.8rem;
@@ -133,10 +125,10 @@ h2 {
   display: grid;
   align-content: center;
   min-height: 175px;
-  color: #6d625a;
+  color: var(--muted);
 }
 .empty h3 {
-  color: #43352b;
+  color: var(--text);
   font-size: 0.99rem;
   margin: 0;
 }
@@ -152,7 +144,7 @@ h2 {
   flex: 1 1 145px;
 }
 .operations dt {
-  color: #695c53;
+  color: var(--muted);
   font-size: 0.84rem;
 }
 .operations dd {
@@ -163,7 +155,7 @@ h2 {
 summary {
   cursor: pointer;
   font-size: 0.82rem;
-  color: #6c513d;
+  color: var(--muted);
   text-decoration: underline;
 }
 .table-wrap {
@@ -198,9 +190,7 @@ summary {
     width: 100%;
   }
 }
-.featured {
-  background: radial-gradient(ellipse at 100% 0, #815d44, transparent 65%), #443026;
-}
+
 .metric {
   position: relative;
   overflow: hidden;

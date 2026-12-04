@@ -85,7 +85,7 @@
     }
     <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
     @if (draft.name !== 'inventarios') {
-      <small class="zone">Fechas en la zona horaria de Mérida.</small>
+      <small class="zone">Fechas en la zona horaria {{ zone }}.</small>
     }
     @if (formError()) {
       <p role="alert" class="alert-error">{{ formError() }}</p>
@@ -95,7 +95,10 @@
     <header>
       <h2>{{ titles[applied().name] }}</h2>
       @if (!loading() && !error() && rows().length) {
-        <span>Página {{ page() }}</span>
+        <div class="actions">
+          <span>Página {{ page() }}</span
+          ><button class="btn" (click)="exportPage()">Exportar página CSV</button>
+        </div>
       }
     </header>
     @if (loading()) {
@@ -112,6 +115,20 @@
         icon="chart"
       />
     } @else {
+      @if (chartRows().length) {
+        <figure class="report-bars">
+          <figcaption>
+            Importes de los primeros {{ chartRows().length }} grupos de esta página
+          </figcaption>
+          @for (row of chartRows(); track $index) {
+            <div>
+              <span>{{ row.label }}</span
+              ><i aria-hidden="true" [style.width.%]="row.width"></i
+              ><strong>{{ row.amount }}</strong>
+            </div>
+          }
+        </figure>
+      }
       <dg-data-table [caption]="titles[applied().name]" [headers]="headers()" [rows]="cells()" />
     }
     @if (!loading() && !error() && (hasNext() || page() > 1)) {

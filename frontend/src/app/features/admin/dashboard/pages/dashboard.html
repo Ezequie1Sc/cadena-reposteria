@@ -88,28 +88,18 @@
               '. Consulta los datos en la tabla inferior.'
             "
           >
-            <span>{{ money(max()) }}</span>
-            <svg viewBox="0 0 600 145" preserveAspectRatio="none" aria-hidden="true">
-              <path
-                d="M0 10H600 M0 52H600 M0 94H600 M0 136H600"
-                fill="none"
-                stroke="#e8e2da"
-                stroke-dasharray="3 4"
-              />
-              <polygon [attr.points]="'8,136 ' + points() + ' 592,136'" fill="#d8bda451" />
-              <polyline
-                [attr.points]="points()"
-                fill="none"
-                stroke="#866044"
-                stroke-width="2.8"
-                stroke-linejoin="round"
-                vector-effect="non-scaling-stroke"
-              />
-            </svg>
-            <div class="axis">
-              <span>{{ firstDay() }}</span><span>{{ lastDay() }}</span>
-            </div>
+            <dg-sales-chart [rows]="series()" />
           </div>
+          <p class="muted">
+            {{ periodCount() }} ventas confirmadas · Ticket promedio
+            {{ money(periodSales() / periodCount()) }}
+          </p>
+          @if (previousTotal() !== null) {
+            <p class="muted">
+              Importe en los {{ days() }} días anteriores: {{ money(previousTotal()!) }} ·
+              Diferencia: {{ money(periodSales() - previousTotal()!) }}
+            </p>
+          }
           <details>
             <summary>Ver importes diarios</summary>
             <div class="table-wrap">
@@ -158,6 +148,42 @@
         }
       </article>
     </div>
+    <section class="panel">
+      <div class="chart-head">
+        <h2>Ventas recientes</h2>
+        <a class="btn" routerLink="/admin/sales">Ver ventas</a>
+      </div>
+      @if (recentError()) {
+        <p role="alert">{{ recentError() }}</p>
+      } @else if (recent().length) {
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Folio</th>
+                <th>Sucursal</th>
+                <th>Canal</th>
+                <th>Total</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (v of recent(); track v.id) {
+                <tr>
+                  <td>{{ v.numero_venta }}</td>
+                  <td>#{{ v.sucursal_id }}</td>
+                  <td>{{ v.tipo }}</td>
+                  <td>{{ money(v.total!) }}</td>
+                  <td>{{ v.estado }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="muted">Sin ventas registradas en esta consulta.</p>
+      }
+    </section>
     <section class="panel operations">
       <h2>Catálogo y cobertura</h2>
       <dl>
@@ -166,6 +192,10 @@
           <dd>{{ s.productos_activos }}</dd>
         </div>
         <div>
+          @if (employeeTotal() !== null) {
+            <dt>Empleados activos en la consulta</dt>
+            <dd>{{ employeeTotal() }}</dd>
+          }
           <dt>Clientes registrados en la cadena</dt>
           <dd>{{ s.clientes_registrados }}</dd>
         </div>

@@ -33,18 +33,6 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: catalog,
       },
       {
-        path: 'employees',
-        title: 'Empleados · DulceGestión',
-        data: { resource: 'empleados' },
-        loadComponent: catalog,
-      },
-      {
-        path: 'users',
-        title: 'Usuarios · DulceGestión',
-        data: { resource: 'usuarios' },
-        loadComponent: catalog,
-      },
-      {
         path: 'customers',
         title: 'Clientes · DulceGestión',
         data: { resource: 'clientes' },
@@ -56,31 +44,33 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('../administration/product-entry').then((m) => m.ProductEntry),
       },
       {
-        path: 'employees/new',
-        title: 'Registrar empleado · DulceGestión',
-        loadComponent: () => import('../administration/team').then((m) => m.HirePage),
-      },
-      {
-        path: 'requests',
-        title: 'Expedientes · DulceGestión',
-        loadComponent: () => import('../administration/team').then((m) => m.RequestsPage),
-      },
-      {
-        path: 'imports',
-        title: 'Importación · DulceGestión',
-        loadComponent: () => import('../administration/imports-page').then((m) => m.ImportsPage),
-      },
-      {
         path: 'identity',
         title: 'Identidad empresarial · DulceGestión',
         loadComponent: () => import('../administration/company').then((m) => m.IdentityPage),
       },
+      ...['employees', 'administrators'].map((path) => ({
+        path,
+        loadComponent: () => import('../staff/staff').then((m) => m.StaffPage),
+      })),
       {
-        path: 'benefits',
-        title: 'Beneficios · DulceGestión',
-        loadComponent: () => import('../administration/company').then((m) => m.BenefitsPage),
+        path: 'profile',
+        loadComponent: () => import('../employee/profile/pages/profile').then((m) => m.ProfilePage),
       },
       ...operationalRoutes(),
+      { path: 'cash', loadComponent: () => import('../store/cash').then((m) => m.Cash) },
+      {
+        path: 'delivery',
+        loadComponent: () => import('../store/policy').then((m) => m.PolicyPage),
+      },
+      {
+        path: 'assignments',
+        loadComponent: () => import('../store/policy').then((m) => m.AssignmentPage),
+      },
+      { path: 'audit', loadComponent: () => import('../store/audit').then((m) => m.Audit) },
+      {
+        path: 'mobile-orders',
+        loadComponent: () => import('../store/orders').then((m) => m.Orders),
+      },
       {
         path: 'reports',
         title: 'Reportes · DulceGestión',

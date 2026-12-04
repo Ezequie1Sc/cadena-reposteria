@@ -54,6 +54,7 @@ const initial = (): Filter => ({
 })
 export class ReportsPage {
   private readonly api = inject(Api);
+  readonly zone = zone;
   readonly titles = reportTitles;
   readonly types = Object.keys(reportTitles) as ReportName[];
   readonly columns = reportColumns;
@@ -76,6 +77,21 @@ export class ReportsPage {
       this.columns[this.applied().name].map((key) => this.format(key, row[key])),
     ),
   );
+  readonly chartRows = computed(() => {
+    const filter = this.applied();
+    if (filter.name !== 'ventas' && filter.name !== 'productos') return [];
+    const key = filter.name === 'ventas' ? 'grupo' : 'producto_id';
+    const rows = this.rows().map((row) => ({
+      label: this.format(key, row[key]),
+      total: Number(row['total']),
+    }));
+    const max = Math.max(0, ...rows.map((row) => row.total));
+    return rows.slice(0, 8).map((row) => ({
+      ...row,
+      amount: formatMoney(row.total),
+      width: max ? (row.total * 100) / max : 0,
+    }));
+  });
   private seq = 0;
   constructor() {
     inject(DestroyRef).onDestroy(() => ++this.seq);
@@ -85,6 +101,21 @@ export class ReportsPage {
       this.api.changed();
       untracked(() => void this.load(filter, page));
     });
+  }
+  exportPage() {
+    const quote = (value: string) => {
+      const safe = /^[=+@\-\t\r]/.test(value) ? "'" + value : value;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    const csv = [this.headers(), ...this.cells()]
+      .map((row) => row.map((cell) => quote(String(cell))).join(','))
+      .join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = this.applied().name + '-pagina-' + this.page() + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   select(name: ReportName) {
     this.draft = { ...this.applied(), name };
@@ -140,7 +171,15 @@ export class ReportsPage {
     }
     try {
       const [rows, branches, products] = await Promise.all([
-        this.api.get<ReportRow[]>('/reportes/' + filter.name, params),
+        filter.name === 'canales'
+          ? this.api
+              .get<Record<string, ReportRow>>('/reportes/canales', {
+                sucursal_id: params['sucursal_id'],
+                desde: params['desde'],
+                hasta: params['hasta'],
+              })
+              .then((result) => Object.entries(result).map(([canal, data]) => ({ canal, ...data })))
+          : this.api.get<ReportRow[]>('/reportes/' + filter.name, params),
         this.api.get<{ sucursales: CatalogEntry[] }>('/sucursales', { solo_activos: false }),
         ['productos', 'inventarios'].includes(filter.name)
           ? this.api.get<{ productos: CatalogEntry[] }>('/productos', { solo_activos: false })
@@ -163,7 +202,8 @@ export class ReportsPage {
   }
   format(key: string, value: Cell) {
     if (value === null || value === undefined) return '—';
-    if (key === 'total') return formatMoney(value);
+    if (['total', 'productos', 'envios', 'devoluciones', 'neto'].includes(key))
+      return formatMoney(value);
     if (key === 'producto_id') return this.products()[Number(value)] ?? 'Producto #' + value;
     if (key === 'sucursal_id' || (key === 'grupo' && this.applied().group === 'sucursal'))
       return this.branches().find((b) => b.id === Number(value))?.nombre ?? 'Sucursal #' + value;

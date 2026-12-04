@@ -1,3 +1,4 @@
+import { reportZone } from '../../../core/config/api-config';
 export interface SalesGroup {
   grupo: string;
   ventas: number;
@@ -23,8 +24,9 @@ export interface CatalogEntry {
   id: number;
   nombre: string;
 }
-export type ReportName = 'ventas' | 'productos' | 'pagos' | 'inventarios' | 'movimientos';
-export const zone = 'America/Merida';
+export type ReportName =
+  'ventas' | 'productos' | 'pagos' | 'inventarios' | 'movimientos' | 'canales';
+export const zone = reportZone;
 export const formatMoney = (value: string | number) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value));
 
@@ -64,6 +66,7 @@ export function startOfDay(day: string) {
   return new Date(candidate).toISOString();
 }
 export const reportTitles: Record<ReportName, string> = {
+  canales: 'Ventas por canal',
   ventas: 'Ventas',
   productos: 'Productos',
   pagos: 'Pagos',
@@ -71,6 +74,7 @@ export const reportTitles: Record<ReportName, string> = {
   movimientos: 'Movimientos',
 };
 export const reportColumns: Record<ReportName, string[]> = {
+  canales: ['canal', 'productos', 'envios', 'devoluciones', 'neto'],
   ventas: ['grupo', 'ventas', 'total'],
   productos: ['producto_id', 'cantidad', 'total'],
   pagos: ['metodo', 'estado', 'sucursal_id', 'pagos', 'total'],
@@ -89,6 +93,11 @@ export const reportColumns: Record<ReportName, string[]> = {
 };
 export const columnTitles: Record<string, string> = {
   id: 'ID',
+  canal: 'Canal',
+  productos: 'Productos (MXN)',
+  envios: 'Envíos cobrados',
+  devoluciones: 'Devoluciones',
+  neto: 'Ingreso neto',
   grupo: 'Grupo',
   ventas: 'Ventas confirmadas',
   total: 'Importe (MXN)',
