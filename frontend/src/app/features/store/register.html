@@ -1,0 +1,1548 @@
+
+<section class="work">
+
+  <!-- ENCABEZADO PRINCIPAL -->
+
+  @if (!paying() && !ticket() && !pending()) {
+    <header>
+      <p class="eyebrow">
+        Sucursal {{ auth.user()?.sucursal_id }}
+      </p>
+      <h1>Punto de venta</h1>
+    </header>
+  }
+
+  <!-- MENSAJES DEL SISTEMA -->
+
+  @if (error()) {
+    <p role="alert" class="notice">
+      {{ error() }}
+    </p>
+  }
+
+  @if (notice()) {
+    <p role="status">
+      {{ notice() }}
+    </p>
+  }
+
+  @if (blocked()) {
+    <p role="alert" class="notice">
+      No se puede recuperar el registro del cobro.
+      Revisa las ventas antes de iniciar otra operación.
+    </p>
+  }
+
+  <!-- ============================================ -->
+  <!-- PAGO CONFIRMADO                              -->
+  <!-- ============================================ -->
+
+  @if (ticket(); as t) {
+
+    <div class="mx-auto w-full max-w-xl py-2">
+
+      <article class="panel !rounded-2xl !p-5 sm:!p-6">
+
+        <div class="flex flex-col items-center text-center">
+
+          <div
+            class="relative mb-3 flex size-20
+                   items-center justify-center"
+          >
+
+            <div
+              class="absolute inset-0 rounded-full
+                     bg-emerald-500/10"
+            ></div>
+
+            <div
+              class="absolute inset-2 rounded-full
+                     bg-emerald-500/15"
+            ></div>
+
+            <div
+              class="relative flex size-12 items-center
+                     justify-center rounded-full
+                     bg-emerald-600 text-white
+                     shadow-lg shadow-emerald-500/20"
+            >
+
+              <svg
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m5 12 4 4L19 6"/>
+              </svg>
+
+            </div>
+
+          </div>
+
+          <h1
+            class="!text-2xl font-semibold tracking-tight
+                   text-emerald-600 dark:text-emerald-400"
+          >
+            ¡Pago confirmado!
+          </h1>
+
+          <p class="mt-1 text-sm opacity-60">
+            La venta se registró correctamente.
+          </p>
+
+          <p
+            class="mt-4 text-4xl font-semibold
+                   tracking-tight tabular-nums"
+          >
+            {{ peso(t.venta.total) }}
+          </p>
+
+          <p class="mt-1 text-xs opacity-50">
+            Pesos mexicanos · MXN
+          </p>
+
+          <div
+            class="mt-3 inline-flex items-center gap-2
+                   rounded-full bg-current/5 px-3 py-1.5
+                   text-xs"
+          >
+
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 3h16v18l-4-3-4 3-4-3-4 3V3Z"/>
+              <path d="M8 8h8M8 12h8"/>
+            </svg>
+
+            Ticket {{ t.numero_ticket }}
+
+          </div>
+
+        </div>
+
+        <!-- EFECTIVO Y CAMBIO -->
+
+        @if (t.cambio !== null) {
+
+          <div class="mt-5 grid grid-cols-2 gap-3">
+
+            <div
+              class="rounded-xl border
+                     border-current/10 p-3"
+            >
+
+              <p class="text-xs opacity-60">
+                Efectivo recibido
+              </p>
+
+              <p
+                class="mt-1 text-xl font-semibold
+                       tracking-tight tabular-nums"
+              >
+                {{ peso(t.efectivo_recibido!) }}
+              </p>
+
+            </div>
+
+            <div
+              class="rounded-xl border
+                     border-emerald-500/20
+                     bg-emerald-500/5 p-3"
+            >
+
+              <p
+                class="text-xs font-medium
+                       text-emerald-600
+                       dark:text-emerald-400"
+              >
+                Cambio a entregar
+              </p>
+
+              <p
+                class="mt-1 text-xl font-semibold
+                       tracking-tight tabular-nums
+                       text-emerald-600
+                       dark:text-emerald-400"
+              >
+                {{ peso(t.cambio) }}
+              </p>
+
+            </div>
+
+          </div>
+
+        }
+
+        <!-- DETALLE DE LA VENTA -->
+
+        <div class="mt-5 border-t border-current/10 pt-4">
+
+          <h2 class="mb-3 !text-sm font-semibold">
+            Detalle de la venta
+          </h2>
+
+          <div
+            class="max-h-48 overflow-y-auto
+                   divide-y divide-current/10"
+          >
+
+            @for (l of t.venta.detalles; track l.producto_id) {
+
+              <div
+                class="flex items-center
+                       justify-between gap-3 py-2.5"
+              >
+
+                <div class="flex min-w-0 items-center gap-3">
+
+                  <span
+                    class="flex size-8 shrink-0
+                           items-center justify-center
+                           rounded-lg bg-current/5
+                           text-xs font-medium"
+                  >
+                    {{ l.cantidad }}×
+                  </span>
+
+                  <span class="break-words text-sm">
+                    {{ l.producto_nombre || l.producto_id }}
+                  </span>
+
+                </div>
+
+                <strong
+                  class="shrink-0 text-sm
+                         font-semibold tabular-nums"
+                >
+                  {{ peso(l.subtotal) }}
+                </strong>
+
+              </div>
+
+            }
+
+          </div>
+
+        </div>
+
+        <!-- ESTADO DEL PAGO -->
+
+        <div
+          class="mt-3 flex flex-col gap-2
+                 border-t border-current/10 pt-3"
+        >
+
+          @for (p of t.pagos; track p.id) {
+
+            <div class="flex items-center justify-between gap-3">
+
+              <span class="text-sm opacity-70">
+                {{ t.metodos[p.metodo_pago_id] }}
+              </span>
+
+              <span
+                class="inline-flex items-center gap-1.5
+                       rounded-full px-2.5 py-1
+                       text-xs font-medium"
+                [class.bg-emerald-500/10]="p.estado === 'APROBADO'"
+                [class.text-emerald-600]="p.estado === 'APROBADO'"
+                [class.bg-current/5]="p.estado !== 'APROBADO'"
+              >
+
+                @if (p.estado === 'APROBADO') {
+
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4L19 6"/>
+                  </svg>
+
+                  Aprobado
+
+                } @else {
+
+                  {{ p.estado }}
+
+                }
+
+              </span>
+
+            </div>
+
+          }
+
+        </div>
+
+        <div
+          class="mt-3 flex items-center justify-between
+                 border-t border-current/10 pt-3"
+        >
+
+          <span class="text-sm font-medium">
+            Total pagado
+          </span>
+
+          <strong class="text-lg tabular-nums">
+            {{ peso(t.venta.total) }}
+          </strong>
+
+        </div>
+
+        <!-- ACCIONES FINALES -->
+
+        <div class="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+          <button
+            type="button"
+            class="btn btn-primary !h-11
+                   !rounded-xl !text-sm font-medium"
+            [disabled]="busy()"
+            (click)="next()"
+          >
+
+            <span class="inline-flex items-center justify-center gap-2">
+
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+
+              Nueva venta
+
+            </span>
+
+          </button>
+
+          <button
+            type="button"
+            class="btn !h-11 !rounded-xl !text-sm"
+            [disabled]="busy()"
+            (click)="print()"
+          >
+
+            <span class="inline-flex items-center justify-center gap-2">
+
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 9V3h12v6"/>
+                <rect x="3" y="9" width="18" height="8" rx="2"/>
+                <path d="M6 14h12v7H6zM17 12h.01"/>
+              </svg>
+
+              Imprimir ticket
+
+            </span>
+
+          </button>
+
+        </div>
+
+      </article>
+
+      <p class="mt-3 text-center text-xs opacity-40">
+        DulceGestión · Sucursal {{ auth.user()?.sucursal_id }}
+      </p>
+
+    </div>
+
+  <!-- ============================================ -->
+  <!-- PROCESAMIENTO Y RECUPERACIÓN                 -->
+  <!-- ============================================ -->
+
+  } @else if (pending()) {
+
+    <div class="mx-auto w-full max-w-md py-8">
+
+      <article class="panel !rounded-2xl !p-6 sm:!p-8">
+
+        @if (busy()) {
+
+          <div
+            class="flex flex-col items-center
+                   py-5 text-center"
+            role="status"
+            aria-live="polite"
+          >
+
+            <div
+              class="mb-5 size-16 animate-spin
+                     rounded-full border-4
+                     border-blue-500/15
+                     border-t-blue-600"
+              aria-hidden="true"
+            ></div>
+
+            <h1 class="!text-2xl font-semibold tracking-tight">
+              Procesando pago
+            </h1>
+
+            @if (lines().length) {
+
+              <p
+                class="mt-4 text-4xl font-semibold
+                       tracking-tight tabular-nums"
+              >
+                {{ currency(total()) }}
+              </p>
+
+            }
+
+            <p class="mt-3 text-sm opacity-60">
+              Estamos registrando tu venta.
+            </p>
+
+            <p class="mt-2 text-xs opacity-50">
+              Espera un momento, no cierres esta pantalla.
+            </p>
+
+          </div>
+
+        } @else {
+
+          <div class="flex flex-col items-center text-center">
+
+            <div
+              class="mb-4 flex size-16 items-center
+                     justify-center rounded-2xl
+                     bg-blue-500/10 text-blue-600
+                     dark:text-blue-400"
+            >
+
+              <svg
+                width="30"
+                height="30"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 1 0-2 6"/>
+                <path d="M20 4v7h-7"/>
+              </svg>
+
+            </div>
+
+            <h1 class="!text-2xl font-semibold tracking-tight">
+              Verificar pago
+            </h1>
+
+            <p class="mt-2 text-sm leading-relaxed opacity-60">
+              No hemos podido confirmar el resultado
+              de la última venta.
+            </p>
+
+          </div>
+
+          <div
+            class="my-5 flex items-center justify-between
+                   gap-3 rounded-xl border
+                   border-current/10 p-3"
+          >
+
+            <span class="text-sm opacity-70">
+              Estado del pago
+            </span>
+
+            <span
+              class="rounded-full bg-blue-500/10
+                     px-3 py-1 text-xs font-medium
+                     text-blue-600 dark:text-blue-400"
+            >
+              Por confirmar
+            </span>
+
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-primary !h-11 w-full
+                   !rounded-xl !text-sm"
+            [disabled]="busy() || blocked()"
+            (click)="charge()"
+          >
+
+            <span class="inline-flex items-center justify-center gap-2">
+
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 1 0-2 6"/>
+                <path d="M20 4v7h-7"/>
+              </svg>
+
+              Verificar pago
+
+            </span>
+
+          </button>
+
+          <p
+            class="mt-4 text-center text-xs
+                   leading-relaxed opacity-50"
+          >
+            No vuelvas a cobrar al cliente hasta
+            confirmar el resultado de esta operación.
+          </p>
+
+        }
+
+      </article>
+
+    </div>
+
+  <!-- ============================================ -->
+  <!-- CATÁLOGO Y CARRITO                           -->
+  <!-- ============================================ -->
+
+  } @else if (!paying()) {
+
+    @if (!shift() && !busy()) {
+
+      <div class="notice">
+
+        Para cobrar necesitas un turno propio abierto.
+
+        @if (auth.can('operar_caja')) {
+
+          <a routerLink="../cash">
+            Ir a mi caja
+          </a>
+
+        } @else {
+
+          Solicita al administrador el permiso
+          de operación de caja.
+
+        }
+
+        <button class="btn" (click)="reload()">
+          Actualizar
+        </button>
+
+      </div>
+
+    }
+
+    <div class="pos-columns">
+
+      <!-- CATÁLOGO -->
+
+      <article class="panel">
+
+        <h2>Catálogo de la sucursal</h2>
+
+        <div class="flow">
+
+          <label>
+
+            Buscar producto
+
+            <input
+              type="search"
+              maxlength="100"
+              placeholder="Nombre, SKU o código de barras"
+              [(ngModel)]="query"
+              (ngModelChange)="filter()"
+            />
+
+          </label>
+
+          <label>
+
+            Categoría
+
+            <select
+              [(ngModel)]="category"
+              (ngModelChange)="filter(0, 0)"
+            >
+
+              <option value="">Todas</option>
+
+              @for (c of categories(); track c.id) {
+
+                <option [value]="c.id">
+                  {{ c.nombre }}
+                </option>
+
+              }
+
+            </select>
+
+          </label>
+
+          <label>
+
+            <input
+              type="checkbox"
+              [(ngModel)]="photos"
+              (ngModelChange)="filter(offset, 0)"
+            />
+
+            Mostrar fotografías
+
+          </label>
+
+        </div>
+
+        @if (loading()) {
+
+          <p role="status">
+            Consultando existencias…
+          </p>
+
+        } @else if (catalogError()) {
+
+          <p role="alert">
+            {{ catalogError() }}
+          </p>
+
+          <button
+            class="btn"
+            (click)="filter(offset, 0)"
+          >
+            Reintentar
+          </button>
+
+        } @else {
+
+          <div class="tiles">
+
+            @for (p of rows(); track p.id) {
+
+              <button
+                class="tile"
+                [disabled]="!!heldId() || qty(p.id) >= p.cantidad"
+                [attr.aria-label]="'Agregar ' + p.nombre"
+                (click)="adjust(p, 1)"
+              >
+
+                @if (images()[p.id]; as photo) {
+
+                  <img
+                    [src]="photo"
+                    loading="lazy"
+                    referrerpolicy="no-referrer"
+                    width="180"
+                    height="100"
+                    style="
+                      height: 92px;
+                      width: 100%;
+                      object-fit: cover;
+                      border-radius: 6px;
+                    "
+                    alt=""
+                  />
+
+                }
+
+                <small>{{ p.sku }}</small>
+
+                <strong>{{ p.nombre }}</strong>
+
+                <b>{{ peso(p.precio) }}</b>
+
+                <small>
+                  {{ p.cantidad }} disponibles
+                </small>
+
+              </button>
+
+            } @empty {
+
+              <p>Catálogo vacío</p>
+
+            }
+
+          </div>
+
+        }
+
+        <div class="actions">
+
+          <button
+            class="btn"
+            [disabled]="!offset || loading()"
+            (click)="filter(offset - 24, 0)"
+          >
+            Anterior
+          </button>
+
+          <button
+            class="btn"
+            [disabled]="rows().length < 24 || loading()"
+            (click)="filter(offset + 24, 0)"
+          >
+            Siguiente
+          </button>
+
+        </div>
+
+      </article>
+
+      <!-- VENTA ACTUAL -->
+
+      <aside class="panel">
+
+        <h2>Venta actual</h2>
+
+        @for (l of lines(); track l.p.id) {
+
+          <div class="line">
+
+            <strong>{{ l.p.nombre }}</strong>
+
+            <div class="actions">
+
+              <button
+                class="btn"
+                [disabled]="!!heldId()"
+                [attr.aria-label]="'Quitar ' + l.p.nombre"
+                (click)="adjust(l.p, -1)"
+              >
+                −
+              </button>
+
+              {{ l.n }}
+
+              <button
+                class="btn"
+                [disabled]="!!heldId() || l.n >= l.p.cantidad"
+                [attr.aria-label]="'Sumar ' + l.p.nombre"
+                (click)="adjust(l.p, 1)"
+              >
+                +
+              </button>
+
+              <button
+                class="btn"
+                [disabled]="!!heldId()"
+                (click)="adjust(l.p, -l.n)"
+              >
+                Eliminar
+              </button>
+
+            </div>
+
+          </div>
+
+        } @empty {
+
+          <p>
+            Selecciona productos para comenzar.
+          </p>
+
+        }
+
+        <div class="line">
+          Subtotal {{ currency(total()) }}
+        </div>
+
+        <p>Total MXN</p>
+
+        <strong class="amount">
+          {{ currency(total()) }}
+        </strong>
+
+        <button
+          class="btn btn-primary"
+          [disabled]="
+            busy() ||
+            blocked() ||
+            !shift() ||
+            !lines().length ||
+            !methods().length
+          "
+          (click)="paying.set(true)"
+        >
+          Cobrar
+        </button>
+
+        <!-- CARRITOS EN ESPERA -->
+
+        @if (shift()) {
+
+          <div class="actions">
+
+            @if (heldId()) {
+
+              <button
+                class="btn"
+                (click)="release()"
+              >
+                Volver a dejar en espera
+              </button>
+
+            } @else {
+
+              <button
+                class="btn"
+                [disabled]="busy() || !lines().length"
+                (click)="hold()"
+              >
+                Dejar en espera
+              </button>
+
+            }
+
+            <button
+              class="btn"
+              [disabled]="busy()"
+              (click)="showHeld()"
+            >
+              Carritos en espera
+            </button>
+
+          </div>
+
+          @if (heldVisible()) {
+
+            <h2>Carritos en espera</h2>
+
+            @for (c of held(); track c.id) {
+
+              <div class="line">
+
+                Carrito #{{ c.id }}
+
+                <button
+                  class="btn"
+                  [disabled]="busy() || !!lines().length"
+                  (click)="resume(c)"
+                >
+                  Recuperar
+                </button>
+
+                <button
+                  class="btn"
+                  [disabled]="busy() || c.id === heldId()"
+                  (click)="discard(c)"
+                >
+                  Descartar
+                </button>
+
+              </div>
+
+            } @empty {
+
+              <p>Sin carritos en espera.</p>
+
+            }
+
+            <div class="actions">
+
+              <button
+                class="btn"
+                [disabled]="!heldOffset || busy()"
+                (click)="showHeld(heldOffset - 10)"
+              >
+                Anteriores
+              </button>
+
+              <button
+                class="btn"
+                [disabled]="held().length < 10 || busy()"
+                (click)="showHeld(heldOffset + 10)"
+              >
+                Más carritos
+              </button>
+
+            </div>
+
+          }
+
+        }
+
+      </aside>
+
+    </div>
+
+  <!-- ============================================ -->
+  <!-- FINALIZAR VENTA                              -->
+  <!-- ============================================ -->
+
+  } @else {
+
+    <div class="mx-auto w-full max-w-5xl">
+
+      <!-- NUEVO ENCABEZADO HORIZONTAL -->
+
+      <header
+        class="mb-5 flex items-center justify-between
+               gap-4 border-b border-current/10 pb-4"
+      >
+
+        <div class="flex min-w-0 items-center gap-4">
+
+          <button
+            type="button"
+            class="flex size-11 shrink-0 items-center
+                   justify-center rounded-xl border
+                   border-current/15 transition-colors
+                   hover:bg-current/5
+                   focus-visible:outline-2
+                   focus-visible:outline-blue-500
+                   disabled:opacity-50"
+            aria-label="Volver a los productos"
+            title="Volver a los productos"
+            [disabled]="busy()"
+            (click)="paying.set(false)"
+          >
+
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m12 19-7-7 7-7"/>
+              <path d="M19 12H5"/>
+            </svg>
+
+          </button>
+
+          <div class="min-w-0">
+
+            <h1
+              class="!m-0 !text-2xl font-semibold
+                     tracking-tight"
+            >
+              Finalizar venta
+            </h1>
+
+            <p class="mt-1 text-sm opacity-60">
+              Completa el pago del cliente.
+            </p>
+
+          </div>
+
+        </div>
+
+        <div
+          class="hidden shrink-0 items-center gap-2
+                 rounded-lg border border-current/10
+                 px-3 py-2 text-xs font-medium
+                 opacity-70 sm:flex"
+        >
+
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="11" width="18" height="11" rx="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+
+          Registro de pago
+
+        </div>
+
+      </header>
+
+      <!-- CONTENIDO DEL COBRO -->
+
+      <div
+        class="grid items-start gap-4
+               lg:grid-cols-[minmax(0,1fr)_320px]"
+      >
+
+        <article class="panel !rounded-2xl !p-4 sm:!p-5">
+
+          <form
+            class="flex flex-col gap-4"
+            (ngSubmit)="charge()"
+            ngNativeValidate
+          >
+
+            <!-- MÉTODOS DE PAGO -->
+
+            <div>
+
+              <h2 class="mb-2 !text-sm font-semibold">
+                Método de pago
+              </h2>
+
+              <div class="grid grid-cols-3 gap-2">
+
+                @for (m of methods(); track m.id) {
+
+                  <button
+                    type="button"
+                    class="flex min-h-16 flex-col items-center
+                           justify-center gap-1.5 rounded-xl
+                           border px-2 py-2.5 text-xs
+                           font-medium transition-all
+                           hover:bg-current/5"
+                    [class.border-blue-500]="method === m.codigo"
+                    [class.bg-blue-500/10]="method === m.codigo"
+                    [class.border-current/15]="method !== m.codigo"
+                    [attr.aria-pressed]="method === m.codigo"
+                    [disabled]="busy()"
+                    (click)="selectMethod(m.codigo)"
+                  >
+
+                    @switch (m.codigo) {
+
+                      @case ('EFECTIVO') {
+
+                        <svg
+                          width="23"
+                          height="23"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="2"
+                            y="6"
+                            width="20"
+                            height="12"
+                            rx="2"
+                          />
+                          <circle cx="12" cy="12" r="2"/>
+                          <path d="M6 12h.01M18 12h.01"/>
+                        </svg>
+
+                        Efectivo
+
+                      }
+
+                      @case ('TARJETA') {
+
+                        <svg
+                          width="23"
+                          height="23"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="2"
+                            y="5"
+                            width="20"
+                            height="14"
+                            rx="2"
+                          />
+                          <path d="M2 10h20M6 15h4"/>
+                        </svg>
+
+                        Tarjeta
+
+                      }
+
+                      @case ('SPEI') {
+
+                        <svg
+                          width="23"
+                          height="23"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.7"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M3 7h17m-4-4 4 4-4 4"/>
+                          <path d="M21 17H4m4-4-4 4 4 4"/>
+                        </svg>
+
+                        Transferencia
+
+                      }
+
+                      @default {
+
+                        {{ m.nombre }}
+
+                      }
+
+                    }
+
+                  </button>
+
+                }
+
+              </div>
+
+            </div>
+
+            <!-- PAGO EN EFECTIVO -->
+
+            @if (method === 'EFECTIVO') {
+
+              <div>
+
+                <label
+                  for="cash"
+                  class="mb-2 block text-sm font-medium"
+                >
+                  Efectivo recibido
+                </label>
+
+                <div class="relative">
+
+                  <span
+                    class="pointer-events-none absolute
+                           left-3 top-1/2 -translate-y-1/2
+                           text-xl opacity-40"
+                  >
+                    $
+                  </span>
+
+                  <input
+                    id="cash"
+                    name="cash"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    required
+                    placeholder="0.00"
+                    class="!h-12 w-full !rounded-xl
+                           !pl-9 !text-xl font-semibold
+                           tracking-tight tabular-nums"
+                    [ngModel]="received()"
+                    (ngModelChange)="received.set($event)"
+                    [disabled]="busy()"
+                  />
+
+                </div>
+
+                <!-- CANTIDADES RÁPIDAS -->
+
+                <div
+                  class="mt-2 grid grid-cols-3 gap-2
+                         sm:grid-cols-5"
+                >
+
+                  <button
+                    type="button"
+                    class="btn !h-9 !rounded-lg !text-xs"
+                    [disabled]="busy()"
+                    (click)="received.set(exactAmount())"
+                  >
+                    Exacto
+                  </button>
+
+                  @for (amount of [100, 200, 500, 1000]; track amount) {
+
+                    <button
+                      type="button"
+                      class="btn !h-9 !rounded-lg !text-xs"
+                      [disabled]="busy() || !canUseAmount(amount)"
+                      (click)="received.set(amount.toString())"
+                    >
+                      ${{ amount }}
+                    </button>
+
+                  }
+
+                </div>
+
+              </div>
+
+              <!-- CÁLCULO DEL CAMBIO -->
+
+              <div
+                class="rounded-xl border
+                       border-current/10 bg-current/5 p-3"
+              >
+
+                <div class="flex items-center justify-between gap-3">
+
+                  @if (hasChange()) {
+
+                    <div>
+
+                      <p class="text-sm font-medium">
+                        Cambio a entregar
+                      </p>
+
+                      <p class="mt-1 text-xs opacity-50">
+                        Entrega este importe al cliente.
+                      </p>
+
+                    </div>
+
+                    <strong
+                      class="text-2xl font-semibold
+                             tracking-tight tabular-nums
+                             text-emerald-600
+                             dark:text-emerald-400"
+                      aria-live="polite"
+                    >
+                      {{ currency(change()!) }}
+                    </strong>
+
+                  } @else if (hasMissingAmount()) {
+
+                    <div>
+
+                      <p class="text-sm font-medium">
+                        Importe faltante
+                      </p>
+
+                      <p class="mt-1 text-xs opacity-50">
+                        El efectivo no cubre el total.
+                      </p>
+
+                    </div>
+
+                    <strong
+                      class="text-2xl font-semibold
+                             tracking-tight tabular-nums
+                             text-red-500"
+                      aria-live="polite"
+                    >
+                      {{ currency(missingAmount()) }}
+                    </strong>
+
+                  } @else {
+
+                    <div>
+
+                      <p class="text-sm font-medium">
+                        Cambio a entregar
+                      </p>
+
+                      <p class="mt-1 text-xs opacity-50">
+                        Se calculará automáticamente.
+                      </p>
+
+                    </div>
+
+                    <strong class="text-2xl opacity-30">
+                      —
+                    </strong>
+
+                  }
+
+                </div>
+
+                @if (received() && change() === null) {
+
+                  <p
+                    role="alert"
+                    class="mt-2 text-xs text-red-500"
+                  >
+                    Ingresa una cantidad válida.
+                  </p>
+
+                }
+
+              </div>
+
+            } @else {
+
+              <!-- TARJETA O TRANSFERENCIA -->
+
+              <div
+                class="rounded-xl border
+                       border-current/10 bg-current/5 p-3"
+              >
+
+                <p class="text-sm font-medium">
+
+                  @if (method === 'TARJETA') {
+
+                    Realiza el cobro en la terminal bancaria.
+
+                  } @else {
+
+                    Solicita la transferencia al cliente.
+
+                  }
+
+                </p>
+
+                <p class="mt-1 text-xs opacity-60">
+                  Verifica que el pago se haya recibido.
+                </p>
+
+              </div>
+
+              <div>
+
+                <label
+                  for="reference"
+                  class="mb-2 block text-sm font-medium"
+                >
+                  Referencia del pago
+                </label>
+
+                <input
+                  id="reference"
+                  name="reference"
+                  class="!h-11 w-full !rounded-xl"
+                  required
+                  minlength="3"
+                  maxlength="255"
+                  placeholder="Número de referencia"
+                  autocomplete="off"
+                  [(ngModel)]="reference"
+                  [disabled]="busy()"
+                />
+
+              </div>
+
+              <label
+                class="flex items-center gap-3
+                       rounded-xl border
+                       border-current/10 p-3"
+              >
+
+                <input
+                  type="checkbox"
+                  name="verified"
+                  required
+                  [(ngModel)]="verified"
+                  [disabled]="busy()"
+                />
+
+                <span class="text-sm">
+                  Confirmo que recibí correctamente el pago.
+                </span>
+
+              </label>
+
+            }
+
+            <!-- CONFIRMAR COBRO -->
+
+            <button
+              type="submit"
+              class="btn btn-primary !h-12 w-full
+                     !rounded-xl !text-sm font-semibold"
+              [disabled]="busy() || blocked() || !valid()"
+              [attr.aria-busy]="busy()"
+            >
+
+              @if (busy()) {
+
+                Procesando pago…
+
+              } @else {
+
+                <span
+                  class="inline-flex items-center
+                         justify-center gap-2"
+                >
+
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m20 6-11 11-5-5"/>
+                  </svg>
+
+                  Confirmar cobro · {{ currency(total()) }}
+
+                </span>
+
+              }
+
+            </button>
+
+          </form>
+
+        </article>
+
+        <!-- RESUMEN DE VENTA -->
+
+        <aside class="panel !rounded-2xl !p-4 sm:!p-5">
+
+          <header class="mb-3">
+
+            <h2 class="!text-base font-semibold">
+              Resumen de venta
+            </h2>
+
+            <p class="mt-1 text-xs opacity-60">
+              {{ lines().length }} productos diferentes
+            </p>
+
+          </header>
+
+          <div
+            class="max-h-64 overflow-y-auto
+                   divide-y divide-current/10"
+          >
+
+            @for (l of lines(); track l.p.id) {
+
+              <div
+                class="flex items-center justify-between
+                       gap-3 py-2.5"
+              >
+
+                <div class="flex min-w-0 items-center gap-2.5">
+
+                  <div
+                    class="flex size-9 shrink-0 items-center
+                           justify-center rounded-lg
+                           bg-current/5"
+                  >
+
+                    @if (images()[l.p.id]; as photo) {
+
+                      <img
+                        [src]="photo"
+                        class="size-9 rounded-lg object-cover"
+                        alt=""
+                        referrerpolicy="no-referrer"
+                      />
+
+                    } @else {
+
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 7h12l2 14H4L6 7Z"/>
+                        <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
+                      </svg>
+
+                    }
+
+                  </div>
+
+                  <div class="min-w-0">
+
+                    <p class="break-words text-sm font-medium">
+                      {{ l.p.nombre }}
+                    </p>
+
+                    <p class="mt-0.5 text-xs opacity-60">
+                      {{ l.n }} × {{ peso(l.p.precio) }}
+                    </p>
+
+                  </div>
+
+                </div>
+
+                <strong
+                  class="shrink-0 text-sm
+                         font-semibold tabular-nums"
+                >
+                  {{ lineTotal(l.p, l.n) }}
+                </strong>
+
+              </div>
+
+            }
+
+          </div>
+
+          <!-- TOTAL A COBRAR -->
+
+          <div class="mt-4 rounded-xl bg-current/5 p-3">
+
+            <p class="text-sm opacity-60">
+              Total a cobrar
+            </p>
+
+            <p
+              class="mt-1 text-3xl font-semibold
+                     tracking-tight tabular-nums"
+            >
+              {{ currency(total()) }}
+            </p>
+
+            <p class="mt-1 text-xs opacity-50">
+              Pesos mexicanos · MXN
+            </p>
+
+          </div>
+
+        </aside>
+
+      </div>
+
+    </div>
+
+  }
+
+</section>

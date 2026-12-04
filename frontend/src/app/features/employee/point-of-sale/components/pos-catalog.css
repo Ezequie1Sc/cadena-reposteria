@@ -11,20 +11,20 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #dfd8cf;
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: white;
+  background: var(--surface);
   padding: 0 14px;
 }
 .search:focus-within {
-  outline: 2px solid #785845;
+  outline: 2px solid var(--muted);
   outline-offset: 2px;
 }
 .search svg {
   width: 18px;
   height: 18px;
   fill: none;
-  stroke: #6e6156;
+  stroke: var(--muted);
   stroke-width: 1.7;
 }
 .search input {
@@ -32,7 +32,7 @@
   background: transparent;
   width: 100%;
   height: 46px;
-  color: #342d29;
+  color: var(--text);
   outline: 0;
 }
 .filters {
@@ -45,18 +45,18 @@
   min-height: 42px;
   white-space: nowrap;
   padding: 8px 16px;
-  border: 1px solid #e2d9cf;
-  background: #fff;
-  color: #54463e;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   border-radius: 24px;
   font: inherit;
   font-size: 0.86rem;
   cursor: pointer;
 }
 .filters .selected {
-  background: #463831;
-  color: #fff;
-  border-color: #463831;
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
 }
 .grid {
   display: grid;
@@ -70,14 +70,14 @@
   overflow: hidden;
   padding: 6px;
   border-radius: 16px;
-  border: 1px solid #e4dcd4;
-  background: #fff;
-  color: #342d29;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
   box-shadow: 0 2px 5px #33201506;
 }
 .product:hover:enabled {
-  border-color: #b49882;
+  border-color: var(--border-strong);
   transform: translateY(-2px);
 }
 .product:disabled {
@@ -88,7 +88,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1.45;
-  background: #efe8de;
+  background: var(--soft-accent);
   border-radius: 11px;
   overflow: hidden;
 }
@@ -101,7 +101,7 @@
   width: 52px;
   height: 52px;
   fill: none;
-  stroke: #927963;
+  stroke: var(--muted);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -117,7 +117,7 @@
 .product-info small,
 .availability {
   font-size: 0.73rem;
-  color: #6c615a;
+  color: var(--muted);
 }
 .product-info small {
   letter-spacing: 0.07em;
@@ -140,24 +140,24 @@
   width: 27px;
   height: 27px;
   border-radius: 9px;
-  background: #473830;
-  color: white;
+  background: var(--text);
+  color: var(--background);
   font-size: 1.1rem;
 }
 .product:disabled .plus {
-  background: #e9e3dd;
-  color: #756a63;
+  background: var(--soft-accent);
+  color: var(--muted);
 }
 .nothing {
   grid-column: 1/-1;
-  background: white;
-  border: 1px dashed #d2c4b7;
+  background: var(--surface);
+  border: 1px dashed var(--border);
   padding: 32px;
   text-align: center;
   border-radius: 14px;
 }
 .nothing p {
-  color: #73665c;
+  color: var(--muted);
 }
 @media (max-width: 520px) {
   .grid {

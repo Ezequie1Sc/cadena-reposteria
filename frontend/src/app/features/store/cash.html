@@ -1,0 +1,997 @@
+<section class="cash-page">
+
+  <!-- ENCABEZADO -->
+
+  <header class="cash-header">
+    <div>
+      <div class="eyebrow">OPERACIÓN DE TIENDA</div>
+
+      <h1>{{ auth.isAdmin() ? 'Cajas y turnos' : 'Mi caja' }}</h1>
+
+      <p>
+        {{
+          auth.isAdmin()
+            ? 'Administra las cajas y consulta los turnos de operación.'
+            : 'Consulta tu efectivo y administra tu turno de trabajo.'
+        }}
+      </p>
+    </div>
+
+    <button
+      type="button"
+      class="cash-button secondary"
+      [disabled]="busy()"
+      (click)="refresh()"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 7v5h-5"/>
+        <path d="M4 17v-5h5"/>
+        <path d="M6 8a7 7 0 0 1 12-2l2 6"/>
+        <path d="M4 12l2 6a7 7 0 0 0 12-2"/>
+      </svg>
+
+      Actualizar
+    </button>
+  </header>
+
+  <!-- NOTIFICACIONES -->
+
+  @if (busy()) {
+    <div class="loading-bar" role="status">
+      <span class="spinner"></span>
+      Procesando operación...
+    </div>
+  }
+
+  @if (error()) {
+    <div class="alert alert-error" role="alert">
+      <span>{{ error() }}</span>
+    </div>
+  }
+
+  @if (notice()) {
+    <div class="alert alert-success" role="status">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round">
+        <path d="m5 12 4 4L19 6"/>
+      </svg>
+
+      <span>{{ notice() }}</span>
+    </div>
+  }
+
+  <!-- CIERRE CONFIRMADO -->
+
+  @if (closed(); as r) {
+    <article class="cash-card closing-success">
+
+      <div class="success-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 12 4 4L19 6"/>
+        </svg>
+      </div>
+
+      <h2>Turno cerrado correctamente</h2>
+
+      <p>El arqueo de caja se ha registrado.</p>
+
+      <div class="closing-summary">
+
+        <div>
+          <span>Efectivo esperado</span>
+          <strong>{{ peso(r.esperado) }}</strong>
+        </div>
+
+        <div>
+          <span>Efectivo contado</span>
+          <strong>{{ peso(r.contado) }}</strong>
+        </div>
+
+        <div>
+          <span>Diferencia</span>
+          <strong>{{ peso(r.diferencia) }}</strong>
+        </div>
+
+      </div>
+
+      <button
+        type="button"
+        class="cash-button secondary"
+        (click)="closed.set(null)"
+      >
+        Entendido
+      </button>
+
+    </article>
+  }
+
+  <!-- ADMINISTRACIÓN DE CAJAS -->
+
+  @if (auth.isAdmin()) {
+    <article class="cash-card admin-card">
+
+      <div class="section-heading">
+        <h2>Registrar caja</h2>
+        <p>Crea una caja para una sucursal.</p>
+      </div>
+
+      <form
+        class="admin-form"
+        ngNativeValidate
+        (ngSubmit)="act('create')"
+      >
+        <label class="field">
+          <span>Sucursal</span>
+
+          <select required name="branch" [(ngModel)]="branch">
+            <option [ngValue]="null">Seleccionar sucursal</option>
+
+            @for (b of branches(); track b.id) {
+              <option [ngValue]="b.id">{{ b.nombre }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Nombre de caja</span>
+
+          <input
+            name="name"
+            required
+            maxlength="80"
+            placeholder="Ej. Caja principal"
+            [(ngModel)]="boxName"
+          />
+        </label>
+
+        <button
+          class="cash-button primary"
+          [disabled]="busy() || !branch || !boxName.trim()"
+        >
+          Registrar caja
+        </button>
+
+      </form>
+
+      <div class="registered-boxes">
+        @for (b of boxes(); track b.id) {
+          <div class="record-row">
+
+            <div class="record-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linejoin="round">
+                <rect x="3" y="5" width="18" height="14" rx="2"/>
+                <path d="M3 10h18M8 15h3"/>
+              </svg>
+            </div>
+
+            <div class="record-info">
+              <strong>{{ b.nombre }}</strong>
+              <small>Sucursal {{ b.sucursal_id }}</small>
+            </div>
+
+          </div>
+        } @empty {
+          <p class="empty-text">No hay cajas registradas.</p>
+        }
+      </div>
+
+    </article>
+
+  } @else if (!active() && !closed() && !busy()) {
+
+    <!-- APERTURA DE TURNO -->
+
+    <article class="cash-card opening-card">
+
+      <div class="opening-heading">
+
+        <div class="opening-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="6" width="18" height="14" rx="3"/>
+            <path d="M3 10h18M8 15h4M7 6V4h10v2"/>
+          </svg>
+        </div>
+
+        <h2>Abre tu caja</h2>
+
+        <p>
+          Inicia tu turno para comenzar a realizar ventas.
+        </p>
+
+      </div>
+
+      @if (boxes().length) {
+
+        <form
+          class="opening-form"
+          ngNativeValidate
+          (ngSubmit)="act('open')"
+        >
+
+          <label class="field">
+            <span>Caja disponible</span>
+
+            <select required name="box" [(ngModel)]="boxId">
+              @for (b of boxes(); track b.id) {
+                <option [ngValue]="b.id">
+                  {{ b.nombre }}
+                </option>
+              }
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Fondo inicial</span>
+
+            <div class="money-input">
+              <span>$</span>
+
+              <input
+                required
+                name="fund"
+                inputmode="decimal"
+                pattern="[0-9]+([.][0-9]{1,2})?"
+                placeholder="0.00"
+                [(ngModel)]="fund"
+              />
+            </div>
+
+            <small>
+              Efectivo disponible al comenzar tu jornada.
+            </small>
+          </label>
+
+          <div class="quick-amounts">
+
+            @for (value of [0, 100, 200, 500, 1000]; track value) {
+              <button
+                type="button"
+                [class.selected]="fund !== '' && +fund === value"
+                (click)="setFund(value)"
+              >
+                ${{ value }}
+              </button>
+            }
+
+          </div>
+
+          <button
+            class="cash-button primary full"
+            [disabled]="busy() || !boxId || !validMoney(fund)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2"/>
+              <path d="M8 11V7a4 4 0 0 1 8 0"/>
+            </svg>
+
+            Abrir turno
+          </button>
+
+        </form>
+
+      } @else {
+
+        <div class="empty-state">
+          <h3>No hay cajas disponibles</h3>
+
+          <p>
+            Solicita al administrador que registre una caja
+            para tu sucursal.
+          </p>
+
+          <button
+            type="button"
+            class="cash-button secondary"
+            (click)="refresh()"
+          >
+            Buscar cajas nuevamente
+          </button>
+        </div>
+
+      }
+
+    </article>
+  }
+
+  <!-- PAGINACIÓN DE CAJAS -->
+
+  @if (
+    (auth.isAdmin() || !active())
+    && (boxOffset || boxes().length === 20)
+  ) {
+    <div class="pagination">
+      <button
+        class="cash-button secondary"
+        [disabled]="busy() || !boxOffset"
+        (click)="boxOffset = boxOffset - 20; refresh()"
+      >
+        Cajas anteriores
+      </button>
+
+      <button
+        class="cash-button secondary"
+        [disabled]="busy() || boxes().length < 20"
+        (click)="boxOffset = boxOffset + 20; refresh()"
+      >
+        Más cajas
+      </button>
+    </div>
+  }
+
+  <!-- RESUMEN DEL TURNO -->
+
+  @if (selected(); as s) {
+
+    @if (!auth.isAdmin() && active() && !isCurrent()) {
+      <button
+        class="cash-button secondary"
+        (click)="showCurrent()"
+        [disabled]="busy()"
+      >
+        ← Volver a mi turno actual
+      </button>
+    }
+
+    <article class="cash-card shift-card">
+
+      <div class="shift-header">
+
+        <div class="shift-identity">
+
+          <div class="shift-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <path d="M3 10h18M8 15h3"/>
+            </svg>
+          </div>
+
+          <div>
+            <h2>{{ boxLabel(s.caja_id) }}</h2>
+
+            <p>Turno #{{ s.id }}</p>
+          </div>
+
+        </div>
+
+        <span
+          class="status-pill"
+          [class.status-open]="s.estado === 'ABIERTA'"
+          [class.status-closed]="s.estado !== 'ABIERTA'"
+        >
+          <span class="status-dot"></span>
+
+          {{ s.estado === 'ABIERTA' ? 'Turno abierto' : 'Turno cerrado' }}
+        </span>
+
+      </div>
+
+      <div class="balance-section">
+
+        <div class="balance-label">
+          {{
+            s.estado === 'ABIERTA'
+              ? 'Efectivo esperado en caja'
+              : 'Efectivo esperado al cierre'
+          }}
+        </div>
+
+        <div class="balance-amount">
+          @if (expected() !== null) {
+            {{ peso(expected()!) }}
+          } @else if (s.esperado_cierre !== null) {
+            {{ peso(s.esperado_cierre) }}
+          } @else {
+            —
+          }
+        </div>
+
+        <p>
+          {{
+            s.estado === 'ABIERTA'
+              ? 'Dinero que deberías tener físicamente en la caja.'
+              : 'Saldo esperado al finalizar este turno.'
+          }}
+        </p>
+
+      </div>
+
+      <div class="metrics-grid">
+
+        <div class="metric">
+          <div class="metric-label">Fondo inicial</div>
+          <strong>{{ peso(s.fondo) }}</strong>
+          <small>Efectivo de apertura</small>
+        </div>
+
+        <div class="metric">
+          <div class="metric-label">Ventas netas</div>
+
+          <strong>
+            {{ summary() ? peso(summary()!.ventas_netas) : '—' }}
+          </strong>
+
+          <small>Después de devoluciones</small>
+        </div>
+
+        <div class="metric">
+          <div class="metric-label">Cobros realizados</div>
+          <strong>{{ summary()?.cobros ?? '—' }}</strong>
+          <small>Operaciones registradas</small>
+        </div>
+
+        <div class="metric">
+          <div class="metric-label">Devoluciones</div>
+
+          <strong>
+            {{ summary() ? peso(summary()!.devoluciones) : '—' }}
+          </strong>
+
+          <small>Importe devuelto</small>
+        </div>
+
+      </div>
+
+    </article>
+
+    <!-- MOVIMIENTO PENDIENTE -->
+
+    @if (pendingMove() && canOperate()) {
+      <article class="cash-card pending-card">
+
+        <div>
+          <h3>Movimiento por confirmar</h3>
+
+          <p>
+            Recupera el resultado de la operación anterior
+            antes de registrar otro movimiento o cerrar el turno.
+          </p>
+        </div>
+
+        <button
+          class="cash-button primary"
+          [disabled]="busy()"
+          (click)="recoverMovement()"
+        >
+          Recuperar movimiento
+        </button>
+
+      </article>
+    }
+
+    <!-- ACCIONES DEL TURNO -->
+
+    @if (canOperate() && expected() !== null) {
+
+      <div class="section-heading action-heading">
+        <h2>Operaciones de caja</h2>
+        <p>Selecciona la operación que necesitas realizar.</p>
+      </div>
+
+      <div class="operation-grid">
+
+        <button
+          type="button"
+          class="operation-card"
+          [disabled]="busy() || !!pendingMove()"
+          (click)="openMovement('income')"
+        >
+
+          <div class="operation-icon income-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 8v10h10"/>
+            </svg>
+          </div>
+
+          <div class="operation-info">
+            <strong>Ingresar efectivo</strong>
+            <small>Agregar dinero adicional a la caja</small>
+          </div>
+
+          <span class="operation-arrow">›</span>
+
+        </button>
+
+        @if (auth.isAdmin()) {
+
+          <button
+            type="button"
+            class="operation-card"
+            [disabled]="busy() || !!pendingMove()"
+            (click)="openMovement('withdrawal')"
+          >
+
+            <div class="operation-icon withdrawal-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 18 18 6M8 6h10v10"/>
+              </svg>
+            </div>
+
+            <div class="operation-info">
+              <strong>Retirar efectivo</strong>
+              <small>Registrar una salida de dinero</small>
+            </div>
+
+            <span class="operation-arrow">›</span>
+
+          </button>
+
+        }
+
+        <button
+          type="button"
+          class="operation-card"
+          [disabled]="busy() || !!pendingMove()"
+          (click)="openClose()"
+        >
+
+          <div class="operation-icon close-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="11" width="16" height="10" rx="2"/>
+              <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
+          </div>
+
+          <div class="operation-info">
+            <strong>Cerrar turno</strong>
+            <small>Contar efectivo y finalizar la jornada</small>
+          </div>
+
+          <span class="operation-arrow">›</span>
+
+        </button>
+
+      </div>
+
+    }
+
+  }
+
+  <!-- PESTAÑAS -->
+
+  <div class="cash-tabs">
+
+    @if (selected()) {
+      <button
+        type="button"
+        [class.active-tab]="tab() === 'movements'"
+        (click)="tab.set('movements')"
+      >
+        Movimientos
+      </button>
+    }
+
+    <button
+      type="button"
+      [class.active-tab]="tab() === 'history' || !selected()"
+      (click)="tab.set('history')"
+    >
+      Historial de turnos
+    </button>
+
+  </div>
+
+  <!-- MOVIMIENTOS -->
+
+  @if (tab() === 'movements' && selected(); as hasSelection) {
+
+    @if (selected(); as s) {
+
+      <article class="cash-card records-card">
+
+        <div class="section-heading">
+          <h2>Movimientos del turno</h2>
+          <p>Entradas y salidas de efectivo registradas.</p>
+        </div>
+
+        @for (m of moves(); track m.id) {
+
+          <div class="record-row">
+
+            <div
+              class="record-icon"
+              [class.record-outgoing]="isOutgoing(m.tipo)"
+            >
+
+              @if (isOutgoing(m.tipo)) {
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 18 18 6M8 6h10v10"/>
+                </svg>
+              } @else {
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/>
+                  <path d="M9 8h6M9 12h6"/>
+                </svg>
+              }
+
+            </div>
+
+            <div class="record-info">
+              <strong>{{ moveLabel(m.tipo) }}</strong>
+
+              <small>
+                {{ m.motivo || 'Movimiento #' + m.id }}
+              </small>
+            </div>
+
+            <strong
+              class="record-amount"
+              [class.negative]="isOutgoing(m.tipo)"
+              [class.positive]="!isOutgoing(m.tipo)"
+            >
+              {{ peso(m.importe) }}
+            </strong>
+
+          </div>
+
+        } @empty {
+
+          <div class="empty-state">
+            <h3>Sin movimientos</h3>
+            <p>Las operaciones de este turno aparecerán aquí.</p>
+          </div>
+
+        }
+
+        @if (moveOffset || moves().length === 20) {
+
+          <div class="pagination">
+
+            <button
+              class="cash-button secondary"
+              [disabled]="busy() || !moveOffset"
+              (click)="show(s, moveOffset - 20)"
+            >
+              Anteriores
+            </button>
+
+            <button
+              class="cash-button secondary"
+              [disabled]="busy() || moves().length < 20"
+              (click)="show(s, moveOffset + 20)"
+            >
+              Siguientes
+            </button>
+
+          </div>
+
+        }
+
+      </article>
+
+    }
+
+  } @else {
+
+    <!-- HISTORIAL DE TURNOS -->
+
+    <article class="cash-card records-card">
+
+      <div class="section-heading">
+        <h2>Historial de turnos</h2>
+        <p>Consulta tus operaciones anteriores.</p>
+      </div>
+
+      @for (s of shifts(); track s.id) {
+
+        <button
+          type="button"
+          class="record-row history-row"
+          [disabled]="busy()"
+          (click)="showHistory(s)"
+        >
+
+          <div class="record-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+          </div>
+
+          <div class="record-info">
+            <strong>Turno #{{ s.id }}</strong>
+            <small>{{ boxLabel(s.caja_id) }}</small>
+          </div>
+
+          <span
+            class="status-pill"
+            [class.status-open]="s.estado === 'ABIERTA'"
+            [class.status-closed]="s.estado !== 'ABIERTA'"
+          >
+            {{ s.estado === 'ABIERTA' ? 'Abierto' : 'Cerrado' }}
+          </span>
+
+          <span class="operation-arrow">›</span>
+
+        </button>
+
+      } @empty {
+
+        <div class="empty-state">
+          <h3>Sin turnos registrados</h3>
+          <p>Tu historial aparecerá después de abrir una caja.</p>
+        </div>
+
+      }
+
+      @if (offset || shifts().length === 20) {
+
+        <div class="pagination">
+
+          <button
+            class="cash-button secondary"
+            [disabled]="busy() || !offset"
+            (click)="offset = offset - 20; refresh()"
+          >
+            Anterior
+          </button>
+
+          <button
+            class="cash-button secondary"
+            [disabled]="busy() || shifts().length < 20"
+            (click)="offset = offset + 20; refresh()"
+          >
+            Siguiente
+          </button>
+
+        </div>
+
+      }
+
+    </article>
+
+  }
+
+  <!-- VENTANA DE OPERACIONES -->
+
+  @if (modal(); as currentModal) {
+
+    <div
+      class="modal-backdrop"
+      (click)="closeModal()"
+    ></div>
+
+    <div class="modal-container">
+
+      <article
+        class="cash-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cash-modal-title"
+        (keydown.escape)="closeModal()"
+      >
+
+        <header class="modal-header">
+
+          <div>
+            <h2 id="cash-modal-title">
+              @if (currentModal === 'close') {
+                Cerrar turno
+              } @else if (pendingMove()) {
+                Recuperar movimiento
+              } @else if (currentModal === 'income') {
+                Ingresar efectivo
+              } @else {
+                Retirar efectivo
+              }
+            </h2>
+
+            <p>
+              @if (currentModal === 'close') {
+                Realiza el arqueo antes de finalizar tu jornada.
+              } @else {
+                Registra un movimiento extraordinario de efectivo.
+              }
+            </p>
+          </div>
+
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="Cerrar ventana"
+            [disabled]="busy()"
+            (click)="closeModal()"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round">
+              <path d="m6 6 12 12M18 6 6 18"/>
+            </svg>
+          </button>
+
+        </header>
+
+        @if (error()) {
+          <div class="alert alert-error" role="alert">
+            {{ error() }}
+          </div>
+        }
+
+        @if (currentModal === 'close') {
+
+          <form
+            class="modal-form"
+            ngNativeValidate
+            (ngSubmit)="act('close')"
+          >
+
+            <div class="expected-box">
+              <span>Efectivo esperado</span>
+
+              <strong>
+                {{ expected() !== null ? peso(expected()!) : '—' }}
+              </strong>
+            </div>
+
+            <label class="field">
+              <span>Efectivo contado</span>
+
+              <div class="money-input">
+                <span>$</span>
+
+                <input
+                  name="count"
+                  required
+                  inputmode="decimal"
+                  pattern="[0-9]+([.][0-9]{1,2})?"
+                  placeholder="0.00"
+                  [(ngModel)]="count"
+                />
+              </div>
+
+              <small>
+                Cuenta todos los billetes y monedas de tu caja.
+              </small>
+            </label>
+
+            @if (difference() !== null) {
+
+              <div
+                class="difference-box"
+                [class.difference-success]="difference() === 0"
+                [class.difference-negative]="difference()! < 0"
+                [class.difference-positive]="difference()! > 0"
+              >
+
+                <div>
+                  <strong>{{ differenceLabel() }}</strong>
+
+                  <small>Diferencia respecto al saldo esperado</small>
+                </div>
+
+                <strong class="difference-value">
+                  {{ peso(difference()!) }}
+                </strong>
+
+              </div>
+
+            }
+
+            <p class="modal-hint">
+              Después de cerrar el turno necesitarás abrir uno nuevo
+              para continuar realizando ventas.
+            </p>
+
+            <footer class="modal-actions">
+
+              <button
+                type="button"
+                class="cash-button secondary"
+                [disabled]="busy()"
+                (click)="closeModal()"
+              >
+                Cancelar
+              </button>
+
+              <button
+                class="cash-button primary"
+                [disabled]="busy() || !validMoney(count) || !!pendingMove()"
+              >
+                Confirmar cierre
+              </button>
+
+            </footer>
+
+          </form>
+
+        } @else {
+
+          <form
+            class="modal-form"
+            ngNativeValidate
+            (ngSubmit)="act('move')"
+          >
+
+            <label class="field">
+              <span>Importe del movimiento</span>
+
+              <div class="money-input">
+                <span>$</span>
+
+                <input
+                  name="amount"
+                  required
+                  inputmode="decimal"
+                  pattern="[0-9]+([.][0-9]{1,2})?"
+                  placeholder="0.00"
+                  [readonly]="!!pendingMove()"
+                  [(ngModel)]="amount"
+                />
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Motivo del movimiento</span>
+
+              <textarea
+                name="reason"
+                required
+                minlength="3"
+                maxlength="255"
+                rows="3"
+                [readonly]="!!pendingMove()"
+                [placeholder]="
+                  currentModal === 'income'
+                    ? 'Ej. Fondo adicional para entregar cambio'
+                    : 'Ej. Retiro autorizado de efectivo'
+                "
+                [(ngModel)]="reason"
+              ></textarea>
+
+              <small>
+                Describe por qué entra o sale este dinero.
+              </small>
+            </label>
+
+            @if (pendingMove()) {
+              <p class="modal-hint">
+                Se conservará la referencia original para evitar
+                duplicar el movimiento.
+              </p>
+            }
+
+            <footer class="modal-actions">
+
+              <button
+                type="button"
+                class="cash-button secondary"
+                [disabled]="busy()"
+                (click)="closeModal()"
+              >
+                Cancelar
+              </button>
+
+              <button
+                class="cash-button primary"
+                [disabled]="busy() || !validMovement()"
+              >
+                {{
+                  pendingMove()
+                    ? 'Recuperar resultado'
+                    : 'Registrar movimiento'
+                }}
+              </button>
+
+            </footer>
+
+          </form>
+
+        }
+
+      </article>
+
+    </div>
+
+  }
+
+</section>

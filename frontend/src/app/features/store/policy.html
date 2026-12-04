@@ -1,0 +1,104 @@
+<section class="work">
+  <header>
+    <p class="eyebrow">Entregas a domicilio</p>
+    <h1>Cobertura y tarifas</h1>
+  </header>
+  <label
+    >Sucursal<select
+      aria-label="Sucursal"
+      [(ngModel)]="branch"
+      [disabled]="busy()"
+      (ngModelChange)="load()"
+    >
+      <option [ngValue]="null">Selecciona una sucursal</option>
+      @for (b of branches(); track b.id) {
+        <option [ngValue]="b.id">{{ b.nombre }}</option>
+      }
+    </select></label
+  >
+  @if (busy()) {
+    <p role="status">Consultando…</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p role="status">{{ notice() }}</p>
+  }
+  @if (current(); as p) {
+    <form class="panel" ngNativeValidate (ngSubmit)="save()">
+      <h2>Servicio de reparto</h2>
+      <div class="flow">
+        <label
+          ><input type="checkbox" name="enabled" [(ngModel)]="p.habilitada" />Reparto
+          habilitado</label
+        ><label
+          ><input type="checkbox" name="cod" [(ngModel)]="p.contra_entrega" />Efectivo contra
+          entrega</label
+        >
+      </div>
+      <div class="flow">
+        <label
+          >Distancia máxima (km)<input
+            name="max"
+            pattern="[0-9]+([.][0-9]{1,3})?"
+            [(ngModel)]="p.max_km" /></label
+        ><label
+          >Compra mínima (MXN)<input
+            name="min"
+            pattern="[0-9]+([.][0-9]{1,2})?"
+            [(ngModel)]="p.minimo" /></label
+        ><label
+          >Envío gratuito desde (MXN)<input
+            name="free"
+            pattern="[0-9]+([.][0-9]{1,2})?"
+            [(ngModel)]="p.gratis_desde" /></label
+        ><label>Zona horaria<input name="zone" required [(ngModel)]="p.zona_horaria" /></label>
+      </div>
+      <h2>Horarios de aceptación</h2>
+      @for (w of p.horarios; track w; let i = $index) {
+        <div class="flow">
+          <label
+            >Día<select [name]="'day' + i" [(ngModel)]="w.dia">
+              @for (d of days; track d) {
+                <option [ngValue]="$index">{{ d }}</option>
+              }
+            </select></label
+          ><label
+            >Desde<input type="time" required [name]="'start' + i" [(ngModel)]="w.inicio" /></label
+          ><label>Hasta<input type="time" required [name]="'end' + i" [(ngModel)]="w.fin" /></label
+          ><button class="btn" type="button" (click)="p.horarios.splice(i, 1)">
+            Quitar horario
+          </button>
+        </div>
+      }
+      <button class="btn" type="button" (click)="p.horarios.push({ dia: 0, inicio: '', fin: '' })">
+        Agregar horario
+      </button>
+      <h2>Tarifas de recorrido</h2>
+      <p>Los tramos empiezan en cero, son continuos e incluyen el límite superior.</p>
+      @for (b of p.tarifas; track b; let i = $index) {
+        <div class="flow">
+          <label>Desde (km)<input required [name]="'from' + i" [(ngModel)]="b.desde" /></label
+          ><label>Hasta (km)<input required [name]="'to' + i" [(ngModel)]="b.hasta" /></label
+          ><label
+            >Tarifa MXN<input
+              required
+              [name]="'fee' + i"
+              pattern="[0-9]+([.][0-9]{1,2})?"
+              [(ngModel)]="b.tarifa" /></label
+          ><button class="btn" type="button" (click)="p.tarifas.splice(i, 1)">Quitar tramo</button>
+        </div>
+      }
+      <div class="actions">
+        <button
+          class="btn"
+          type="button"
+          (click)="p.tarifas.push({ desde: p.tarifas.at(-1)?.hasta || '0', hasta: '', tarifa: '' })"
+        >
+          Agregar tramo</button
+        ><button class="btn btn-primary" [disabled]="busy()">Guardar configuración</button>
+      </div>
+    </form>
+  }
+</section>
