@@ -723,6 +723,131 @@ test('Administración guarda cobertura, horarios y tarifas por sucursal', async 
   assert.equal(saved.gratis_desde, null);
 });
 
+test('Recuperar POS conserva importe y reenvía el mismo cuerpo y clave hasta confirmar ticket', async (t) => {
+  const key = 'dg.sale.v32.2.1';
+  let attempts = 0;
+  const { page, calls } = await setup(t, 2, async ({ path, route }) => {
+    if (path === '/pos/sesiones/activa') return { json: { id: 1 } };
+    if (path === '/pagos/metodos') return { json: [{ id: 1, codigo: 'EFECTIVO', nombre: 'Efectivo' }] };
+    if (path === '/pos/catalogo') return { json: [{
+      id: 1, nombre: 'Pastel', sku: 'PROD-00001', precio: '413.00', cantidad: 8, categoria_id: 1,
+    }] };
+    if (path !== '/pos/checkout') return;
+    if (++attempts === 1) return { status: 503, json: { detail: 'Resultado incierto' } };
+    if (attempts === 2) {
+      await route.abort('connectionreset');
+      return true;
+    }
+    return {
+      status: 201,
+      json: {
+        id: 9, numero_ticket: 'T-9', cambio: '87.00', efectivo_recibido: '500.00',
+        venta: { total: '413.00', detalles: [] },
+        pagos: [{ id: 19, metodo_pago_id: 1, estado: 'APROBADO' }],
+        metodos: { 1: 'Efectivo' },
+      },
+    };
+  });
+  await login(page);
+  await page.waitForURL('**/empleado/pos');
+  await page.getByRole('button', { name: 'Agregar Pastel' }).click();
+  await page.getByRole('button', { name: /^Cobrar/ }).click();
+  const received = page.locator('#received');
+  const confirm = page.getByRole('button', { name: /Confirmar cobro/ });
+  await received.fill('1,2,3');
+  assert.ok(await confirm.isDisabled());
+  assert.equal(await received.getAttribute('aria-invalid'), 'true');
+  assert.equal(attempts, 0);
+  await page.getByRole('button', { name: /Importe exacto/ }).click();
+  await page.waitForFunction(() => document.querySelector('#received')?.value === '413.00');
+  assert.equal(await received.inputValue(), '413.00');
+  await page.getByRole('button', { name: 'Limpiar', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#received')?.value === '');
+  assert.equal(await received.inputValue(), '');
+  await received.fill('412.99');
+  assert.ok(await confirm.isDisabled());
+  await received.fill('500,00');
+  await visible(page.getByText('Cambio a entregar'));
+  assert.match(await page.locator('.change-amount').innerText(), /87\.00/);
+  await confirm.click();
+  await visible(page.getByText('Consulta el estado antes de reintentar.', { exact: false }));
+  assert.equal(await page.getByText('¡Pago confirmado!').count(), 0);
+  const intent = await page.evaluate((k) => JSON.parse(sessionStorage.getItem(k)), key);
+  assert.equal(intent.quotedTotal, '413.00');
+  assert.match(intent.key, /^[\da-f-]{36}$/i);
+  assert.deepEqual(intent.body, {
+    sesion_id: 1,
+    compra: { productos: [{ producto_id: 1, cantidad: 1 }] },
+    metodo: 'EFECTIVO',
+    efectivo_recibido: '500.00',
+  });
+  await page.reload();
+  await login(page);
+  await visible(page.getByText('Importe de la operación'));
+  assert.match(await page.locator('.processing-amount strong').innerText(), /413\.00/);
+  assert.equal(await received.count(), 0);
+  const recover = page.getByRole('button', { name: 'Recuperar cobro' });
+  await recover.click();
+  await visible(page.getByText(/No se pudo conectar con el servidor/));
+  assert.deepEqual(await page.evaluate((k) => JSON.parse(sessionStorage.getItem(k)), key), intent);
+  await recover.evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  await visible(page.getByText('Ticket T-9'));
+  assert.equal(await page.getByText('Ticket T-9').count(), 1);
+  assert.equal(await recover.count(), 0);
+  assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), key), null);
+  const requests = calls.filter((call) => call.path === '/pos/checkout');
+  assert.equal(requests.length, 3);
+  for (const request of requests) {
+    assert.equal(request.headers['idempotency-key'], intent.key);
+    assert.deepEqual(JSON.parse(request.body), intent.body);
+  }
+  t.diagnostic(JSON.stringify({
+    storageKey: key,
+    key: intent.key,
+    quotedTotal: intent.quotedTotal,
+    originalBody: JSON.parse(requests[0].body),
+    recoveredBodies: requests.slice(1).map((request) => JSON.parse(request.body)),
+    receipt: { ticket: 'T-9', received: '500.00', total: '413.00', change: '87.00' },
+  }));
+});
+
+test('POS aísla la recuperación por cuenta y sucursal y bloquea efectivo persistido inválido', async (t) => {
+  const { page, calls } = await setup(t, 2);
+  await page.addInitScript(() => {
+    const base = {
+      key: 'intent-fixture',
+      quotedTotal: '413.00',
+      body: {
+        sesion_id: 1,
+        compra: { productos: [{ producto_id: 1, cantidad: 1 }] },
+        metodo: 'EFECTIVO',
+        efectivo_recibido: '500.00',
+      },
+    };
+    sessionStorage.setItem('dg.sale.v32.99.1', JSON.stringify(base));
+    sessionStorage.setItem('dg.sale.v32.2.99', JSON.stringify(base));
+    if (sessionStorage.getItem('test-invalid')) {
+      base.body.efectivo_recibido = '1,2,3';
+      sessionStorage.setItem('dg.sale.v32.2.1', JSON.stringify(base));
+    }
+  });
+  await login(page);
+  await page.waitForURL('**/empleado/pos');
+  await visible(page.getByRole('heading', { name: 'Punto de venta', exact: true }));
+  const recover = page.getByRole('button', { name: 'Recuperar cobro' });
+  assert.equal(await recover.count(), 0);
+  await page.evaluate(() => sessionStorage.setItem('test-invalid', 'true'));
+  await page.reload();
+  await login(page);
+  await page.waitForURL('**/empleado/pos');
+  await visible(page.getByText(/No se puede recuperar el registro del cobro/));
+  assert.equal(await recover.count(), 0);
+  assert.equal(calls.filter((call) => call.path === '/pos/checkout').length, 0);
+});
+
 test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t) => {
   const { page } = await setup(t);
   await login(page);
@@ -765,4 +890,85 @@ test('Registro administrativo de clientes envía los datos y actualiza la lista 
   assert.equal(posts.length, 1);
   assert.equal(JSON.parse(posts[0].body).email, 'cliente@example.org');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+const invalidPersistedCash = [
+  { label: 'insuficiente', received: '412.99' },
+  { label: 'ambiguo', received: '1,2,3' },
+  { label: 'cero', received: '0.00' },
+  { label: 'negativo', received: '-500.00' },
+  { label: 'ausente', received: undefined },
+  { label: 'total inválido', received: '500.00', total: '1,2,3' },
+  { label: 'total cero', received: '500.00', total: '0.00' },
+];
+
+for (const { label, received, total = '413.00' } of invalidPersistedCash) {
+  test('POS conserva y bloquea el cobro persistido: ' + label, async (t) => {
+    const { page, calls } = await setup(t, 2, ({ path }) =>
+      path === '/pos/sesiones/activa' ? { json: { id: 1 } } : undefined,
+    );
+    const key = 'dg.sale.v32.2.1';
+    const operation = {
+      key: 'original-idempotency-key',
+      quotedTotal: total,
+      body: {
+        sesion_id: 1,
+        compra: { productos: [{ producto_id: 1, cantidad: 1 }] },
+        metodo: 'EFECTIVO',
+        efectivo_recibido: received,
+      },
+    };
+    const raw = JSON.stringify(operation);
+    await login(page);
+    await page.waitForURL('**/empleado/pos');
+    await page.evaluate(({ key, raw }) => sessionStorage.setItem(key, raw), { key, raw });
+    await page.reload();
+    await login(page);
+    await page.waitForURL('**/empleado/pos');
+    await visible(page.getByText(/No se puede recuperar el registro del cobro/));
+    assert.equal(await page.getByRole('button', { name: 'Recuperar cobro' }).count(), 0);
+    assert.equal(calls.filter((call) => call.path === '/pos/checkout').length, 0);
+    assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), key), raw);
+  });
+}
+
+test('POS permite reenviar efectivo exacto únicamente en la sesión original', async (t) => {
+  let activeShift = 2;
+  const { page, calls } = await setup(t, 2, ({ path }) => {
+    if (path === '/pos/sesiones/activa') return { json: { id: activeShift } };
+    if (path === '/pos/checkout') return { status: 503, json: { detail: 'Resultado incierto' } };
+  });
+  const storageKey = 'dg.sale.v32.2.1';
+  const operation = {
+    key: 'original-idempotency-key',
+    quotedTotal: '413.00',
+    body: {
+      sesion_id: 1,
+      compra: { productos: [{ producto_id: 1, cantidad: 1 }] },
+      metodo: 'EFECTIVO',
+      efectivo_recibido: '413.00',
+    },
+  };
+  const raw = JSON.stringify(operation);
+  await page.addInitScript(({ storageKey, raw }) => sessionStorage.setItem(storageKey, raw), {
+    storageKey,
+    raw,
+  });
+  await login(page);
+  await page.waitForURL('**/empleado/pos');
+  const recover = page.getByRole('button', { name: 'Recuperar cobro' });
+  await visible(recover);
+  assert.ok(await recover.isDisabled());
+  assert.equal(calls.filter((call) => call.path === '/pos/checkout').length, 0);
+
+  activeShift = 1;
+  await page.reload();
+  await login(page);
+  await recover.click();
+  await visible(page.getByText('Consulta el estado antes de reintentar.', { exact: false }));
+  const requests = calls.filter((call) => call.path === '/pos/checkout');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].headers['idempotency-key'], operation.key);
+  assert.deepEqual(JSON.parse(requests[0].body), operation.body);
+  assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), storageKey), raw);
 });

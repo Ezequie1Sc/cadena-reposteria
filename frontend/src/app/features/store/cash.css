@@ -1,9 +1,9 @@
 :host {
   display: block;
 
-  --cash-blue: #2563eb;
-  --cash-green: #10b981;
-  --cash-red: #ef4444;
+  --cash-blue: var(--primary);
+  --cash-green: var(--positive);
+  --cash-red: var(--negative);
 
   --cash-border: color-mix(
     in srgb,
@@ -112,12 +112,12 @@
 }
 
 .cash-button.primary {
-  color: white;
+  color: var(--primary-foreground);
   background: var(--cash-blue);
 }
 
 .cash-button.primary:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: var(--primary-hover);
 }
 
 .cash-button.secondary {
@@ -171,7 +171,7 @@
 }
 
 .alert-success {
-  color: #059669;
+  color: var(--positive);
   background: rgba(16, 185, 129, 0.07);
   border-color: rgba(16, 185, 129, 0.2);
 }
@@ -259,7 +259,7 @@
 
 .status-open {
   background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  color: var(--positive);
 }
 
 .status-closed {
@@ -404,7 +404,7 @@
 
 .close-icon {
   color: var(--cash-blue);
-  background: rgba(37, 99, 235, 0.1);
+  background: var(--soft-accent);
 }
 
 .operation-info {
@@ -609,7 +609,7 @@
   margin: 0 auto 18px;
   border-radius: 17px;
   color: var(--cash-blue);
-  background: rgba(37, 99, 235, 0.09);
+  background: var(--soft-accent);
 }
 
 .opening-icon svg {
@@ -730,7 +730,7 @@
 
 .quick-amounts button.selected {
   border-color: var(--cash-blue);
-  background: rgba(37, 99, 235, 0.08);
+  background: var(--soft-accent);
   color: var(--cash-blue);
 }
 
@@ -796,7 +796,7 @@
   padding: 26px;
 
   color: inherit;
-  background: var(--panel, Canvas);
+  background: var(--surface);
 
   border: 1px solid var(--cash-border);
   border-radius: 17px;
@@ -922,8 +922,8 @@
 
 .difference-positive {
   color: var(--cash-blue);
-  background: rgba(37, 99, 235, 0.07);
-  border-color: rgba(37, 99, 235, 0.2);
+  background: var(--soft-accent);
+  border-color: var(--border-strong);
 }
 
 .modal-hint {
