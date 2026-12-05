@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import re
 import uuid
 import warnings
@@ -10,7 +11,8 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.encoders import jsonable_encoder
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
+from threading import BoundedSemaphore
 from pydantic import ValidationError
 
 from app.core.auth import DbSession
@@ -30,6 +32,7 @@ from .responses import Photo, ProductWithPhoto
 
 router = APIRouter(tags=["Fotografías"])
 MAX_BYTES = 5 * 1024 * 1024
+_encoders = BoundedSemaphore(2)
 FORMATS = {
     "JPEG": ("jpg", "image/jpeg"),
     "PNG": ("png", "image/png"),
@@ -40,6 +43,8 @@ FORMATS = {
 def validate_image(content, declared):
     if len(content) > MAX_BYTES:
         raise HTTPException(413, "Máximo 5 MiB")
+    if not _encoders.acquire(blocking=False):
+        raise HTTPException(503, "Procesamiento de imágenes ocupado", headers={"Retry-After": "2"})
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -48,7 +53,7 @@ def validate_image(content, declared):
                 if fmt not in FORMATS or FORMATS[fmt][1] != declared:
                     raise HTTPException(415, "Formato de imagen incompatible")
                 if (
-                    img.width * img.height > 20000000
+                    max(img.size) > 16384 or img.width * img.height > 20000000
                     or getattr(img, "n_frames", 1) != 1
                 ):
                     raise HTTPException(422, "Dimensiones o animación no permitidas")
@@ -57,9 +62,12 @@ def validate_image(content, declared):
                 img.load()
                 # Sirve una imagen recodificada sin EXIF ni bytes anexos.
                 out = BytesIO()
-                img = img.convert("RGB" if fmt == "JPEG" else "RGBA")
+                img = ImageOps.exif_transpose(img)
+                alpha = "A" in img.getbands() or "transparency" in img.info
+                img = img.convert("RGBA" if alpha else "RGB")
+                img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
                 img.info.clear()
-                img.save(out, format=fmt)
+                img.save(out, format="WEBP", quality=settings.image_webp_quality)
                 clean = out.getvalue()
     except (
         OSError,
@@ -69,9 +77,11 @@ def validate_image(content, declared):
         Image.DecompressionBombError,
     ):
         raise HTTPException(422, "Archivo de imagen inválido") from None
-    if len(clean) > MAX_BYTES:
-        raise HTTPException(413, "La imagen procesada supera 5 MiB")
-    return clean, *FORMATS[fmt]
+    finally:
+        _encoders.release()
+    if len(clean) > settings.image_output_max_bytes:
+        raise HTTPException(413, "La imagen procesada supera el límite de salida")
+    return clean, *FORMATS["WEBP"]
 
 
 def storage_base():
@@ -133,7 +143,7 @@ def retire(db, product):
 
 @atomic
 def attach(
-    db, actor, product, registration, key, fingerprint, object_key, content, mime
+    db, actor, product, registration, key, fingerprint, object_key
 ):
     prior, digest = begin_idempotency(db, actor, "foto_producto", key, fingerprint)
     if prior:
@@ -157,7 +167,6 @@ def attach(
     required(
         row(db, "SELECT id FROM public.productos WHERE id=:id FOR UPDATE", id=product)
     )
-    storage("POST", object_key, content, mime)
     retire(db, product)
     url = storage_base() + "/public/productos/" + object_key
     image = execute(
@@ -198,7 +207,6 @@ def attach(
 
 def upload(db, actor, file, key, product=None, registration=None):
     raw = file.file.read(MAX_BYTES + 1)
-    clean, ext, mime = validate_image(raw, file.content_type)
     fingerprint = {
         "sha256": hashlib.sha256(raw).hexdigest(),
         "producto": product,
@@ -214,6 +222,8 @@ def upload(db, actor, file, key, product=None, registration=None):
         ).scalar_one()
     if product:
         required(row(db, "SELECT id FROM public.productos WHERE id=:p", p=product))
+    db.commit()
+    clean, ext, mime = validate_image(raw, file.content_type)
     object_key = "catalogo/" + uuid.uuid4().hex + "." + ext
     execute(
         db,
@@ -222,8 +232,9 @@ def upload(db, actor, file, key, product=None, registration=None):
         p=product,
     )
     db.commit()
+    storage("POST", object_key, clean, mime)
     return attach(
-        db, actor, product, registration, key, fingerprint, object_key, clean, mime
+        db, actor, product, registration, key, fingerprint, object_key
     )
 
 
@@ -319,6 +330,7 @@ def clean_one(db):
         try:
             storage("DELETE", item["clave"])
         except HTTPException:
+            logging.getLogger(__name__).warning("storage_cleanup_retry", extra={"object_key": item["clave"]})
             execute(
                 db,
                 "UPDATE gestion_interna.objeto SET revisar=now()+interval '10 minutes' WHERE clave=:k",

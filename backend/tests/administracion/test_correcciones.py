@@ -209,7 +209,7 @@ def test_image_reencoding_removes_source_profile():
     Image.new("RGB", (2, 2)).save(raw, format="PNG", icc_profile=b"metadata-de-prueba")
     encoded, suffix, mime = images.validate_image(raw.getvalue(), "image/png")
     with Image.open(BytesIO(encoded)) as img:
-        assert (img.size, suffix, mime) == ((2, 2), "png", "image/png")
+        assert (img.format, img.size, suffix, mime) == ("WEBP", (2, 2), "webp", "image/webp")
         assert "icc_profile" not in img.info
 
 

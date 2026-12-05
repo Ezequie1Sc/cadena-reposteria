@@ -112,13 +112,13 @@ def blob(fmt):
 )
 def test_image_validation(fmt, mime):
     data = blob(fmt)
-    assert images.validate_image(data, mime)[2] == mime
+    assert images.validate_image(data, mime)[2] == "image/webp"
     with pytest.raises(Exception) as error:
         images.validate_image(data, "application/pdf")
     assert error.value.status_code == 415
     assert (
         images.validate_image(data + b" " * (images.MAX_BYTES - len(data)), mime)[2]
-        == mime
+        == "image/webp"
     )
     with pytest.raises(Exception) as error:
         images.validate_image(data + b" " * images.MAX_BYTES, mime)
