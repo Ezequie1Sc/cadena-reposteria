@@ -1,3 +1,4 @@
+
 export interface NavItem {
   path: string;
   label: string;
@@ -55,13 +56,47 @@ export const ADMIN_GROUPS: { label: string; items: NavItem[] }[] = [
 ];
 
 export const ADMIN_NAV = ADMIN_GROUPS.flatMap((group) => group.items);
+
 export const EMPLOYEE_NAV: NavItem[] = [
-  { path: 'inicio', label: 'Inicio', icon: 'dashboard' },
-  { path: 'pos', label: 'Punto de venta', icon: 'pos', permission: 'vender' },
-  { path: 'cash', label: 'Mi caja', icon: 'payment', permission: 'operar_caja' },
-  { path: 'orders', label: 'Pedidos', icon: 'orders', permission: 'gestionar_pedidos' },
-  { path: 'payments', label: 'Verificar pagos', icon: 'payment', permission: 'gestionar_pedidos' },
-  { path: 'deliveries', label: 'Mis entregas', icon: 'store', permission: 'repartir' },
-  { path: 'sales', label: 'Mis ventas', icon: 'sales', permission: 'vender' },
-  { path: 'profile', label: 'Mi perfil', icon: 'user' },
+  {
+    path: 'pos',
+    label: 'Punto de venta',
+    icon: 'pos',
+    permission: 'vender',
+  },
+  {
+    path: 'cash',
+    label: 'Mi caja',
+    icon: 'payment',
+    permission: 'operar_caja',
+  },
+  {
+    path: 'orders',
+    label: 'Pedidos',
+    icon: 'orders',
+    permission: 'gestionar_pedidos',
+  },
+  {
+    path: 'payments',
+    label: 'Verificar pagos',
+    icon: 'payment',
+    permission: 'gestionar_pedidos',
+  },
+  {
+    path: 'deliveries',
+    label: 'Mis entregas',
+    icon: 'store',
+    permission: 'repartir',
+  },
+  {
+    path: 'sales',
+    label: 'Mis ventas',
+    icon: 'sales',
+    permission: 'vender',
+  },
+  {
+    path: 'profile',
+    label: 'Mi perfil',
+    icon: 'user',
+  },
 ];
