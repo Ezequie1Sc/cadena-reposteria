@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { reportZone } from '../../core/config/api-config';
 import { RefundPage } from '../store/refund';
 import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
@@ -24,6 +25,7 @@ import { CommercialApi, initialFilters, pageSize } from './commerce-api';
 import {
   Entry,
   EventEntry,
+  MercadoPagoEvent,
   Method,
   Resource,
   amount,
@@ -108,7 +110,44 @@ export class CommercePage {
     { value: 'EN_PROCESO', label: 'En proceso' },
     { value: 'APROBADO', label: 'Aprobados' },
     { value: 'RECHAZADO', label: 'Rechazados' },
+    { value: 'CANCELADO', label: 'Cancelados' },
   ];
+
+  readonly mpEvents = signal<MercadoPagoEvent[]>([]);
+  readonly mpOffset = signal(0);
+  readonly mpOpen = signal(false);
+  readonly mpLoading = signal(false);
+  readonly mpError = signal('');
+
+  async toggleMercadoPago() {
+    this.mpOpen.update((open) => !open);
+    if (this.mpOpen()) await this.loadMercadoPagoEvents(0);
+  }
+
+  async loadMercadoPagoEvents(offset: number) {
+    if (!this.auth.isAdmin() || this.mpLoading() || offset < 0) return;
+    this.mpLoading.set(true);
+    this.mpOffset.set(offset);
+    this.mpError.set('');
+    this.mpEvents.set([]);
+    const token = this.auth.token();
+    try {
+      const events = await this.service.mercadoPagoEvents(offset);
+      if (this.auth.token() === token) this.mpEvents.set(events);
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 403) {
+        this.mpError.set('Tu cuenta no tiene permiso para consultar estos eventos.');
+      } else if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.mpError.set('Vuelve a iniciar sesión para consultar estos eventos.');
+      } else if (error instanceof HttpErrorResponse && error.status === 0) {
+        this.mpError.set('No se pudo conectar con el servidor para consultar los eventos.');
+      } else {
+        this.mpError.set('No se pudieron consultar los eventos de Mercado Pago.');
+      }
+    } finally {
+      this.mpLoading.set(false);
+    }
+  }
 
   readonly paymentFilter = signal('');
 

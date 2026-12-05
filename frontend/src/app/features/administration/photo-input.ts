@@ -33,30 +33,46 @@ export class PhotoInput implements OnDestroy {
   readonly changed = output<File | null>();
   readonly preview = signal('');
   readonly error = signal('');
-  choose(f: File | null) {
+  private objectUrl = '';
+
+  async choose(file: File | null) {
     if (this.disabled()) return;
-    this.error.set('');
-    if (
-      f &&
-      (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size > 5242880 || !f.size)
-    ) {
+    this.clearPreview();
+    this.changed.emit(null);
+    this.invalid.emit(!!file);
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+        file.size === 0 || file.size > 5 * 1024 * 1024) {
       this.error.set('Selecciona una imagen válida de hasta 5 MiB.');
-      URL.revokeObjectURL(this.preview());
-      this.preview.set('');
-      this.changed.emit(null);
-      this.invalid.emit(true);
       return;
     }
-    URL.revokeObjectURL(this.preview());
-    this.preview.set(f ? URL.createObjectURL(f) : '');
+
+    const url = URL.createObjectURL(file);
+    this.objectUrl = url;
+    const image = new Image();
+    image.src = url;
+    try {
+      await image.decode();
+    } catch {
+      if (this.objectUrl === url) {
+        this.clearPreview();
+        this.error.set('No se pudo leer la imagen. Selecciona otra fotografía.');
+      }
+      return;
+    }
+    if (this.objectUrl !== url) return;
+    this.preview.set(url);
     this.invalid.emit(false);
-    this.changed.emit(f);
+    this.changed.emit(file);
   }
+
   clearPreview() {
-    URL.revokeObjectURL(this.preview());
+    if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
+    this.objectUrl = '';
     this.preview.set('');
     this.error.set('');
   }
+
   pick(e: Event) {
     const input = e.target as HTMLInputElement;
     this.choose(input.files?.[0] ?? null);
@@ -67,6 +83,6 @@ export class PhotoInput implements OnDestroy {
     if (e.dataTransfer?.files[0]) this.choose(e.dataTransfer.files[0]);
   }
   ngOnDestroy() {
-    URL.revokeObjectURL(this.preview());
+    this.clearPreview();
   }
 }

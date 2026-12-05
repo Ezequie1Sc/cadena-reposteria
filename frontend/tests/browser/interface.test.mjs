@@ -293,7 +293,7 @@ test('Fotografía: selección inválida, multipart, reemplazo y retiro con ID de
     if (path === '/productos') return { json: { productos: [product], total: 1 } };
     if (path === '/productos/4') return { json: product };
     if (path.endsWith('/4/imagen') && req.method() === 'PUT') {
-      product.imagen_url = '/brand.svg';
+      product.imagen_url = '/images/atelier.webp';
       return { json: { producto_id: 4, imagen_id: 19, url: product.imagen_url } };
     }
     if (path.endsWith('/4/imagenes/19')) return { json: { retirada: true } };
@@ -309,12 +309,34 @@ test('Fotografía: selección inválida, multipart, reemplazo y retiro con ID de
   });
   await visible(page.getByText('Selecciona una imagen válida de hasta 5 MiB.'));
   assert.ok(await page.getByRole('button', { name: 'Guardar fotografía' }).isDisabled());
+  await file.setInputFiles({
+    name: 'danada.webp', mimeType: 'image/webp', buffer: Buffer.from('invalido'),
+  });
+  await visible(page.getByText('No se pudo leer la imagen. Selecciona otra fotografía.'));
+  assert.ok(await page.getByRole('button', { name: 'Guardar fotografía' }).isDisabled());
+  await file.setInputFiles({
+    name: 'grande.webp', mimeType: 'image/webp', buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+  });
+  await visible(page.getByText('Selecciona una imagen válida de hasta 5 MiB.'));
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBgLmFuXcAAAAASUVORK5CYII=',
     'base64',
   );
   await file.setInputFiles({ name: 'concha.png', mimeType: 'image/png', buffer: png });
   await visible(page.getByAltText('Vista previa de la fotografía'));
+  const jpeg = Buffer.from(await page.evaluate(() =>
+    document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]), 'base64');
+  for (const extension of ['jpg', 'jpeg']) {
+    await file.setInputFiles({ name: 'concha.' + extension, mimeType: 'image/jpeg', buffer: jpeg });
+    await visible(page.getByAltText('Vista previa de la fotografía'));
+  }
+  await file.setInputFiles('public/images/atelier.webp');
+  const preview = page.getByAltText('Vista previa de la fotografía');
+  await visible(preview);
+  assert.ok(await preview.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth > 0;
+  }));
   await page.getByRole('button', { name: 'Guardar fotografía' }).click();
   await visible(page.getByRole('button', { name: 'Retirar fotografía' }));
   const put = calls.find((c) => c.method === 'PUT');
@@ -846,6 +868,66 @@ test('POS aísla la recuperación por cuenta y sucursal y bloquea efectivo persi
   await visible(page.getByText(/No se puede recuperar el registro del cobro/));
   assert.equal(await recover.count(), 0);
   assert.equal(calls.filter((call) => call.path === '/pos/checkout').length, 0);
+});
+
+test('Conciliación administrativa maneja indisponibilidad y presenta el evento confirmado por la API', async (t) => {
+  let attempts = 0;
+  const { page } = await setup(t, 1, ({ path }) => {
+    if (path === '/pagos') return { json: { pagos: [], total: 0 } };
+    if (path !== '/administracion/pagos/mercado-pago/eventos') return;
+    if (++attempts === 1) return { status: 503, json: { detail: 'Proveedor no disponible' } };
+    return { json: [{
+      pago_id: 19, pago_externo: 'ORD19', version: '2026-12-05T10:00:00Z',
+      estado: 'processed', resultado: 'APLICADO', moneda: 'MXN',
+      monto: '413.00', reembolsado: '0.00', resolucion: null,
+    }] };
+  }, 390);
+  await login(page);
+  await page.waitForURL('**/admin/dashboard');
+  await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
+  await page.getByRole('dialog').getByRole('link', { name: 'Pagos', exact: true }).click();
+  await page.getByRole('button', { name: 'Conciliación de Mercado Pago' }).click();
+  await visible(page.getByText('No se pudieron consultar los eventos de Mercado Pago.'));
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+  await page.getByText(/ORD19/).click();
+  await visible(page.getByText('Estado del proveedor'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('Conciliación distingue lista vacía, desconexión, falta de permisos y sesión expirada', async (t) => {
+  const endpoint = '/administracion/pagos/mercado-pago/eventos';
+  let mode = 'empty';
+  const { page, calls } = await setup(t, 1, async ({ path, route }) => {
+    if (path === '/pagos') return { json: { pagos: [], total: 0 } };
+    if (path !== endpoint) return;
+    if (mode === 'offline') {
+      await route.abort('internetdisconnected');
+      return true;
+    }
+    if (mode === 'forbidden') return { status: 403, json: { detail: 'Detalle interno de prueba' } };
+    if (mode === 'expired') return { status: 401, json: { detail: 'Sesión vencida' } };
+    return { json: [] };
+  });
+  await login(page);
+  await page.waitForURL('**/admin/dashboard');
+  await nav(page, 'Pagos');
+  const toggle = page.getByRole('button', { name: 'Conciliación de Mercado Pago' });
+  const panel = page.getByRole('region', { name: 'Eventos de Mercado Pago' });
+  await toggle.click();
+  await visible(panel.getByText('No hay eventos de Mercado Pago en esta página.'));
+  mode = 'offline';
+  await toggle.click();
+  await toggle.click();
+  await visible(panel.getByText('No se pudo conectar con el servidor para consultar los eventos.'));
+  mode = 'forbidden';
+  await panel.getByRole('button', { name: 'Reintentar' }).click();
+  await visible(panel.getByText('Tu cuenta no tiene permiso para consultar estos eventos.'));
+  assert.doesNotMatch(await panel.innerText(), /Detalle interno de prueba/);
+  mode = 'expired';
+  await panel.getByRole('button', { name: 'Reintentar' }).click();
+  await page.waitForURL('**/login');
+  assert.deepEqual(calls.filter((call) => call.path === endpoint).map((call) => call.method),
+    ['GET', 'GET', 'GET', 'GET']);
 });
 
 test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t) => {

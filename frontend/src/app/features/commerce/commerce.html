@@ -41,6 +41,9 @@
 
         @case ('pagos') {
           @if (auth.isAdmin()) {
+            <button type="button" class="btn" [attr.aria-expanded]="mpOpen()" (click)="toggleMercadoPago()">
+              Conciliación de Mercado Pago
+            </button>
             <a [routerLink]="url('ventas')" class="btn">
               Cobrar una venta
             </a>
@@ -72,6 +75,38 @@
   <!-- Indicadores de pagos -->
 
   @if (resource() === 'pagos') {
+    @if (auth.isAdmin() && mpOpen()) {
+      <section class="panel" aria-labelledby="mp-events-title">
+        <h2 id="mp-events-title">Eventos de Mercado Pago</h2>
+        @if (mpLoading()) {
+          <p role="status">Consultando eventos…</p>
+        } @else if (mpError()) {
+          <p role="alert" class="alert-error">{{ mpError() }}</p>
+          <button type="button" class="btn" (click)="loadMercadoPagoEvents(mpOffset())">Reintentar</button>
+        } @else {
+          @for (event of mpEvents(); track event.pago_externo + event.version) {
+            <details>
+              <summary>{{ event.pago_externo }} · {{ human(event.resultado) }} · {{ dateLabel(event.version) }}</summary>
+              <dl>
+                <dt>Estado del proveedor</dt><dd>{{ human(event.estado) }}</dd>
+                <dt>Pago local</dt><dd>{{ event.pago_id ?? 'Sin vincular' }}</dd>
+                <dt>Importe</dt><dd>{{ amount(event.monto) }} {{ event.moneda }}</dd>
+                <dt>Reembolsado</dt><dd>{{ amount(event.reembolsado) }} {{ event.moneda }}</dd>
+                <dt>Resolución registrada</dt><dd>{{ event.resolucion ? 'Registrada' : 'Sin resolución registrada' }}</dd>
+              </dl>
+            </details>
+          } @empty {
+            <p role="status">No hay eventos de Mercado Pago en esta página.</p>
+          }
+          <div class="actions">
+            <button type="button" class="btn" [disabled]="mpOffset() === 0"
+              (click)="loadMercadoPagoEvents(mpOffset() - pageSize)">Anterior</button>
+            <button type="button" class="btn" [disabled]="mpEvents().length < pageSize"
+              (click)="loadMercadoPagoEvents(mpOffset() + pageSize)">Siguiente</button>
+          </div>
+        }
+      </section>
+    }
     <section
       class="payment-overview"
       aria-label="Resumen de pagos visibles"

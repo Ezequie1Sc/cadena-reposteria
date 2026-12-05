@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Api } from '../../core/http/api';
 import { AuthService } from '../../core/auth/auth';
 import { startOfDay, shiftDay } from '../admin/reports/report-models';
-import { Entry, EventEntry, Resource } from './models';
+import { Entry, EventEntry, MercadoPagoEvent, Resource } from './models';
 
 export interface Filters {
   estado: string;
@@ -40,6 +40,13 @@ export class CommercialApi {
   private readonly auth = inject(AuthService);
 
   private readonly pending = new Map<string, string>();
+
+  mercadoPagoEvents(offset: number) {
+    return this.api.get<MercadoPagoEvent[]>('/administracion/pagos/mercado-pago/eventos', {
+      limit: pageSize,
+      offset,
+    });
+  }
 
   async list(
     resource: Resource,
