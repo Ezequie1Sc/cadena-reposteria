@@ -293,7 +293,7 @@ test('Fotografía: selección inválida, multipart, reemplazo y retiro con ID de
     if (path === '/productos') return { json: { productos: [product], total: 1 } };
     if (path === '/productos/4') return { json: product };
     if (path.endsWith('/4/imagen') && req.method() === 'PUT') {
-      product.imagen_url = '/brand.svg';
+      product.imagen_url = '/images/atelier.webp';
       return { json: { producto_id: 4, imagen_id: 19, url: product.imagen_url } };
     }
     if (path.endsWith('/4/imagenes/19')) return { json: { retirada: true } };
@@ -309,12 +309,34 @@ test('Fotografía: selección inválida, multipart, reemplazo y retiro con ID de
   });
   await visible(page.getByText('Selecciona una imagen válida de hasta 5 MiB.'));
   assert.ok(await page.getByRole('button', { name: 'Guardar fotografía' }).isDisabled());
+  await file.setInputFiles({
+    name: 'danada.webp', mimeType: 'image/webp', buffer: Buffer.from('invalido'),
+  });
+  await visible(page.getByText('No se pudo leer la imagen. Selecciona otra fotografía.'));
+  assert.ok(await page.getByRole('button', { name: 'Guardar fotografía' }).isDisabled());
+  await file.setInputFiles({
+    name: 'grande.webp', mimeType: 'image/webp', buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+  });
+  await visible(page.getByText('Selecciona una imagen válida de hasta 5 MiB.'));
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBgLmFuXcAAAAASUVORK5CYII=',
     'base64',
   );
   await file.setInputFiles({ name: 'concha.png', mimeType: 'image/png', buffer: png });
   await visible(page.getByAltText('Vista previa de la fotografía'));
+  const jpeg = Buffer.from(await page.evaluate(() =>
+    document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]), 'base64');
+  for (const extension of ['jpg', 'jpeg']) {
+    await file.setInputFiles({ name: 'concha.' + extension, mimeType: 'image/jpeg', buffer: jpeg });
+    await visible(page.getByAltText('Vista previa de la fotografía'));
+  }
+  await file.setInputFiles('public/images/atelier.webp');
+  const preview = page.getByAltText('Vista previa de la fotografía');
+  await visible(preview);
+  assert.ok(await preview.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth > 0;
+  }));
   await page.getByRole('button', { name: 'Guardar fotografía' }).click();
   await visible(page.getByRole('button', { name: 'Retirar fotografía' }));
   const put = calls.find((c) => c.method === 'PUT');
