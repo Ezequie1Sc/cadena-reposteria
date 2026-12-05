@@ -3,7 +3,7 @@
   "info": {
     "title": "Sistema de Gestión de Repostería",
     "description": "API para administrar ventas, inventario, sucursales y pagos de una cadena de repostería.",
-    "version": "3.2.0"
+    "version": "3.4.0"
   },
   "paths": {
     "/health": {
@@ -38,6 +38,405 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/movil/pedidos/{oid}/checkout-pro": {
+      "post": {
+        "tags": [
+          "Checkout Pro"
+        ],
+        "summary": "Start",
+        "operationId": "start_movil_pedidos__oid__checkout_pro_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "oid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Oid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CheckoutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticación inválida"
+          },
+          "403": {
+            "description": "Permiso insuficiente"
+          },
+          "404": {
+            "description": "Recurso no encontrado"
+          },
+          "409": {
+            "description": "Reserva o estado incompatible"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          },
+          "503": {
+            "description": "Proveedor no disponible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Checkout Pro"
+        ],
+        "summary": "Latest",
+        "operationId": "latest_movil_pedidos__oid__checkout_pro_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "oid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Oid"
+            }
+          },
+          {
+            "name": "pago_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pago Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticación inválida"
+          },
+          "403": {
+            "description": "Permiso insuficiente"
+          },
+          "404": {
+            "description": "Recurso no encontrado"
+          },
+          "409": {
+            "description": "Reserva o estado incompatible"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          },
+          "503": {
+            "description": "Proveedor no disponible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/administracion/pagos/mercado-pago/eventos": {
+      "get": {
+        "tags": [
+          "Checkout Pro"
+        ],
+        "summary": "Events",
+        "operationId": "events_administracion_pagos_mercado_pago_eventos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinancialEvent"
+                  },
+                  "title": "Response Events Administracion Pagos Mercado Pago Eventos Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticación inválida"
+          },
+          "403": {
+            "description": "Permiso insuficiente"
+          },
+          "404": {
+            "description": "Recurso no encontrado"
+          },
+          "409": {
+            "description": "Reserva o estado incompatible"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          },
+          "503": {
+            "description": "Proveedor no disponible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/webhooks/mercado-pago": {
+      "post": {
+        "tags": [
+          "Checkout Pro"
+        ],
+        "summary": "Webhook",
+        "operationId": "webhook_webhooks_mercado_pago_post",
+        "security": [
+          {
+            "MercadoPagoHMAC": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "data.id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "title": "Data.Id"
+            }
+          },
+          {
+            "name": "x-request-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "title": "X-Request-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticación inválida"
+          },
+          "403": {
+            "description": "Permiso insuficiente"
+          },
+          "404": {
+            "description": "Recurso no encontrado"
+          },
+          "409": {
+            "description": "Reserva o estado incompatible"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          },
+          "503": {
+            "description": "Proveedor no disponible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/administracion/pagos/mercado-pago/resolucion": {
+      "put": {
+        "tags": [
+          "Checkout Pro"
+        ],
+        "summary": "Resolve",
+        "operationId": "resolve_administracion_pagos_mercado_pago_resolucion_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Review"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticación inválida"
+          },
+          "403": {
+            "description": "Permiso insuficiente"
+          },
+          "404": {
+            "description": "Recurso no encontrado"
+          },
+          "409": {
+            "description": "Reserva o estado incompatible"
+          },
+          "429": {
+            "description": "Límite de solicitudes"
+          },
+          "503": {
+            "description": "Proveedor no disponible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -11416,6 +11815,54 @@
           }
         ]
       },
+      "CheckoutRequest": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CheckoutRequest"
+      },
+      "CheckoutResponse": {
+        "properties": {
+          "pago_id": {
+            "type": "integer",
+            "title": "Pago Id"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
+          "estado_checkout": {
+            "type": "string",
+            "title": "Estado Checkout"
+          },
+          "checkout_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkout Url"
+          },
+          "vence": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Vence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pago_id",
+          "estado",
+          "estado_checkout",
+          "checkout_url",
+          "vence"
+        ],
+        "title": "CheckoutResponse"
+      },
       "Closing": {
         "properties": {
           "sesion_id": {
@@ -12480,6 +12927,100 @@
         ],
         "title": "ExpirationResponse"
       },
+      "FinancialEvent": {
+        "properties": {
+          "pago_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pago Id"
+          },
+          "pago_externo": {
+            "type": "string",
+            "title": "Pago Externo"
+          },
+          "version": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Version"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
+          "resultado": {
+            "type": "string",
+            "title": "Resultado"
+          },
+          "moneda": {
+            "type": "string",
+            "title": "Moneda"
+          },
+          "monto": {
+            "type": "string",
+            "title": "Monto"
+          },
+          "reembolsado": {
+            "type": "string",
+            "title": "Reembolsado"
+          },
+          "resolucion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolucion"
+          },
+          "resuelto_por": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resuelto Por"
+          },
+          "resuelto_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resuelto At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pago_id",
+          "pago_externo",
+          "version",
+          "estado",
+          "resultado",
+          "moneda",
+          "monto",
+          "reembolsado",
+          "resolucion",
+          "resuelto_por",
+          "resuelto_at"
+        ],
+        "title": "FinancialEvent"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -13444,6 +13985,20 @@
           "distancia_km"
         ],
         "title": "NearbyBranch"
+      },
+      "NotificationResult": {
+        "properties": {
+          "recibido": {
+            "type": "boolean",
+            "title": "Recibido"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recibido"
+        ],
+        "title": "NotificationResult"
       },
       "Open": {
         "properties": {
@@ -14821,7 +15376,8 @@
             "type": "string",
             "enum": [
               "SPEI",
-              "CONTRA_ENTREGA"
+              "CONTRA_ENTREGA",
+              "MERCADO_PAGO"
             ],
             "title": "Metodo"
           },
@@ -14973,7 +15529,8 @@
             "type": "string",
             "enum": [
               "SPEI",
-              "CONTRA_ENTREGA"
+              "CONTRA_ENTREGA",
+              "MERCADO_PAGO"
             ],
             "title": "Metodo",
             "default": "SPEI"
@@ -15311,6 +15868,34 @@
           "inventarios"
         ],
         "title": "RegisteredProduct"
+      },
+      "Review": {
+        "properties": {
+          "pago_externo": {
+            "type": "string",
+            "pattern": "^(?:[0-9]{1,32}|ORD[A-Z0-9]{1,61})$",
+            "title": "Pago Externo"
+          },
+          "version": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Version"
+          },
+          "resolucion": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 5,
+            "title": "Resolucion"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pago_externo",
+          "version",
+          "resolucion"
+        ],
+        "title": "Review"
       },
       "SaleCreate": {
         "properties": {
@@ -16229,7 +16814,8 @@
             "type": "string",
             "enum": [
               "SPEI",
-              "CONTRA_ENTREGA"
+              "CONTRA_ENTREGA",
+              "MERCADO_PAGO"
             ],
             "title": "Metodo"
           },
@@ -16761,6 +17347,12 @@
       "HTTPBearer": {
         "type": "http",
         "scheme": "bearer"
+      },
+      "MercadoPagoHMAC": {
+        "type": "apiKey",
+        "description": "HMAC-SHA256 del manifiesto de Mercado Pago",
+        "in": "header",
+        "name": "x-signature"
       }
     }
   }

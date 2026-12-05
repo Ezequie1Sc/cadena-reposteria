@@ -1,0 +1,224 @@
+"""Intentos de Checkout Pro asociados a la venta reservada por el checkout móvil."""
+from datetime import timezone
+from decimal import Decimal
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import func, insert, select, update
+
+from app.core.config import settings
+from app.modules.mobile.model import dispatch, mp_attempt, mp_event
+from app.modules.mobile.operations import event, load, ticket
+from app.modules.orders.model import OrderDetail
+from app.modules.payments.model import Payment, PaymentMethod
+from app.modules.sales.model import Sale
+from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idempotency,
+                                 own_customer, record, utcnow)
+from . import mercado_pago as provider
+from . import mp_orders
+
+
+def enabled():
+    if not settings.mercado_pago_enabled:
+        raise HTTPException(503, "Checkout Pro deshabilitado")
+
+
+def attempt(db, pid):
+    return db.execute(select(mp_attempt).where(mp_attempt.c.pago_id == pid)).mappings().one()
+
+
+def needs_review(db, sale_id):
+    unresolved = select(mp_event.c.pago_externo).join(Payment, Payment.id == mp_event.c.pago_id).where(
+        Payment.venta_id == sale_id, mp_event.c.resuelto_por.is_(None),
+        mp_event.c.resultado.in_(["PAGO_ADICIONAL", "APROBACION_NO_APLICABLE", "REVISION_FINANCIERA",
+                                  "DATOS_DISCREPANTES"]))
+    return db.scalar(unresolved.limit(1)) is not None
+
+
+def overview(db, pid):
+    row = attempt(db, pid)
+    pay = db.get(Payment, pid, populate_existing=True)
+    return dict(pago_id=pid, estado=pay.estado, estado_checkout=row["estado"],
+                checkout_url=row["checkout_url"] if pay.estado == "PENDIENTE" and not expired(pay.fecha_vencimiento)
+                and not needs_review(db, pay.venta_id) else None,
+                vence=pay.fecha_vencimiento)
+
+
+@atomic
+def reserve(db, actor, oid, key):
+    cid = own_customer(db, actor).id
+    order, sale, mobile = load(db, oid)
+    if cid != order.cliente_id:
+        raise HTTPException(404, "Pedido no encontrado")
+    prior, digest = begin_idempotency(db, actor, "checkout_mp", key, {"pedido": oid})
+    if prior:
+        return prior, False
+    if (mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
+            or sale.estado != "PENDIENTE" or not sale.vence_at or expired(sale.vence_at)
+            or sale.total != order.total or sale.total != Decimal(mobile["oferta"]["total"])):
+        raise HTTPException(409, "Pedido sin reserva pagable")
+    subtotal = db.scalar(select(func.sum(OrderDetail.precio_unitario * OrderDetail.cantidad
+                                         - OrderDetail.descuento)).where(OrderDetail.pedido_id == oid))
+    if subtotal is None or subtotal - order.descuento + Decimal(mobile["oferta"]["envio"]) != sale.total:
+        raise HTTPException(409, "Los detalles del pedido no coinciden con la reserva")
+    method = db.scalar(select(PaymentMethod.id).where(PaymentMethod.codigo == "MERCADO_PAGO",
+                                                      PaymentMethod.activo))
+    if not method:
+        raise HTTPException(409, "Método no disponible")
+    if needs_review(db, sale.id):
+        raise HTTPException(409, "El pedido tiene un pago en conciliación")
+    payment = db.scalar(select(Payment).where(Payment.venta_id == sale.id,
+                         Payment.estado.in_(["PENDIENTE", "EN_PROCESO", "APROBADO"])))
+    new = payment is None
+    if new:
+        ref = "dg-" + uuid4().hex
+        payment = Payment(venta_id=sale.id, metodo_pago_id=method, monto=sale.total,
+                          proveedor="MERCADO_PAGO", referencia=ref, fecha_vencimiento=sale.vence_at)
+        db.add(payment)
+        db.flush()
+        db.execute(insert(mp_attempt).values(pago_id=payment.id, referencia=ref, estado="CREANDO",
+                   **mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at)))
+        record(db, "PAGO", payment, actor)
+    elif payment.proveedor != "MERCADO_PAGO":
+        raise HTTPException(409, "Otro pago activo")
+    finish_idempotency(db, actor, "checkout_mp", key, digest, payment.id)
+    return payment.id, new
+
+
+def start(db, actor, oid, key):
+    enabled()
+    pid, _ = reserve(db, actor, oid, key)
+    row = attempt(db, pid)
+    pay = db.get(Payment, pid)
+    if row["checkout_url"] or pay.estado != "PENDIENTE" or expired(pay.fecha_vencimiento):
+        return overview(db, pid)
+    ref = row["referencia"]
+    db.commit()
+    if row["clave_orden"]:
+        order_id, link = mp_orders.create(row)
+        saved = db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+            mp_attempt.c.orden_externa.is_(None) | (mp_attempt.c.orden_externa == order_id)
+        ).values(orden_externa=order_id, checkout_url=link))
+        if not saved.rowcount:
+            raise HTTPException(503, "Identidad de order inconsistente")
+    else:
+        matches = provider.request("GET", "/checkout/preferences/search",
+                                   params={"external_reference": ref}).get("elements", [])
+        if len(matches) != 1 or matches[0].get("external_reference") != ref:
+            raise HTTPException(503, "Preferencia pendiente de conciliación", headers={"Retry-After": "15"})
+        from urllib.parse import quote
+        data = provider.request("GET", "/checkout/preferences/" + quote(str(matches[0]["id"]), safe=""))
+        if (data.get("external_reference") != ref or str(data.get("collector_id")) != str(settings.mercado_pago_collector_id)
+                or not isinstance(data.get("id"), str) or not 0 < len(data["id"]) <= 160):
+            raise HTTPException(503, "Preferencia no verificable")
+        db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
+            preferencia=data["id"], checkout_url=provider.checkout_link(data.get("init_point"))))
+    db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid, mp_attempt.c.estado == "CREANDO")
+               .values(estado="PENDIENTE"))
+    db.commit()
+    return overview(db, pid)
+
+
+STATES = {"pending": "PENDIENTE", "in_process": "EN_PROCESO", "in_mediation": "EN_DISPUTA",
+          "authorized": "AUTORIZADO", "approved": "APROBADO", "rejected": "RECHAZADO",
+          "cancelled": "CANCELADO", "refunded": "REEMBOLSADO", "charged_back": "CONTRACARGO"}
+
+
+@atomic
+def apply_payment(db, resource, data):
+    order_data = mp_orders.parse(data) if resource.startswith("ORD") else None
+    if order_data:
+        remote = provider.PaymentSnapshot(id=order_data.id, date_last_updated=order_data.last_updated_date,
+            external_reference=order_data.external_reference, status=order_data.status,
+            collector_id=order_data.user_id, currency_id=order_data.currency,
+            transaction_amount=order_data.total_amount, transaction_amount_refunded=order_data.refunded())
+    else:
+        remote = provider.snapshot(data)
+    if str(remote.id) != resource:
+        raise HTTPException(503, "Respuesta de pago inconsistente")
+    version = remote.date_last_updated
+    state = order_data.payment_state() if order_data else STATES.get(remote.status, "DESCONOCIDO")
+    if state == "APROBADO" and remote.transaction_amount_refunded > 0:
+        state = ("REEMBOLSADO" if remote.transaction_amount_refunded >= remote.transaction_amount
+                 else "REEMBOLSO_PARCIAL")
+    match = db.execute(select(mp_attempt.c.pago_id, Sale.pedido_id)
+        .join(Payment, Payment.id == mp_attempt.c.pago_id).join(Sale, Sale.id == Payment.venta_id)
+        .where(mp_attempt.c.referencia == remote.external_reference)).first()
+    if match:
+        order, sale, mobile = load(db, match.pedido_id)
+    existing = db.scalar(select(mp_event.c.resultado).where(mp_event.c.pago_externo == resource,
+                                                            mp_event.c.version == version))
+    if existing:
+        return
+    reason = "REFERENCIA_DESCONOCIDA"
+    if match:
+        pid = match.pago_id
+        pay = db.get(Payment, pid, populate_existing=True)
+        row = attempt(db, pid)
+        last = row["actualizado"]
+        associated = (remote.collector_id == settings.mercado_pago_collector_id
+                      and str((remote.metadata or {}).get("pedido_id", order.id)) == str(order.id)
+                      and remote.currency_id == pay.moneda == "MXN"
+                      and remote.transaction_amount == pay.monto == sale.total == order.total)
+        external_payment = resource
+        if order_data:
+            payments = order_data.transactions.payments
+            external_payment = payments[0].id if len(payments) == 1 else None
+            associated = (associated and bool(row["clave_orden"]) and order_data.merchant_matches()
+                          and row["orden_externa"] in (None, resource))
+            if associated and not row["orden_externa"]:
+                db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(orden_externa=resource))
+        else:
+            associated = associated and row["clave_orden"] is None
+        if not associated or state == "DESCONOCIDO":
+            reason = "DATOS_DISCREPANTES"
+        elif external_payment and pay.proveedor_payment_id not in (None, external_payment):
+            reason = "PAGO_ADICIONAL"
+        elif pay.estado in {"RECHAZADO", "VENCIDO", "CANCELADO"} and state in {
+            "REEMBOLSO_PARCIAL", "EN_DISPUTA"
+        }:
+            reason = "REVISION_FINANCIERA"
+        elif last and version <= last.replace(tzinfo=last.tzinfo or timezone.utc):
+            reason = "EVENTO_ANTERIOR"
+        elif state == "CONTRACARGO_REINTEGRADO":
+            # El destino de los fondos se concilia con la liquidación del vendedor.
+            reason = "REVISION_FINANCIERA"
+            db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(estado=state, actualizado=version))
+        elif state == "APROBADO" and pay.estado != "APROBADO" and needs_review(db, sale.id):
+            reason = "APROBACION_NO_APLICABLE"
+        elif state == "APROBADO" and (pay.estado not in {"PENDIENTE", "EN_PROCESO","APROBADO"}
+                or (pay.estado != "APROBADO" and (order.estado != "PENDIENTE" or sale.estado != "PENDIENTE"
+                    or not sale.vence_at or expired(sale.vence_at)))):
+            reason = "APROBACION_NO_APLICABLE"
+        elif row["estado"] in {"REEMBOLSADO","CONTRACARGO","CONTRACARGO_REINTEGRADO","REEMBOLSO_PARCIAL","EN_DISPUTA"} and state not in {
+            "REEMBOLSADO","CONTRACARGO"}:
+            reason = "TRANSICION_NO_APLICABLE"
+        elif (pay.estado in {"APROBADO","REEMBOLSADO","RECHAZADO","CANCELADO","VENCIDO"}
+              and state not in {"REEMBOLSADO","CONTRACARGO","REEMBOLSO_PARCIAL","EN_DISPUTA"}
+              and state != pay.estado):
+            reason = "TRANSICION_NO_APLICABLE"
+        else:
+            old = pay.estado
+            reason = "APLICADO"
+            if external_payment:
+                pay.proveedor_payment_id = external_payment
+            if state in {"REEMBOLSADO","CONTRACARGO","REEMBOLSO_PARCIAL","EN_DISPUTA"}:
+                reason = "REVISION_FINANCIERA"
+                pay.estado = "REEMBOLSADO" if state in {"REEMBOLSADO","CONTRACARGO"} else "EN_PROCESO"
+            elif state == "APROBADO" and old != "APROBADO":
+                sale.estado, sale.vence_at = "CONFIRMADA", None
+                order.estado, pay.estado, pay.paid_at = "CONFIRMADO", state, utcnow()
+                ticket(db, sale)
+                db.execute(update(dispatch).where(dispatch.c.pedido_id == order.id).values(fase="CONFIRMADO"))
+                event(db, None, order.id, mobile["fase"], "CONFIRMADO", "Pago verificado")
+                record(db, "VENTA", sale, None, "PENDIENTE")
+                record(db, "PEDIDO", order, None, "PENDIENTE")
+            else:
+                pay.estado = "EN_PROCESO" if state == "AUTORIZADO" else state
+            db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(estado=state, actualizado=version))
+            if old != pay.estado:
+                record(db, "PAGO", pay, None, old, state)
+    db.execute(insert(mp_event).values(pago_externo=resource, version=version, estado=state,
+                                      monto=remote.transaction_amount, moneda=remote.currency_id,
+                                      reembolsado=remote.transaction_amount_refunded,
+                                      pago_id=match.pago_id if match else None, resultado=reason))

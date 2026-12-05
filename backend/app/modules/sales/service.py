@@ -205,7 +205,11 @@ def cancel_locked(db, actor, sale, data):
         )
     )
     for p in payments:
+        if p.proveedor == "MERCADO_PAGO" and p.estado == "EN_PROCESO" and p.paid_at:
+            raise HTTPException(409, "Revisa el incidente financiero antes de cancelar")
         if p.estado == "APROBADO":
+            if p.proveedor == "MERCADO_PAGO":
+                raise HTTPException(409, "Se requiere un reembolso verificado por Mercado Pago")
             if not actor or actor.rol_id != RoleID.ADMINISTRADOR:
                 raise HTTPException(
                     403, "Sólo administrador puede registrar devolución"

@@ -36,7 +36,7 @@ class Payment(Base):
     __table_args__ = (
         CheckConstraint("monto > 0", name="pagos_monto_check"),
         CheckConstraint(
-            "proveedor IN ('INTERNO','STRIPE','OTRO')", name="pagos_proveedor_check"
+            "proveedor IN ('INTERNO','STRIPE','OTRO','MERCADO_PAGO')", name="pagos_proveedor_check"
         ),
         CheckConstraint(
             "estado IN ('PENDIENTE','EN_PROCESO','APROBADO','RECHAZADO','VENCIDO','REEMBOLSADO','CANCELADO')",

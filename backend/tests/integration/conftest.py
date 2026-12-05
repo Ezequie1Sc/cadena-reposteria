@@ -8,6 +8,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from app.db.session import Base
 import app.db.models
+import app.modules.pos.model
+import app.modules.mobile.model
 from app.modules.branches.model import Branch
 from app.modules.categories.model import Category
 from app.modules.customers.model import Customer
