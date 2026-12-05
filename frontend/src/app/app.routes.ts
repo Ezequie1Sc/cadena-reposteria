@@ -2,6 +2,11 @@ import { Routes } from '@angular/router';
 import { guestOnly, requireRole } from './core/auth/guards';
 
 export const routes: Routes = [
+  {
+    path: 'pago',
+    loadChildren: () =>
+      import('./features/payment-return/payment-return.routes').then((m) => m.PAYMENT_RETURN_ROUTES),
+  },
   ...['activar', 'restablecer'].map((path) => ({
     path,
     canMatch: [guestOnly],

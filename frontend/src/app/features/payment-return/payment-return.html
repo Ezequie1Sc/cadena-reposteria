@@ -1,0 +1,39 @@
+<header class="return-header">
+  <span class="wordmark">
+    <img src="brand.svg" width="36" height="36" alt="" />
+    DulceGestión
+  </span>
+  <span class="provider">Mercado Pago</span>
+</header>
+
+<main class="return-main">
+  <article class="return-card" [attr.data-return]="state" aria-labelledby="return-title">
+    <div class="illustration">
+      <dg-mascot [variant]="state" size="md" [animated]="false" />
+      <span class="status-icon" aria-hidden="true">
+        <svg [lucideIcon]="message.icon" [size]="23" focusable="false"></svg>
+      </span>
+    </div>
+
+    <div class="return-copy">
+      <p class="status">{{ message.label }}</p>
+      <h1 id="return-title">{{ message.title }}</h1>
+      <p class="description">{{ message.description }}</p>
+      @if (state === 'pending') {
+        <p class="note">No necesitas hacer otro pago mientras se verifica la operación.</p>
+      }
+
+      <section class="instructions" aria-labelledby="return-instructions">
+        <svg [lucideIcon]="phone" [size]="23" aria-hidden="true" focusable="false"></svg>
+        <div>
+          <h2 id="return-instructions">Cómo volver a DulceGestión</h2>
+          <p>Abre DulceGestión Mobile en tu teléfono y consulta el pedido en la sección de pedidos.</p>
+          @if (appLink; as link) {
+            <a class="open-app" [href]="link" rel="noreferrer">Abrir DulceGestión Mobile</a>
+          }
+        </div>
+      </section>
+    </div>
+  </article>
+  <p class="verification">Consulta el estado definitivo en tu pedido.</p>
+</main>

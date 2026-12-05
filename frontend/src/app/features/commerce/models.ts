@@ -72,6 +72,18 @@ export interface EventEntry {
   usuario_id: number | null;
   created_at: string;
 }
+export interface MercadoPagoEvent {
+  pago_id: number | null;
+  pago_externo: string;
+  version: string;
+  estado: string;
+  resultado: string;
+  moneda: string;
+  monto: string;
+  reembolsado: string;
+  resolucion: string | null;
+}
+
 export interface Method {
   id: number;
   codigo: string;

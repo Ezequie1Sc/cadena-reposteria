@@ -870,6 +870,66 @@ test('POS aísla la recuperación por cuenta y sucursal y bloquea efectivo persi
   assert.equal(calls.filter((call) => call.path === '/pos/checkout').length, 0);
 });
 
+test('Conciliación administrativa maneja indisponibilidad y presenta el evento confirmado por la API', async (t) => {
+  let attempts = 0;
+  const { page } = await setup(t, 1, ({ path }) => {
+    if (path === '/pagos') return { json: { pagos: [], total: 0 } };
+    if (path !== '/administracion/pagos/mercado-pago/eventos') return;
+    if (++attempts === 1) return { status: 503, json: { detail: 'Proveedor no disponible' } };
+    return { json: [{
+      pago_id: 19, pago_externo: 'ORD19', version: '2026-12-05T10:00:00Z',
+      estado: 'processed', resultado: 'APLICADO', moneda: 'MXN',
+      monto: '413.00', reembolsado: '0.00', resolucion: null,
+    }] };
+  }, 390);
+  await login(page);
+  await page.waitForURL('**/admin/dashboard');
+  await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
+  await page.getByRole('dialog').getByRole('link', { name: 'Pagos', exact: true }).click();
+  await page.getByRole('button', { name: 'Conciliación de Mercado Pago' }).click();
+  await visible(page.getByText('No se pudieron consultar los eventos de Mercado Pago.'));
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+  await page.getByText(/ORD19/).click();
+  await visible(page.getByText('Estado del proveedor'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('Conciliación distingue lista vacía, desconexión, falta de permisos y sesión expirada', async (t) => {
+  const endpoint = '/administracion/pagos/mercado-pago/eventos';
+  let mode = 'empty';
+  const { page, calls } = await setup(t, 1, async ({ path, route }) => {
+    if (path === '/pagos') return { json: { pagos: [], total: 0 } };
+    if (path !== endpoint) return;
+    if (mode === 'offline') {
+      await route.abort('internetdisconnected');
+      return true;
+    }
+    if (mode === 'forbidden') return { status: 403, json: { detail: 'Detalle interno de prueba' } };
+    if (mode === 'expired') return { status: 401, json: { detail: 'Sesión vencida' } };
+    return { json: [] };
+  });
+  await login(page);
+  await page.waitForURL('**/admin/dashboard');
+  await nav(page, 'Pagos');
+  const toggle = page.getByRole('button', { name: 'Conciliación de Mercado Pago' });
+  const panel = page.getByRole('region', { name: 'Eventos de Mercado Pago' });
+  await toggle.click();
+  await visible(panel.getByText('No hay eventos de Mercado Pago en esta página.'));
+  mode = 'offline';
+  await toggle.click();
+  await toggle.click();
+  await visible(panel.getByText('No se pudo conectar con el servidor para consultar los eventos.'));
+  mode = 'forbidden';
+  await panel.getByRole('button', { name: 'Reintentar' }).click();
+  await visible(panel.getByText('Tu cuenta no tiene permiso para consultar estos eventos.'));
+  assert.doesNotMatch(await panel.innerText(), /Detalle interno de prueba/);
+  mode = 'expired';
+  await panel.getByRole('button', { name: 'Reintentar' }).click();
+  await page.waitForURL('**/login');
+  assert.deepEqual(calls.filter((call) => call.path === endpoint).map((call) => call.method),
+    ['GET', 'GET', 'GET', 'GET']);
+});
+
 test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t) => {
   const { page } = await setup(t);
   await login(page);
