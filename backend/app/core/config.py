@@ -1,5 +1,6 @@
 """Configuración validada; nunca contiene credenciales predeterminadas."""
 
+import os
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -8,6 +9,28 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    mercado_pago_enabled: bool = False
+    mercado_pago_access_token: str | None = Field(None, repr=False)
+    mercado_pago_webhook_secret: str | None = Field(None, repr=False)
+    mercado_pago_collector_id: int | None = Field(None, gt=0)
+    mercado_pago_application_id: int | None = Field(None, gt=0)
+    mercado_pago_notification_url: str | None = None
+    mercado_pago_success_url: str | None = None
+    mercado_pago_failure_url: str | None = None
+    mercado_pago_pending_url: str | None = None
+
+    @model_validator(mode="after")
+    def checkout_configuration(self):
+        if self.mercado_pago_enabled:
+            if not all((self.mercado_pago_access_token, self.mercado_pago_webhook_secret,
+                        self.mercado_pago_collector_id, self.mercado_pago_application_id)):
+                raise ValueError("Configuración de Mercado Pago incompleta")
+            for url in (self.mercado_pago_notification_url, self.mercado_pago_success_url,
+                        self.mercado_pago_failure_url, self.mercado_pago_pending_url):
+                parts = urlsplit(url or "")
+                if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.fragment or parts.query:
+                    raise ValueError("Checkout requiere URLs HTTPS sin credenciales, fragmentos ni parámetros")
+        return self
     osrm_base_url: str | None = None
     routing_timeout_seconds: float = Field(3, gt=0, le=15)
     db_pool_size: int = Field(5, ge=1, le=100)
@@ -44,7 +67,8 @@ class Settings(BaseSettings):
     docs_enabled: bool = True
 
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=None if os.environ.get("APP_ENV") == "test" else ".env",
+        env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
     )
 
     @field_validator("jwt_secret_key")

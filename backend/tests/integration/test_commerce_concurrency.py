@@ -104,6 +104,56 @@ def simultaneous(fn):
         return list(pool.map(run, range(2)))
 
 
+def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch):
+    from app.core.config import settings
+    from app.modules.customers.model import Customer
+    from app.modules.mobile import service
+    from app.modules.mobile.model import mp_event
+    from app.modules.mobile.schemas import Confirm, QuoteRequest
+    from app.modules.payments.checkout import reserve, apply_payment
+    from app.modules.tickets.model import Ticket
+
+    factory, ids, _ = commerce_pg
+    monkeypatch.setattr(settings, "mercado_pago_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_collector_id", 42)
+    monkeypatch.setattr(settings, "mercado_pago_application_id", 99)
+    with factory() as db:
+        db.execute(text("INSERT INTO roles(id) VALUES(3)"))
+        actor = User(rol_id=3, nombre="Cliente", apellido="Test", email="mp@example.org",
+                     password_hash="not-a-login-hash", activo=True)
+        db.add(actor)
+        db.flush()
+        uid = actor.id
+        db.get(Customer, ids["customer"]).usuario_id = uid
+        db.add(PaymentMethod(codigo="MERCADO_PAGO", nombre="Mercado Pago"))
+        db.commit()
+        quote = service.estimate(db, actor, QuoteRequest(modalidad="RECOGIDA", metodo="MERCADO_PAGO",
+            sucursal_id=ids["branch"], productos=[dict(producto_id=ids["product"], cantidad=2)]), None)
+        oid = service.checkout(db, actor, Confirm(cotizacion_id=quote["cotizacion_id"]), "order-key")["pedido_id"]
+    def start(i):
+        with factory() as db:
+            return reserve(db, db.get(User, uid), oid, f"checkout-key-{i}")
+    a, b = simultaneous(start)
+    assert a[0] == b[0] and a[1] != b[1]
+    with factory() as db:
+        ref = db.get(Payment, a[0]).referencia
+    verified = dict(id="ORDTST765", status="processed", status_detail="accredited",
+                    currency="MXN", total_amount="20.00", total_paid_amount="20.00", country_code="MEX",
+                    type="online", processing_mode="manual", integration_data={"application_id":99},
+                    transactions={"payments":[dict(id="PAY765",amount="20",paid_amount="20",status="processed",
+                                                   status_detail="accredited")]},
+                    user_id=42, external_reference=ref, last_updated_date=datetime.now(timezone.utc).isoformat())
+    def deliver(i):
+        with factory() as db:
+            apply_payment(db, "ORDTST765", verified)
+            return 200
+    assert simultaneous(deliver) == [200, 200]
+    with factory() as db:
+        for table in (Sale, Payment, Ticket, mp_event):
+            assert db.scalar(select(func.count()).select_from(table)) == 1
+        assert db.get(Inventory, ids["inventory"]).cantidad == 8
+
+
 @pytest.mark.parametrize("same_key", [False, True])
 def test_sales_race_and_idempotency(commerce_pg, same_key):
     factory, ids, actors = commerce_pg

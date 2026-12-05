@@ -77,14 +77,14 @@ class QuoteRequest(Lines):
     modalidad: Literal["RECOGIDA", "DOMICILIO"]
     sucursal_id: PositiveID | None = None
     domicilio_id: PositiveID | None = None
-    metodo: Literal["SPEI", "CONTRA_ENTREGA"] = "SPEI"
+    metodo: Literal["SPEI", "CONTRA_ENTREGA", "MERCADO_PAGO"] = "SPEI"
 
     @model_validator(mode="after")
     def valid(self):
         if self.modalidad == "RECOGIDA" and (
-            not self.sucursal_id or self.domicilio_id or self.metodo != "SPEI"
+            not self.sucursal_id or self.domicilio_id or self.metodo == "CONTRA_ENTREGA"
         ):
-            raise ValueError("Recogida requiere sucursal y SPEI")
+            raise ValueError("Recogida requiere sucursal y pago electrónico")
         if self.modalidad == "DOMICILIO" and (
             not self.domicilio_id or self.sucursal_id
         ):
@@ -143,7 +143,7 @@ class Offer(BaseModel):
     productos: list[PricedLine]
     sucursal_id: int
     modalidad: Literal["RECOGIDA", "DOMICILIO"]
-    metodo: Literal["SPEI", "CONTRA_ENTREGA"]
+    metodo: Literal["SPEI", "CONTRA_ENTREGA", "MERCADO_PAGO"]
     subtotal: Decimal
     descuento: Decimal
     envio: Decimal

@@ -213,6 +213,8 @@ def offer(db, branch, data, addr, previous=None, lock_stock=True):
 
 
 def method_available(db, method):
+    if method == "MERCADO_PAGO" and not settings.mercado_pago_enabled:
+        raise HTTPException(409, "Mercado Pago deshabilitado")
     code = "EFECTIVO" if method == "CONTRA_ENTREGA" else method
     if not db.scalar(
         select(PaymentMethod.id)

@@ -159,6 +159,11 @@ def transition(db, actor, oid, data, courier=False):
             return {"estado": "CANCELADO"}
     if not valid or sale.estado == "CANCELADA":
         raise HTTPException(409, "Transición no permitida")
+    if row["oferta"]["metodo"] == "MERCADO_PAGO" and not db.scalar(
+        select(Payment.id).where(Payment.venta_id == sale.id, Payment.proveedor == "MERCADO_PAGO",
+                                 Payment.estado == "APROBADO")
+    ):
+        raise HTTPException(409, "Pago electrónico pendiente de conciliación")
     if old == "RECIBIDO" and expired(sale.vence_at):
         raise HTTPException(409, "Reserva vencida")
     if not cod and sale.estado != "CONFIRMADA":
