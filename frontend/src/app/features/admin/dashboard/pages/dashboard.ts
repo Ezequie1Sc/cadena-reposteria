@@ -1,10 +1,24 @@
-import { Entry } from '../../../commerce/models';
-import { SalesChart } from './sales-chart';
-import { NavIcon } from '../../../../shared/components/icon/icon';
-import { Skeleton } from '../../../../shared/components/feedback/feedback';
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Entry } from '../../../commerce/models';
+import { NavIcon } from '../../../../shared/components/icon/icon';
+import { Skeleton } from '../../../../shared/components/feedback/feedback';
+import { DgBadge } from '../../../../shared/ui/badge';
+import { AnimatedNumber } from '../../../../shared/charts/animated-number';
+import { SparklineChart } from '../../../../shared/charts/sparkline';
+import { AreaLineChart, type AreaPoint } from '../../../../shared/charts/area-line-chart';
+import { HorizontalBarChart, type BarDatum } from '../../../../shared/charts/bar-chart';
+import { DonutChart, type DonutSlice } from '../../../../shared/charts/donut-chart';
 import { Api, errorMessage } from '../../../../core/http/api';
 import { AuthService } from '../../../../core/auth/auth';
 import {
@@ -20,7 +34,19 @@ import {
 
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [SalesChart, NavIcon, Skeleton, FormsModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    NavIcon,
+    Skeleton,
+    DgBadge,
+    AnimatedNumber,
+    SparklineChart,
+    AreaLineChart,
+    HorizontalBarChart,
+    DonutChart,
+    FormsModule,
+    RouterLink,
+  ],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
 })
@@ -47,25 +73,83 @@ export class DashboardPage {
   readonly error = signal('');
   readonly retry = signal(0);
   readonly money = formatMoney;
+  readonly periodOptions = [7, 30, 90] as const;
+
   readonly dateText = new Intl.DateTimeFormat('es-MX', {
     dateStyle: 'long',
     timeZone: zone,
   }).format(new Date());
+
   private sequence = 0;
+
   readonly series = computed(() => {
-    const rows = this.sales(),
-      count = this.days(),
-      today = currentDay();
+    const rows = this.sales();
+    const count = this.days();
+    const today = currentDay();
     const map = new Map(rows.map((r) => [r.grupo.slice(0, 10), r]));
-    // La agregación SQL omite los días sin ventas confirmadas, dentro del intervalo consultado.
     return Array.from({ length: count }, (_, i) => {
-      const date = shiftDay(today, i + 1 - count),
-        data = map.get(date);
+      const date = shiftDay(today, i + 1 - count);
+      const data = map.get(date);
       return { date, ventas: data?.ventas ?? 0, total: data?.total ?? '0' };
     });
   });
+
+  readonly areaPoints = computed<readonly AreaPoint[]>(() =>
+    this.series().map((row) => ({
+      label: this.label(row.date),
+      shortLabel: this.label(row.date),
+      value: Number(row.total) || 0,
+      secondary: `${row.ventas} ${row.ventas === 1 ? 'venta' : 'ventas'}`,
+    })),
+  );
+
+  readonly revenueSpark = computed(() => this.series().map((row) => Number(row.total) || 0));
+  readonly countSpark = computed(() => this.series().map((row) => row.ventas));
+
   readonly periodCount = computed(() => this.sales().reduce((n, r) => n + r.ventas, 0));
   readonly periodSales = computed(() => this.sales().reduce((n, r) => n + Number(r.total), 0));
+  readonly averageTicket = computed(() => {
+    const count = this.periodCount();
+    return count > 0 ? this.periodSales() / count : 0;
+  });
+
+  readonly periodDeltaPct = computed<number | null>(() => {
+    const prev = this.previousTotal();
+    if (prev === null || prev <= 0) return null;
+    return Math.round(((this.periodSales() - prev) / prev) * 1000) / 10;
+  });
+
+  readonly topProductsBars = computed<readonly BarDatum[]>(() => {
+    const s = this.summary();
+    if (!s) return [];
+    const names = this.productNames();
+    return s.productos_mas_vendidos.map((p) => ({
+      label: names[p.producto_id] || 'Producto #' + p.producto_id,
+      value: Number(p.total) || 0,
+      formattedValue: formatMoney(p.total),
+      badge: `${p.cantidad} ${p.cantidad === 1 ? 'ud' : 'uds'}`,
+    }));
+  });
+
+  readonly channelSlices = computed<readonly DonutSlice[]>(() => {
+    const rows = this.recent();
+    if (!rows.length) return [];
+    const totals = new Map<string, number>();
+    for (const row of rows) {
+      const key = row.tipo || 'Sin canal';
+      totals.set(key, (totals.get(key) ?? 0) + (Number(row.total) || 0));
+    }
+    return Array.from(totals.entries()).map(([label, value]) => ({
+      label,
+      value,
+      formatted: formatMoney(value),
+    }));
+  });
+
+  readonly channelTotalFormatted = computed(() =>
+    formatMoney(this.channelSlices().reduce((sum, item) => sum + item.value, 0)),
+  );
+
   readonly firstDay = computed(() => this.label(this.series()[0].date));
   readonly lastDay = computed(() => this.label(this.series().at(-1)!.date));
 
@@ -77,8 +161,8 @@ export class DashboardPage {
     effect(() => {
       this.chartRetry();
       this.api.changed();
-      const branch = this.branch(),
-        days = this.days();
+      const branch = this.branch();
+      const days = this.days();
       untracked(() => void this.loadSales(branch, days));
     });
     effect(() => {
@@ -88,16 +172,30 @@ export class DashboardPage {
       untracked(() => void this.load(branch));
     });
   }
-  label(day: string) {
+
+  numeric(value: string | number | null | undefined): number {
+    return Number(value) || 0;
+  }
+
+  saleTone(status?: string): 'positive' | 'warning' | 'negative' | 'neutral' {
+    if (!status) return 'neutral';
+    if (['COMPLETADA', 'PAGADA', 'ENTREGADA', 'CONFIRMADA'].includes(status)) return 'positive';
+    if (['CANCELADA', 'VENCIDA', 'DEVUELTA'].includes(status)) return 'negative';
+    if (['PENDIENTE', 'EN_PROCESO'].includes(status)) return 'warning';
+    return 'neutral';
+  }
+
+  label(day: string): string {
     return new Intl.DateTimeFormat('es-MX', {
       day: 'numeric',
       month: 'short',
       timeZone: 'UTC',
     }).format(new Date(day + 'T12:00:00Z'));
   }
+
   private async loadSales(branch: string, days: number) {
-    const id = ++this.chartId,
-      today = currentDay();
+    const id = ++this.chartId;
+    const today = currentDay();
     this.chartBusy.set(true);
     this.chartError.set('');
     try {
@@ -135,6 +233,7 @@ export class DashboardPage {
       if (id === this.chartId) this.chartBusy.set(false);
     }
   }
+
   private async load(branch: string) {
     const id = ++this.sequence;
     this.loading.set(true);

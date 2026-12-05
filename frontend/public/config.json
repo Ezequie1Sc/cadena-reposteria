@@ -1,3 +1,4 @@
 {
-  "apiBaseUrl": "https://cadena-reposteria.onrender.com"
+  "apiBaseUrl": "https://cadena-reposteria.onrender.com",
+  "reportTimeZone": "America/Merida"
 }

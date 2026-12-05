@@ -2,13 +2,13 @@
 :host {
   display: block;
 
-  --profile-accent: #2563eb;
+  --profile-accent: var(--primary);
   --profile-border: color-mix(in srgb, currentColor 11%, transparent);
   --profile-soft: color-mix(in srgb, currentColor 4%, transparent);
   --profile-hover: color-mix(in srgb, currentColor 7%, transparent);
   --profile-muted: var(--muted, #71717a);
-  --profile-success: #10b981;
-  --profile-danger: #ef4444;
+  --profile-success: var(--positive);
+  --profile-danger: var(--negative);
 }
 
 * {
@@ -412,8 +412,8 @@
 }
 
 .primary-button:not(:disabled):hover {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 
 .secondary-button {
@@ -499,7 +499,7 @@
 }
 
 .strength-bar.filled.good {
-  background: #3b82f6;
+  background: var(--accent);
 }
 
 .strength-bar.filled.strong {
@@ -692,14 +692,14 @@ button:focus-visible {
 
 :host-context(.dark),
 :host-context([data-theme='dark']) {
-  --profile-accent: #60a5fa;
+  --profile-accent: var(--primary);
   --profile-success: #34d399;
 }
 
 :host-context(.dark) .primary-button,
 :host-context([data-theme='dark']) .primary-button {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--primary);
+  border-color: var(--primary);
   color: white;
 }
 

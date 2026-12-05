@@ -742,3 +742,27 @@ test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t)
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
   }
 });
+test('Registro administrativo de clientes envía los datos y actualiza la lista en tablet', async (t) => {
+  let customer;
+  const { page, calls } = await setup(t, 1, ({ path, req }) => {
+    if (path !== '/clientes') return;
+    if (req.method() === 'POST') {
+      customer = { ...req.postDataJSON(), id: 81, activo: true };
+      return { status: 201, json: customer };
+    }
+    return { json: { items: customer ? [customer] : [], total: customer ? 1 : 0 } };
+  }, 820);
+  await login(page);
+  await page.getByRole('button', { name: 'Abrir navegación administrativa' }).press('Enter');
+  await page.getByRole('dialog').getByRole('link', { name: 'Clientes', exact: true }).click();
+  await page.getByRole('button', { name: 'Nuevo cliente' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nuevo cliente' });
+  await dialog.getByLabel('Nombre').fill('Cliente QA');
+  await dialog.getByLabel('Correo electrónico').fill('cliente@example.org');
+  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await visible(page.getByRole('button', { name: 'Cliente QA', exact: true }));
+  const posts = calls.filter((call) => call.method === 'POST' && call.path === '/clientes');
+  assert.equal(posts.length, 1);
+  assert.equal(JSON.parse(posts[0].body).email, 'cliente@example.org');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});

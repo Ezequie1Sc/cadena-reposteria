@@ -1,9 +1,16 @@
-import { Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { StorePage, Order, Tracking } from './common';
 import { printTicketHtml } from '../commerce/print-ticket';
-@Component({ imports: [FormsModule], templateUrl: './orders.html' })
+import { DgBadge, type BadgeTone } from '../../shared/ui/badge';
+
+@Component({
+  imports: [FormsModule, DgBadge],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './orders.html',
+  styleUrl: './orders.css',
+})
 export class Orders extends StorePage {
   private route = inject(ActivatedRoute);
   readonly courier = this.route.snapshot.data['courier'] === true;
@@ -18,6 +25,7 @@ export class Orders extends StorePage {
   employee: number | null = null;
   shift: number | null = null;
   reference = '';
+
   ngOnInit() {
     void this.run(async () => {
       await this.list();
@@ -25,9 +33,24 @@ export class Orders extends StorePage {
       if (id && !this.courier) await this.open(id);
     });
   }
+
+  statusTone(status: string): BadgeTone {
+    if (['ENTREGADO', 'COMPLETADO', 'LISTO_PARA_RECOGER', 'LISTO_PARA_ENVIO', 'APROBADO'].includes(status)) {
+      return 'positive';
+    }
+    if (['CANCELADO', 'ENTREGA_FALLIDA', 'RECHAZADO'].includes(status)) {
+      return 'negative';
+    }
+    if (['EN_CAMINO', 'PREPARANDO', 'CONFIRMADO'].includes(status)) {
+      return 'warning';
+    }
+    return 'neutral';
+  }
+
   refresh() {
     return this.run(() => this.list());
   }
+
   async list() {
     this.selected.set(null);
     if (this.courier) {
@@ -46,6 +69,7 @@ export class Orders extends StorePage {
       this.more = this.offset + 20 < r.total;
     }
   }
+
   async open(id: number) {
     try {
       this.choose(await this.api.get<Tracking>('/movil/pedidos/' + id));
@@ -55,9 +79,11 @@ export class Orders extends StorePage {
       throw e;
     }
   }
+
   detail(id: number) {
     return this.run(() => this.open(id));
   }
+
   choose(r: Tracking) {
     this.selected.set(r);
     this.state = '';
@@ -67,6 +93,7 @@ export class Orders extends StorePage {
     this.employee = null;
     this.shift = null;
   }
+
   states(r: Tracking) {
     if (this.courier)
       return ['LISTO_PARA_ENVIO', 'ENTREGA_FALLIDA'].includes(r.estado)
@@ -86,11 +113,13 @@ export class Orders extends StorePage {
       ...(['CANCELADO', 'ENTREGADO'].includes(r.estado) ? [] : ['CANCELADO']),
     ].filter(Boolean);
   }
+
   print(id: number) {
     return this.run(async () =>
       printTicketHtml(await this.api.html('/tickets/' + id + '/imprimir')),
     );
   }
+
   act(kind: 'assign' | 'state' | 'settle') {
     const r = this.selected();
     if (!r) return;

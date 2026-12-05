@@ -1,4 +1,3 @@
-
 <a
   class="skip-link"
   href="#admin-content"
@@ -30,26 +29,14 @@
 </ng-template>
 
 <div class="admin-shell" [class.collapsed]="collapsed()">
-
-  <!-- Sidebar de escritorio -->
-  <aside
-    class="admin-rail"
-    id="admin-sidebar"
-    aria-label="Administración"
-  >
+  <aside class="admin-rail" id="admin-sidebar" aria-label="Administración">
     <a
       class="brand-lockup"
       routerLink="/admin/dashboard"
       aria-label="DulceGestión, inicio"
       title="DulceGestión"
     >
-      <img
-        src="brand.svg"
-        width="40"
-        height="40"
-        alt=""
-      />
-
+      <img src="brand.svg" width="38" height="38" alt="" />
       <span class="brand-text">
         DulceGestión
         <small>Administración</small>
@@ -74,12 +61,8 @@
     </div>
   </aside>
 
-  <!-- Área principal -->
   <div class="admin-workspace">
-
-    <!-- Navbar superior -->
     <header class="admin-topbar">
-
       <button
         class="mobile-menu shell-icon-button"
         type="button"
@@ -93,7 +76,7 @@
       <button
         class="shell-icon-button desktop-toggle"
         type="button"
-        (click)="collapsed.set(!collapsed())"
+        (click)="toggleCollapsed()"
         [attr.aria-expanded]="!collapsed()"
         [attr.aria-label]="collapsed() ? 'Expandir barra lateral' : 'Contraer barra lateral'"
         [attr.title]="collapsed() ? 'Expandir barra lateral' : 'Contraer barra lateral'"
@@ -113,6 +96,20 @@
       <div class="topbar-spacer"></div>
 
       <div class="topbar-actions">
+        <button
+          #searchTrigger
+          type="button"
+          class="admin-search-trigger"
+          aria-label="Buscar módulo, Control K"
+          [attr.aria-expanded]="searchOpen()"
+          title="Buscar módulo (Ctrl + K)"
+          (click)="openSearch()"
+        >
+          <dg-icon name="search" [size]="15" />
+          <span class="admin-search-text">Buscar módulo…</span>
+          <kbd class="admin-kbd">Ctrl K</kbd>
+        </button>
+
         <dg-theme />
 
         <div class="topbar-divider"></div>
@@ -126,24 +123,15 @@
           <span class="avatar-initials" aria-hidden="true">
             {{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}
           </span>
-
           <div class="account-details">
-            <strong>
-              {{ auth.user()?.nombre }} {{ auth.user()?.apellido }}
-            </strong>
+            <strong>{{ auth.user()?.nombre }} {{ auth.user()?.apellido }}</strong>
             <small>Administrador</small>
           </div>
         </a>
       </div>
     </header>
 
-    <!-- Contenido de cada módulo -->
-    <main
-      id="admin-content"
-      tabindex="-1"
-      #main
-      class="admin-content"
-    >
+    <main id="admin-content" tabindex="-1" #main class="admin-content">
       <router-outlet />
     </main>
   </div>
@@ -157,26 +145,14 @@
   (click)="$event.target === drawer && closeMenu()"
 >
   <div class="drawer-inner">
-
     <div class="drawer-heading">
-      <a
-        class="brand-lockup"
-        routerLink="/admin/dashboard"
-        (click)="closeMenu()"
-      >
-        <img
-          src="brand.svg"
-          width="38"
-          height="38"
-          alt=""
-        />
-
+      <a class="brand-lockup" routerLink="/admin/dashboard" (click)="closeMenu()">
+        <img src="brand.svg" width="36" height="36" alt="" />
         <span class="brand-text">
           DulceGestión
           <small>Administración</small>
         </span>
       </a>
-
       <button
         class="shell-icon-button"
         type="button"
@@ -193,14 +169,51 @@
     </nav>
 
     <div class="sidebar-footer">
-      <button
-        class="logout-link"
-        type="button"
-        (click)="closeMenu(); auth.logout()"
-      >
+      <button class="logout-link" type="button" (click)="closeMenu(); auth.logout()">
         <dg-icon name="logout" />
         <span class="nav-label">Cerrar sesión</span>
       </button>
     </div>
   </div>
 </dialog>
+
+<!-- Command Palette Administrativo -->
+@if (searchOpen()) {
+  <div class="cmd-overlay" (click)="closeSearch()">
+    <section
+      class="cmd-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Buscar módulo administrativo"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="cmd-header">
+        <dg-icon name="search" [size]="18" />
+        <input
+          #searchInput
+          type="search"
+          autocomplete="off"
+          placeholder="Ir a un módulo administrativo…"
+          aria-label="Buscar módulo administrativo"
+          [value]="searchQuery()"
+          (input)="searchQuery.set($any($event.target).value)"
+          (keydown.enter)="selectFirstResult()"
+        />
+        <button type="button" class="cmd-esc" aria-label="Cerrar buscador" (click)="closeSearch()">
+          Esc
+        </button>
+      </div>
+      <div class="cmd-list">
+        @for (item of searchResults(); track item.path) {
+          <button type="button" class="cmd-item" (click)="navigateTo(item.path)">
+            <dg-icon [name]="item.icon" [size]="17" />
+            <span>{{ item.label }}</span>
+            <dg-icon name="arrow" [size]="14" />
+          </button>
+        } @empty {
+          <p class="cmd-empty">Sin módulos para esa búsqueda.</p>
+        }
+      </div>
+    </section>
+  </div>
+}

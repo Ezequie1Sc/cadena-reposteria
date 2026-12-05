@@ -11,6 +11,8 @@ import { RouterLink } from '@angular/router';
 import { EMPLOYEE_NAV } from '../../core/config/navigation';
 import { NavIcon } from '../../shared/components/icon/icon';
 import { StorePage, Shift, Order } from './common';
+import { AnimatedNumber } from '../../shared/charts/animated-number';
+import { HorizontalBarChart, type BarDatum } from '../../shared/charts/bar-chart';
 
 interface ShiftSummary {
   cobros: number;
@@ -24,7 +26,7 @@ interface CashBalance {
 }
 
 @Component({
-  imports: [RouterLink, NavIcon],
+  imports: [RouterLink, NavIcon, AnimatedNumber, HorizontalBarChart],
   templateUrl: './home.html',
   styleUrl: './home.css',
 })
@@ -95,6 +97,13 @@ export class Home extends StorePage implements OnInit {
   readonly initialFund = computed(
     () => Number(this.shift()?.fondo ?? 0),
   );
+
+  readonly shiftBars = computed<readonly BarDatum[]>(() => [
+    { label: 'Fondo inicial', value: this.initialFund(), formattedValue: this.peso(this.initialFund()) },
+    { label: 'Ventas brutas', value: Number(this.summary()?.ventas_brutas ?? 0), formattedValue: this.peso(this.summary()?.ventas_brutas ?? 0) },
+    { label: 'Devoluciones', value: Number(this.summary()?.devoluciones ?? 0), formattedValue: this.peso(this.summary()?.devoluciones ?? 0) },
+    { label: 'Efectivo esperado', value: this.expectedCash(), formattedValue: this.peso(this.expectedCash()) },
+  ]);
 
   readonly chartData = computed(() => [
     {

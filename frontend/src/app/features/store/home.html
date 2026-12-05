@@ -94,7 +94,7 @@
   <!-- INDICADORES DEL TURNO -->
   @if (auth.can('operar_caja')) {
     <section
-      class="metrics-grid"
+      class="metrics-grid dg-stagger"
       aria-label="Indicadores del turno"
     >
 
@@ -122,7 +122,7 @@
 
         <strong class="metric-value">
           @if (cashAvailable() && summary()) {
-            {{ peso(salesTotal()) }}
+            <dg-animated-number [value]="salesTotal()" format="currency" />
           } @else {
             —
           }
@@ -156,7 +156,7 @@
 
         <strong class="metric-value">
           @if (cashAvailable() && summary()) {
-            {{ payments() }}
+            <dg-animated-number [value]="payments()" format="integer" />
           } @else {
             —
           }
@@ -191,7 +191,7 @@
 
         <strong class="metric-value">
           @if (cashAvailable() && balance()) {
-            {{ peso(expectedCash()) }}
+            <dg-animated-number [value]="expectedCash()" format="currency" />
           } @else {
             —
           }
@@ -225,7 +225,7 @@
 
         <strong class="metric-value">
           @if (cashAvailable() && shift()) {
-            {{ peso(initialFund()) }}
+            <dg-animated-number [value]="initialFund()" format="currency" />
           } @else {
             —
           }
@@ -264,69 +264,10 @@
         ) {
           <div class="chart-total">
             <span>Ventas netas</span>
-            <strong>{{ peso(salesTotal()) }}</strong>
+            <strong><dg-animated-number [value]="salesTotal()" format="currency" /></strong>
           </div>
 
-          <div
-            class="chart"
-            role="group"
-            aria-label="Resumen financiero del turno"
-          >
-            <div class="chart-axis">
-              @for (tick of chartTicks(); track $index) {
-                <span>{{ peso(tick) }}</span>
-              }
-            </div>
-
-            <div class="chart-body">
-              <div class="chart-grid">
-                @for (tick of chartTicks(); track $index) {
-                  <div></div>
-                }
-              </div>
-
-              <div class="chart-bars">
-                @for (item of chartData(); track item.label) {
-                  <div class="bar-column">
-                    <div class="bar-track">
-                      <div
-                        class="chart-bar"
-                        [class]="item.color"
-                        [style.height.%]="barHeight(item.value)"
-                        [class.zero-bar]="item.value === 0"
-                        [attr.aria-label]="
-                          item.label + ': ' + peso(item.value)
-                        "
-                        tabindex="0"
-                      >
-                        <span class="bar-tooltip">
-                          {{ item.label }}:
-                          {{ peso(item.value) }}
-                        </span>
-                      </div>
-                    </div>
-
-                    <span class="bar-label">
-                      {{ item.short }}
-                    </span>
-                  </div>
-                }
-              </div>
-            </div>
-          </div>
-
-          <div class="chart-legend">
-            @for (item of chartData(); track item.label) {
-              <div class="legend-item">
-                <span
-                  class="legend-dot"
-                  [class]="item.color"
-                ></span>
-
-                <span>{{ item.label }}</span>
-              </div>
-            }
-          </div>
+          <dg-bar-chart [items]="shiftBars()" ariaLabel="Resumen financiero del turno" />
 
         } @else {
           <div class="empty-state chart-empty">
@@ -397,7 +338,7 @@
 
               <strong>
                 @if (balance()) {
-                  {{ peso(expectedCash()) }}
+                  <dg-animated-number [value]="expectedCash()" format="currency" />
                 } @else {
                   —
                 }
@@ -505,7 +446,7 @@
       </div>
     </header>
 
-    <div class="quick-grid">
+    <div class="quick-grid dg-stagger">
       @for (n of links(); track n.path) {
         <a
           class="quick-card"
