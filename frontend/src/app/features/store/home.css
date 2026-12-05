@@ -3,8 +3,8 @@
   display: block;
   min-width: 0;
 
-  --dashboard-blue: #2563eb;
-  --dashboard-green: #16a34a;
+  --dashboard-blue: var(--primary);
+  --dashboard-green: var(--positive);
   --dashboard-radius: 15px;
   --dashboard-gap: 20px;
 }
@@ -141,7 +141,7 @@
   border-radius: 10px;
 
   background: var(--dashboard-blue);
-  color: #ffffff;
+  color: var(--primary-foreground);
 
   font-size: 0.82rem;
   font-weight: 600;
@@ -154,7 +154,7 @@
 }
 
 .primary-action:hover {
-  background: #1d4ed8;
+  background: var(--primary-hover);
 }
 
 .primary-action:active {
@@ -200,8 +200,8 @@
 }
 
 .error-feedback {
-  border-color: #ef444455;
-  color: #ef4444;
+  border-color: color-mix(in srgb, var(--negative) 35%, var(--border));
+  color: var(--negative);
 }
 
 .loading-indicator {
@@ -540,19 +540,19 @@
 }
 
 .fund {
-  background: #94a3b8;
+  background: var(--border-strong);
 }
 
 .sales {
-  background: #2563eb;
+  background: var(--primary);
 }
 
 .refunds {
-  background: #f87171;
+  background: var(--negative);
 }
 
 .cash {
-  background: #60a5fa;
+  background: var(--accent);
 }
 
 .bar-label {
@@ -815,7 +815,7 @@
 .quick-card:hover {
   transform: translateY(-3px);
 
-  border-color: #2563eb70;
+  border-color: var(--accent);
 
   box-shadow: 0 6px 18px #00000008;
 }
@@ -880,27 +880,27 @@
   border-color: transparent;
 
   background: var(--dashboard-blue);
-  color: #ffffff;
+  color: var(--primary-foreground);
 }
 
 .quick-primary:hover {
-  background: #1d4ed8;
+  background: var(--primary-hover);
 }
 
 .quick-primary .quick-icon {
   border-color: #ffffff30;
 
   background: #ffffff20;
-  color: #ffffff;
+  color: var(--primary-foreground);
 }
 
 .quick-primary .quick-content strong,
 .quick-primary .quick-arrow {
-  color: #ffffff;
+  color: var(--primary-foreground);
 }
 
 .quick-primary .quick-content span {
-  color: #dbeafe;
+  color: color-mix(in srgb, var(--primary-foreground) 78%, transparent);
 }
 
 /* PEDIDOS */
@@ -1017,13 +1017,13 @@
 }
 
 .order-status.info {
-  background: #3b82f620;
+  background: var(--soft-accent);
   color: var(--accent);
 }
 
 .order-status.danger {
   background: #ef444418;
-  color: #ef4444;
+  color: var(--negative);
 }
 
 .order-total {
@@ -1134,7 +1134,7 @@ button:focus-visible,
 }
 
 .quick-primary:focus-visible {
-  outline-color: #60a5fa;
+  outline-color: var(--ring);
 }
 
 .visually-hidden {

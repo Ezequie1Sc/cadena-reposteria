@@ -1,148 +1,169 @@
-<section class="work">
-
+<section class="work orders-page">
   @if (error()) {
-    <p class="notice" role="alert">{{ error() }}</p>
+    <p class="alert-error" role="alert">{{ error() }}</p>
   }
   @if (busy()) {
-    <p role="status">Consultando pedido…</p>
+    <p class="orders-status" role="status">Consultando pedido…</p>
   }
   @if (notice()) {
-    <p role="status">{{ notice() }}</p>
+    <p class="notice" role="status">{{ notice() }}</p>
   }
+
   @if (selected(); as r) {
-    <article class="panel">
-      <div class="line">
-        <h2>{{ r.folio }}</h2>
-        <button class="btn" [disabled]="busy()" (click)="refresh()">Volver a la lista</button>
-      </div>
-      <p>
-        {{ r.modalidad }} · Estado del pedido <strong>{{ r.estado }}</strong>
-      </p>
-      <p>
-        {{ r.metodo }} · Estado del pago <strong>{{ r.estado_pago }}</strong>
-      </p>
-      @for (l of r.productos; track l.producto_id) {
-        <div class="line">
-          {{ l.nombre }} <strong>× {{ l.cantidad }}</strong>
+    <article class="panel order-detail">
+      <header class="order-detail-head">
+        <div>
+          <p class="eyebrow">{{ r.modalidad }}</p>
+          <h2>{{ r.folio }}</h2>
         </div>
-      }
-      <p>Envío {{ peso(r.envio) }} · Total {{ peso(r.total) }}</p>
-      @if (r.domicilio; as d) {
-        <h2>Datos de entrega</h2>
-        <p>{{ d['destinatario'] }} · {{ d['telefono'] }}</p>
-        <p>
-          {{ d['calle'] }} {{ d['exterior'] }} {{ d['interior'] }}, {{ d['colonia'] }},
-          {{ d['municipio'] }} {{ d['codigo_postal'] }}
-        </p>
-        <p>{{ d['referencias'] }}</p>
-      }
+        <div class="actions">
+          <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
+          <dg-badge [tone]="statusTone(r.estado_pago)">{{ r.metodo }} · {{ r.estado_pago }}</dg-badge>
+          <button type="button" class="btn" [disabled]="busy()" (click)="refresh()">
+            ← Volver a la lista
+          </button>
+        </div>
+      </header>
+
+      <div class="order-grid">
+        <div class="order-card">
+          <h3>Artículos del pedido</h3>
+          <div class="order-items">
+            @for (l of r.productos; track l.producto_id) {
+              <div class="order-item-row">
+                <span>{{ l.nombre }}</span>
+                <dg-badge tone="neutral">× {{ l.cantidad }}</dg-badge>
+              </div>
+            }
+          </div>
+          <div class="order-totals">
+            <span>Envío: {{ peso(r.envio) }}</span>
+            <strong>Total: {{ peso(r.total) }}</strong>
+          </div>
+        </div>
+
+        @if (r.domicilio; as d) {
+          <div class="order-card">
+            <h3>Datos de entrega</h3>
+            <p class="delivery-name">{{ d['destinatario'] }} · {{ d['telefono'] }}</p>
+            <p class="muted">
+              {{ d['calle'] }} {{ d['exterior'] }} {{ d['interior'] }}, {{ d['colonia'] }},
+              {{ d['municipio'] }} {{ d['codigo_postal'] }}
+            </p>
+            @if (d['referencias']) {
+              <p class="delivery-ref">{{ d['referencias'] }}</p>
+            }
+          </div>
+        }
+      </div>
+
       @if (states(r).length) {
-        <form class="flow" (ngSubmit)="act('state')" ngNativeValidate>
-          <label
-            >Siguiente estado<select [disabled]="busy()" required name="state" [(ngModel)]="state">
+        <form class="order-action-bar" (ngSubmit)="act('state')" ngNativeValidate>
+          <label class="field">
+            Siguiente estado
+            <select [disabled]="busy()" required name="state" [(ngModel)]="state">
               <option value="">Selecciona</option>
               @for (s of states(r); track s) {
                 <option>{{ s }}</option>
               }
-            </select></label
-          >
+            </select>
+          </label>
           @if (state === 'CANCELADO' || state === 'ENTREGA_FALLIDA') {
-            <label
-              >Motivo<input
-                required
-                name="reason"
-                minlength="3"
-                maxlength="250"
-                [(ngModel)]="reason"
-            /></label>
+            <label class="field">
+              Motivo
+              <input required name="reason" minlength="3" maxlength="250" [(ngModel)]="reason" />
+            </label>
           }
           @if (courier && state === 'ENTREGADO' && r.metodo === 'CONTRA_ENTREGA') {
-            <label
-              >Efectivo recibido<input
-                name="cash"
-                required
-                pattern="[0-9]+([.][0-9]{1,2})?"
-                [(ngModel)]="received"
-            /></label>
+            <label class="field">
+              Efectivo recibido
+              <input name="cash" required pattern="[0-9]+([.][0-9]{1,2})?" [(ngModel)]="received" />
+            </label>
           }
           <button class="btn btn-primary" [disabled]="busy()">Actualizar estado</button>
         </form>
       }
-      @if (
-        !courier &&
-        r.modalidad === 'DOMICILIO' &&
-        r.estado !== 'ENTREGADO' &&
-        r.estado !== 'CANCELADO'
-      ) {
-        <form class="flow" ngNativeValidate (ngSubmit)="act('assign')">
-          <label
-            >ID del empleado repartidor<input
-              name="employee"
-              required
-              type="number"
-              min="1"
-              [(ngModel)]="employee" /></label
-          ><button class="btn" [disabled]="busy()">Asignar repartidor</button>
+
+      @if (!courier && r.modalidad === 'DOMICILIO' && r.estado !== 'ENTREGADO' && r.estado !== 'CANCELADO') {
+        <form class="order-action-bar" ngNativeValidate (ngSubmit)="act('assign')">
+          <label class="field">
+            ID del empleado repartidor
+            <input name="employee" required type="number" min="1" [(ngModel)]="employee" />
+          </label>
+          <button class="btn" [disabled]="busy()">Asignar repartidor</button>
         </form>
       }
+
       @if (auth.isAdmin() && r.metodo === 'CONTRA_ENTREGA' && r.estado === 'ENTREGADO') {
-        <form class="flow" ngNativeValidate (ngSubmit)="act('settle')">
-          <label
-            >Turno de caja abierto<input
-              name="shift"
-              type="number"
-              required
-              min="1"
-              [(ngModel)]="shift" /></label
-          ><label
-            >Referencia de recepción<input
-              name="reference"
-              required
-              [(ngModel)]="reference" /></label
-          ><button class="btn" [disabled]="busy()">Conciliar efectivo</button>
+        <form class="order-action-bar" ngNativeValidate (ngSubmit)="act('settle')">
+          <label class="field">
+            Turno de caja abierto
+            <input name="shift" type="number" required min="1" [(ngModel)]="shift" />
+          </label>
+          <label class="field">
+            Referencia de recepción
+            <input name="reference" required [(ngModel)]="reference" />
+          </label>
+          <button class="btn" [disabled]="busy()">Conciliar efectivo</button>
         </form>
       }
-      <h2>Historial de estados</h2>
-      @for (e of r.historial; track $index) {
-        <div class="line">
-          {{ e.estado }} <small>{{ e.created_at }}</small>
-        </div>
-      }
+
+      <div class="order-timeline">
+        <h3>Historial de estados</h3>
+        @for (e of r.historial; track $index) {
+          <div class="timeline-row">
+            <span class="timeline-dot" aria-hidden="true"></span>
+            <strong>{{ e.estado }}</strong>
+            <small>{{ e.created_at }}</small>
+          </div>
+        }
+      </div>
+
       @if (r.ticket_id && !courier) {
-        <button class="btn" (click)="print(r.ticket_id)">Imprimir ticket</button>
+        <div>
+          <button type="button" class="btn" (click)="print(r.ticket_id)">Imprimir ticket</button>
+        </div>
       }
     </article>
   } @else {
-    <article class="panel">
-      <div class="line">
-        <h2>{{ courier ? 'Entregas asignadas' : 'Pedidos disponibles' }}</h2>
-        <button class="btn" [disabled]="busy()" (click)="refresh()">Actualizar</button>
+    <article class="panel orders-list-panel">
+      <header class="order-detail-head">
+        <div>
+          <p class="eyebrow">Operación</p>
+          <h2>{{ courier ? 'Entregas asignadas' : 'Pedidos disponibles' }}</h2>
+        </div>
+        <button type="button" class="btn" [disabled]="busy()" (click)="refresh()">Actualizar</button>
+      </header>
+
+      <div class="order-list dg-stagger">
+        @if (courier) {
+          @for (r of assigned(); track r.pedido_id) {
+            <button type="button" class="order-row-btn" (click)="choose(r)">
+              <strong>{{ r.folio }}</strong>
+              <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
+              <strong class="order-row-total">{{ peso(r.total) }}</strong>
+            </button>
+          } @empty {
+            <p class="muted">Sin entregas en esta página.</p>
+          }
+        } @else {
+          @for (r of orders(); track r.id) {
+            <button type="button" class="order-row-btn" [disabled]="busy()" (click)="detail(r.id)">
+              <strong>{{ r.numero_pedido }}</strong>
+              <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
+              <strong class="order-row-total">{{ peso(r.total) }}</strong>
+            </button>
+          } @empty {
+            <p class="muted">Sin pedidos en esta página.</p>
+          }
+        }
       </div>
-      @if (courier) {
-        @for (r of assigned(); track r.pedido_id) {
-          <button class="line" (click)="choose(r)">
-            {{ r.folio }} · {{ r.estado }} <strong>{{ peso(r.total) }}</strong>
-          </button>
-        } @empty {
-          <p>Sin entregas en esta página.</p>
-        }
-      } @else {
-        @for (r of orders(); track r.id) {
-          <button class="line" [disabled]="busy()" (click)="detail(r.id)">
-            {{ r.numero_pedido }} · {{ r.estado }} <strong>{{ peso(r.total) }}</strong>
-          </button>
-        } @empty {
-          <p>Sin pedidos en esta página.</p>
-        }
-      }
+
       <div class="actions">
-        <button
-          class="btn"
-          [disabled]="busy() || !offset"
-          (click)="offset = offset - 20; refresh()"
-        >
-          Anterior</button
-        ><button class="btn" [disabled]="busy() || !more" (click)="offset = offset + 20; refresh()">
+        <button type="button" class="btn" [disabled]="busy() || !offset" (click)="offset = offset - 20; refresh()">
+          Anterior
+        </button>
+        <button type="button" class="btn" [disabled]="busy() || !more" (click)="offset = offset + 20; refresh()">
           Siguiente
         </button>
       </div>

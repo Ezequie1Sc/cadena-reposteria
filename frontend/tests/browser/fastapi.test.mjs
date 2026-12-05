@@ -350,12 +350,12 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   async function advanceStore(phase) {
     await advance(phase);
     await page
-      .locator('p')
-      .filter({ hasText: 'Estado del pedido' })
+      .locator('.order-detail-head dg-badge')
       .getByText(phase, { exact: true })
       .waitFor();
   }
   for (const phase of ['PREPARANDO', 'LISTO_PARA_RECOGER', 'ENTREGADO']) await advanceStore(phase);
+  await capture('17-pedido');
   assert.ok(
     (await call('/movil/pedidos/' + order.pedido_id, 'GET', undefined, clientToken)).ticket_id,
   );
