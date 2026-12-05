@@ -42,3 +42,39 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+/.dg-frontend-recovery/
+
+/test-results/
+/playwright-report/
+/.dg-recovery/
+.env
+.env.*
+!.env.example
+*.log
+
+# Local documentation, evidence and recovery
+*.[mM][dD]
+/docs/
+/evidence/
+/screenshots/
+/recovery/
+/tests/browser/capture-all.mjs
+*.patch
+*.diff
+
+# Local reports, caches and deployment metadata
+/blob-report/
+/test-output/
+/.vercel/
+
+# Local credentials and private environment files
+*.env
+*.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+/credentials/
+/secrets/
