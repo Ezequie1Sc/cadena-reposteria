@@ -5,69 +5,214 @@
   font-display: swap;
   src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
 }
-:root {
+
+/* ==========================================================================
+   DULCEGESTIÓN V4.3 — SISTEMA GLOBAL DE TRES TEMAS COMPLETOS
+   1. Light (predeterminado): Monocromático Vercel / Geist (#FAFAFA / #FFFFFF / #171717)
+   2. Dark: Obsidiana premium (#09090B / #111113 / #18181B / #FAFAFA)
+   3. Cocoa: Identidad integral café/crema/caramelo (#F0E7DC / #38251C / #FFF8EE / #422C20)
+   ========================================================================== */
+
+:root,
+:root[data-theme='light'] {
   color-scheme: light;
-  --background: #fff;
-  --surface: #fff;
-  --surface-soft: #fafafa;
-  --text: #09090b;
-  --muted: #52525b;
-  --border: #e4e4e7;
-  --border-strong: #a1a1aa;
-  --accent: #52525b;
-  --primary: #09090b;
-  --primary-hover: #27272a;
+
+  /* Superficies y texto */
+  --background: #fafafa;
+  --surface: #ffffff;
+  --surface-soft: #f4f4f5;
+  --surface-hover: #ececef;
+  --text: #171717;
+  --muted: #6e6e73;
+  --border: #e5e5e5;
+  --border-strong: #c8c8cc;
+
+  /* Acciones y acentos */
+  --primary: #171717;
+  --primary-hover: #2e2e32;
+  --primary-foreground: #ffffff;
+  --accent: #171717;
   --soft-accent: #f4f4f5;
-  --positive: #166534;
-  --negative: #991b1b;
-  --warning: #854d0e;
-  --radius: 9px;
-  --shadow: 0 1px 2px #00000006;
-  font-family: 'Geist Variable', system-ui, sans-serif;
+  --ring: #171717;
+
+  /* Estados semánticos (WCAG 2.2 AA) */
+  --positive: #15803d;
+  --positive-soft: #ecfdf5;
+  --negative: #b91c1c;
+  --negative-soft: #fef2f2;
+  --warning: #a16207;
+  --warning-soft: #fefce8;
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
+
+  /* Navegación / Shell */
+  --rail: #ffffff;
+  --rail-surface: #f4f4f5;
+  --rail-text: #171717;
+  --rail-muted: #6e6e73;
+  --rail-border: #e5e5e5;
+  --rail-active: #171717;
+  --rail-active-text: #ffffff;
+  --rail-indicator: #171717;
+  --topbar: #ffffff;
+
+  /* Paleta de gráficas (5 series semánticas) */
+  --chart-1: #171717;
+  --chart-2: #52525b;
+  --chart-3: #71717a;
+  --chart-4: #a1a1aa;
+  --chart-5: #d4d4d8;
+  --chart-grid: #ececef;
+
+  /* Escala de radios */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  /* Elevación sutil */
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow: 0 1px 3px rgb(0 0 0 / 6%), 0 1px 2px rgb(0 0 0 / 3%);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 8%), 0 2px 6px rgb(0 0 0 / 4%);
+  --shadow-lg: 0 20px 50px rgb(0 0 0 / 14%), 0 4px 14px rgb(0 0 0 / 6%);
+
+  /* Motion Design Tokens */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-decel: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-micro: 150ms;
+  --dur-control: 210ms;
+  --dur-dialog: 260ms;
+  --dur-page: 320ms;
+  --dur-chart: 620ms;
+  --duration-fast: var(--dur-micro);
+  --duration-base: var(--dur-control);
+
+  /* Tipografía */
+  --font-sans: 'Geist Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
 }
+
+/* TEMA 2: DARK — Obsidiana minimalista */
 :root[data-theme='dark'] {
   color-scheme: dark;
+
   --background: #09090b;
   --surface: #18181b;
-  --surface-soft: #202023;
-  --soft-accent: #27272a;
+  --surface-soft: #222226;
+  --surface-hover: #27272a;
   --text: #fafafa;
   --muted: #a1a1aa;
-  --border: #3f3f46;
-  --border-strong: #71717a;
+  --border: #27272a;
+  --border-strong: #3f3f46;
+
   --primary: #fafafa;
-  --primary-hover: #d4d4d8;
-  --positive: #86efac;
-  --negative: #fca5a5;
-  --warning: #fcd34d;
+  --primary-hover: #e4e4e7;
+  --primary-foreground: #09090b;
+  --accent: #fafafa;
+  --soft-accent: #27272a;
+  --ring: #a1a1aa;
+
+  --positive: #4ade80;
+  --positive-soft: #0c2617;
+  --negative: #f87171;
+  --negative-soft: #2c1215;
+  --warning: #fbbf24;
+  --warning-soft: #2a200d;
+  --info: #60a5fa;
+  --info-soft: #122036;
+
+  --rail: #111113;
+  --rail-surface: #1d1d21;
+  --rail-text: #fafafa;
+  --rail-muted: #a1a1aa;
+  --rail-border: #27272a;
+  --rail-active: #fafafa;
+  --rail-active-text: #09090b;
+  --rail-indicator: #fafafa;
+  --topbar: #111113;
+
+  --chart-1: #fafafa;
+  --chart-2: #a1a1aa;
+  --chart-3: #71717a;
+  --chart-4: #52525b;
+  --chart-5: #3f3f46;
+  --chart-grid: #232327;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 30%);
+  --shadow: 0 2px 6px rgb(0 0 0 / 35%);
+  --shadow-md: 0 10px 28px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 24px 60px rgb(0 0 0 / 60%);
 }
-:root {
-  --background: #f8fafc;
-  --surface-soft: #f1f5f9;
-  --text: #0f172a;
-  --muted: #475569;
-  --border: #e2e8f0;
-  --border-strong: #94a3b8;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --soft-accent: #dbeafe;
-  --accent: #1d4ed8;
-  --rail: #2563eb;
-  --rail-active: #1e40af;
-  --topbar: #fff;
+
+/* TEMA 3: COCOA — Identidad completa Café, Crema y Caramelo (V4.3) */
+:root[data-theme='cocoa'] {
+  color-scheme: light;
+
+  --background: #f0e7dc;
+  --surface: #fff8ee;
+  --surface-soft: #eadccc;
+  --surface-hover: #e1d0bc;
+  --text: #422c20;
+  --muted: #705746;
+  --border: #d8c3ad;
+  --border-strong: #bfa388;
+
+  --primary: #79513a;
+  --primary-hover: #5e3e2c;
+  --primary-foreground: #fff8ee;
+  --accent: #79513a;
+  --soft-accent: #eadccc;
+  --ring: #79513a;
+
+  --positive: #1f6845;
+  --positive-soft: #e3f2e8;
+  --negative: #a13127;
+  --negative-soft: #fbeae7;
+  --warning: #8c5512;
+  --warning-soft: #faefd9;
+  --info: #375773;
+  --info-soft: #e6eff5;
+
+  --rail: #38251c;
+  --rail-surface: #4a3226;
+  --rail-text: #faf1e6;
+  --rail-muted: #d6c2b0;
+  --rail-border: #4e362a;
+  --rail-active: #79513a;
+  --rail-active-text: #fff8ee;
+  --rail-indicator: #d4a373;
+  --topbar: #faf1e6;
+
+  --chart-1: #79513a;
+  --chart-2: #38251c;
+  --chart-3: #b68b65;
+  --chart-4: #5e3e2c;
+  --chart-5: #d4a373;
+  --chart-grid: #dfcebc;
+
+  --shadow-xs: 0 1px 2px rgb(56 37 28 / 7%);
+  --shadow: 0 2px 6px rgb(56 37 28 / 8%), 0 1px 2px rgb(56 37 28 / 4%);
+  --shadow-md: 0 8px 24px rgb(56 37 28 / 11%), 0 2px 6px rgb(56 37 28 / 5%);
+  --shadow-lg: 0 20px 50px rgb(56 37 28 / 18%), 0 4px 14px rgb(56 37 28 / 8%);
 }
-:root[data-theme='dark'] {
-  --background: #121212;
-  --surface: #1c1c1f;
-  --surface-soft: #27272a;
-  --border: #303036;
-  --soft-accent: #20304b;
-  --text: #fafafa;
-  --muted: #d4d4d8;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --accent: #93c5fd;
-  --rail: #18181b;
-  --rail-active: #283a57;
-  --topbar: #18181b;
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-soft: var(--surface-soft);
+  --color-foreground: var(--text);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-sans);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius-lg);
 }
