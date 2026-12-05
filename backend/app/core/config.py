@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     correo_remitente: str | None = None
     portal_url: str | None = None
     supabase_storage_key: str | None = Field(default=None, repr=False)
+    image_webp_quality: int = Field(85, ge=1, le=100)
+    image_output_max_bytes: int = Field(5 * 1024 * 1024, ge=1, le=10 * 1024 * 1024)
     app_name: str = "Sistema de Gestión de Repostería"
     app_env: Literal["development", "test", "staging", "production"] = "development"
     debug: bool = False
