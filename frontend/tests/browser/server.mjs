@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 export async function frontendServer() {
-  const root = resolve('dist/dulcegestion-web/browser');
+  const root = resolve(process.env.DG_TEST_BUILD ?? 'dist/dulcegestion-web/browser');
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');

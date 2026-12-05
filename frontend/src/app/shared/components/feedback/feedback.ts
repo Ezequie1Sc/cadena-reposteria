@@ -1,8 +1,9 @@
-import { Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { NavIcon } from '../icon/icon';
 
 @Component({
   selector: 'dg-skeleton',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: ` <div
     class="skeleton"
     [attr.data-shape]="shape()"
@@ -32,10 +33,15 @@ import { NavIcon } from '../icon/icon';
         border-bottom: 1px solid var(--border);
       }
       i {
-        border-radius: 5px;
-        height: 0.8rem;
+        border-radius: var(--radius-xs);
+        height: 0.78rem;
         width: 30%;
-        background: linear-gradient(100deg, #eee8e1 25%, #f8f5f1 44%, #eee8e1 65%);
+        background: linear-gradient(
+          100deg,
+          var(--surface-soft) 25%,
+          var(--surface-hover) 44%,
+          var(--surface-soft) 65%
+        );
         background-size: 220% 100%;
         animation: sweep 1.4s infinite;
       }
@@ -53,7 +59,7 @@ import { NavIcon } from '../icon/icon';
       [data-shape='dashboard'] div,
       [data-shape='detail'] div {
         border: 1px solid var(--border);
-        border-radius: 12px;
+        border-radius: var(--radius-lg);
         padding: 16px;
         flex-flow: column;
         align-items: start;
@@ -107,11 +113,14 @@ export class Skeleton {
   readonly shape = input<'table' | 'cards' | 'dashboard' | 'detail' | 'filter' | 'chart'>('table');
   readonly lines = [0, 1, 2, 3];
 }
+
 @Component({
   selector: 'dg-empty',
   imports: [NavIcon],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<div class="blank">
-    <dg-icon [name]="icon()" [size]="26" /><strong>{{ title() }}</strong>
+    <span class="blank-icon"><dg-icon [name]="icon()" [size]="24" /></span>
+    <strong>{{ title() }}</strong>
     <p>{{ description() }}</p>
     <ng-content />
   </div>`,
@@ -121,19 +130,31 @@ export class Skeleton {
         display: grid;
         justify-items: center;
         text-align: center;
-        padding: 32px 12px;
-        gap: 7px;
+        padding: 36px 16px;
+        gap: 8px;
       }
-      .blank dg-icon {
-        color: #835d44;
-        background: #f5eae0;
-        border-radius: 14px;
-        padding: 12px;
+      .blank-icon {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        color: var(--accent);
+        background: var(--soft-accent);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        margin-bottom: 4px;
+      }
+      .blank strong {
+        color: var(--text);
+        font-size: 0.94rem;
+        font-weight: 620;
       }
       .blank p {
         color: var(--muted);
         margin: 0;
-        font-size: 0.88rem;
+        max-width: 340px;
+        font-size: 0.85rem;
+        line-height: 1.5;
       }
     `,
   ],
