@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { StorePage, Shift, Named } from './common';
+import { AnimatedNumber } from '../../shared/charts/animated-number';
 
 interface Move {
   id: number;
@@ -36,7 +37,7 @@ type CashModal = 'income' | 'withdrawal' | 'close' | null;
 type CashTab = 'movements' | 'history';
 
 @Component({
-  imports: [FormsModule],
+  imports: [FormsModule, AnimatedNumber],
   templateUrl: './cash.html',
   styleUrl: './cash.css',
 })
@@ -68,6 +69,7 @@ export class Cash extends StorePage {
   type = 'INGRESO';
 
   offset = 0;
+  numeric(v: string | number | null | undefined): number { return Number(v) || 0; }
   boxOffset = 0;
   moveOffset = 0;
 

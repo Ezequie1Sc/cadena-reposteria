@@ -237,7 +237,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     }
     await page.getByRole('button', { name: /^Cobrar/ }).click();
     await page.getByLabel('Efectivo recibido').fill('50.00');
-    await page.getByText('Cambio a entregar', { exact: true }).locator('../..').getByText(/20.00/).waitFor();
+    await page.locator('.change-banner').getByText(/20\.00/).waitFor();
     if (!i) await capture('13-cobro');
     const button = page.getByRole('button', { name: 'Confirmar cobro' });
     if (!i) {
@@ -247,7 +247,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
       });
       await page.getByRole('button', { name: 'Recuperar cobro', exact: true }).click();
     } else await button.click();
-    await page.getByRole('heading', { name: '¡Pago confirmado!', exact: true }).waitFor();
+    await page.getByText('¡Pago confirmado!', { exact: true }).waitFor();
 
     const receipt = page.locator('main').getByText(
       /^\s*Ticket\s+TIC-\d+\s*$/,

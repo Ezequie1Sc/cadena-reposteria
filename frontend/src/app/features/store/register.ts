@@ -1,4 +1,3 @@
-
 import { Component, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -24,9 +23,25 @@ import {
   cents,
   currency,
 } from '../employee/point-of-sale/models/pos';
+import {
+  CASH_DENOMINATIONS,
+  addCashDenomination,
+  applyManualTender,
+  emptyTenderState,
+  evaluateTender,
+  formatCentsValue,
+  parseTenderCents,
+  setExactTender,
+  undoCashDenomination,
+  type TenderState,
+} from '../employee/point-of-sale/models/cash-tender';
 
 import { printTicketHtml } from '../commerce/print-ticket';
 import { Item, Named, Shift, StorePage } from './common';
+import { AnimatedNumber } from '../../shared/charts/animated-number';
+import { DgBadge } from '../../shared/ui/badge';
+import { PosStepperComponent } from '../../shared/ui/pos-stepper';
+import { DulceMascotComponent } from '../../shared/components/mascot/dulce-mascot';
 
 interface Basket {
   productos: {
@@ -58,6 +73,7 @@ interface Receipt {
 interface Intent {
   key: string;
   body: Charge;
+  quotedTotal?: string;
 }
 
 interface Held {
@@ -66,11 +82,19 @@ interface Held {
 }
 
 @Component({
-  imports: [FormsModule, RouterLink],
+  imports: [
+    FormsModule,
+    RouterLink,
+    AnimatedNumber,
+    DgBadge,
+    PosStepperComponent,
+    DulceMascotComponent,
+  ],
   templateUrl: './register.html',
   styleUrl: './register.css',
 })
 export class RegisterPage extends StorePage {
+  readonly denominations = CASH_DENOMINATIONS;
 
   // ========================================
   // ESTADO DEL CATÁLOGO Y CAJA
@@ -84,36 +108,37 @@ export class RegisterPage extends StorePage {
   readonly lines = signal<{ p: Item; n: number }[]>([]);
 
   readonly itemCount = computed(() =>
-    this.lines().reduce(
-      (sum, line) => sum + line.n,
-      0,
-    ),
+    this.lines().reduce((sum, line) => sum + line.n, 0),
   );
 
   // ========================================
-  // CÁLCULOS MONETARIOS
+  // CÁLCULOS MONETARIOS Y EFECTIVO ACUMULATIVO
   // ========================================
 
   readonly total = computed(() =>
     this.lines().reduce(
-      (sum, line) =>
-        sum + cents(line.p.precio) * BigInt(line.n),
+      (sum, line) => sum + cents(line.p.precio) * BigInt(line.n),
       0n,
     ),
   );
 
   readonly currency = currency;
+  readonly totalNumber = computed(() => Number(this.total()) / 100);
 
-  readonly received = signal('');
+  readonly tender = signal<TenderState>(emptyTenderState());
+  readonly received = computed(() => this.tender().raw);
+  readonly tenderSummary = computed(() => evaluateTender(this.total(), this.tender()));
+  readonly canUndoCash = computed(() => this.tender().history.length > 0);
+  readonly receivedCents = computed(() => this.tenderSummary().receivedCents);
 
-  readonly change = computed(() =>
-    /^\d{1,10}(\.\d{1,2})?$/.test(this.received())
-      ? cents(this.received()) - this.total()
-      : null,
-  );
+  readonly change = computed(() => {
+    const s = this.tenderSummary();
+    if (!s.valid) return null;
+    return s.receivedCents - this.total();
+  });
 
   // ========================================
-  // ESTADO DE LA OPERACIÓN
+  // ESTADO DE LA OPERACIÓN Y ETAPAS
   // ========================================
 
   readonly pending = signal<Intent | null>(null);
@@ -122,6 +147,39 @@ export class RegisterPage extends StorePage {
   readonly loading = signal(true);
   readonly catalogError = signal('');
   readonly blocked = signal(false);
+
+  readonly currentStep = computed<1 | 2 | 3>(() => {
+    if (this.ticket()) return 3;
+    if (this.paying() || this.pending()) return 2;
+    return 1;
+  });
+
+  readonly stageTitle = computed(() => {
+    switch (this.currentStep()) {
+      case 3:
+        return 'Venta completada';
+      case 2:
+        return 'Finalizar venta';
+      default:
+        return 'Punto de venta';
+    }
+  });
+
+  readonly stageDescription = computed(() => {
+    switch (this.currentStep()) {
+      case 3:
+        return 'Consulta el comprobante y finaliza la operación.';
+      case 2:
+        return 'Selecciona el método de pago y confirma el cobro.';
+      default:
+        return 'Selecciona los productos que deseas agregar a la venta.';
+    }
+  });
+
+  readonly pendingAmountDisplay = computed(() => {
+    const op = this.pending();
+    return op?.quotedTotal ? this.peso(op.quotedTotal) : null;
+  });
 
   readonly key =
     'dg.sale.v32.' +
@@ -136,23 +194,16 @@ export class RegisterPage extends StorePage {
   readonly held = signal<Held[]>([]);
   readonly heldId = signal<number | null>(null);
   readonly heldVisible = signal(false);
-
   heldOffset = 0;
 
   // ========================================
-  // FOTOGRAFÍAS
+  // FOTOGRAFÍAS Y FILTROS
   // ========================================
 
   readonly photos = true;
-
   readonly images = signal<Record<number, string>>({});
 
-  // ========================================
-  // FILTROS
-  // ========================================
-
   private filters = new Subject<number>();
-
   query = '';
   category = '';
   offset = 0;
@@ -164,10 +215,6 @@ export class RegisterPage extends StorePage {
   method = 'EFECTIVO';
   reference = '';
   verified = false;
-
-  // ========================================
-  // CONSTRUCTOR
-  // ========================================
 
   constructor() {
     super();
@@ -185,7 +232,6 @@ export class RegisterPage extends StorePage {
                   limit: 24,
                   offset: this.offset,
                 }),
-
                 pictures: this.api
                   .read$<{
                     productos: {
@@ -198,20 +244,14 @@ export class RegisterPage extends StorePage {
                     limit: 24,
                     offset: this.offset,
                   })
-                  .pipe(
-                    catchError(() =>
-                      of({ productos: [] }),
-                    ),
-                  ),
+                  .pipe(catchError(() => of({ productos: [] }))),
               }),
             ),
-
             map(({ rows, pictures }) => ({
               rows,
               pictures: pictures.productos,
               error: '',
             })),
-
             catchError((e) =>
               of({
                 rows: [] as Item[],
@@ -221,25 +261,15 @@ export class RegisterPage extends StorePage {
             ),
           ),
         ),
-
         takeUntilDestroyed(),
       )
       .subscribe((result) => {
-
-        // Conserva las imágenes previamente cargadas
-        // para que no desaparezcan del carrito al filtrar.
-
         this.images.update((previous) => ({
           ...previous,
           ...Object.fromEntries(
             result.pictures
-              .filter((product) =>
-                product.imagen_url?.startsWith('https://'),
-              )
-              .map((product) => [
-                product.id,
-                product.imagen_url!,
-              ]),
+              .filter((product) => product.imagen_url?.startsWith('https://'))
+              .map((product) => [product.id, product.imagen_url!]),
           ),
         }));
 
@@ -249,82 +279,63 @@ export class RegisterPage extends StorePage {
       });
   }
 
-  // ========================================
-  // INICIALIZACIÓN
-  // ========================================
-
   ngOnInit() {
     try {
       const raw = sessionStorage.getItem(this.key);
-
       if (raw) {
         const operation: Intent = JSON.parse(raw);
-
         if (
-          !operation.key ||
-          (
-            !operation.body?.compra?.productos?.length &&
-            !operation.body?.carrito_id
-          )
+          typeof operation.key !== 'string' ||
+          !operation.key.trim() ||
+          (!operation.body?.compra?.productos?.length && !operation.body?.carrito_id)
         ) {
           throw Error();
         }
-
+        if (operation.body.metodo === 'EFECTIVO') {
+          const received = operation.body.efectivo_recibido;
+          const quoted = operation.quotedTotal;
+          const receivedCents = typeof received === 'string' ? parseTenderCents(received) : null;
+          const quotedCents = typeof quoted === 'string' ? parseTenderCents(quoted) : null;
+          if (
+            receivedCents === null ||
+            quotedCents === null ||
+            quotedCents <= 0n ||
+            receivedCents < quotedCents
+          ) {
+            throw Error();
+          }
+        }
         this.pending.set(operation);
       }
-
     } catch {
       this.blocked.set(true);
     }
-
     void this.reload();
   }
 
-  // ========================================
-  // CARGAR INFORMACIÓN DE LA SUCURSAL
-  // ========================================
-
   async reload() {
     this.filter(0, 0);
-
     await this.run(async () => {
-      const [shift, categories, methods] =
-        await Promise.all([
-          this.auth.can('operar_caja')
-            ? this.api.get<Shift | null>(
-                '/pos/sesiones/activa',
-              )
-            : null,
-
-          this.api.get<Named[]>('/pos/categorias'),
-
-          this.api.get<Method[]>('/pagos/metodos'),
-        ]);
+      const [shift, categories, methods] = await Promise.all([
+        this.auth.can('operar_caja')
+          ? this.api.get<Shift | null>('/pos/sesiones/activa')
+          : null,
+        this.api.get<Named[]>('/pos/categorias'),
+        this.api.get<Method[]>('/pagos/metodos'),
+      ]);
 
       this.shift.set(shift);
       this.categories.set(categories);
-
       this.methods.set(
         methods.filter((method) =>
-          ['EFECTIVO', 'TARJETA', 'SPEI'].includes(
-            method.codigo,
-          ),
+          ['EFECTIVO', 'TARJETA', 'SPEI'].includes(method.codigo),
         ),
       );
-
-      if (
-        !this.methods().some(
-          (method) => method.codigo === this.method,
-        )
-      ) {
+      if (!this.methods().some((method) => method.codigo === this.method)) {
         this.method = this.methods()[0]?.codigo ?? '';
       }
     });
   }
-
-  // ========================================
-  // BÚSQUEDA Y FILTROS
-  // ========================================
 
   filter(offset = 0, delay = 250) {
     this.offset = Math.max(0, offset);
@@ -332,39 +343,24 @@ export class RegisterPage extends StorePage {
     this.filters.next(delay);
   }
 
-  // ========================================
-  // CONTROL DE IMÁGENES
-  // ========================================
-
   imageFailed(id: number, url: string) {
     this.images.update((previous) => {
-      if (previous[id] !== url) {
-        return previous;
-      }
-
+      if (previous[id] !== url) return previous;
       const next = { ...previous };
-
       delete next[id];
-
       return next;
     });
   }
 
-  // ========================================
-  // CANTIDAD DE PRODUCTOS
-  // ========================================
-
-  qty(id: number) {
-    return (
-      this.lines().find(
-        (line) => line.p.id === id,
-      )?.n ?? 0
-    );
+  stockStatus(cantidad: number): 'out' | 'low' | 'ok' {
+    if (cantidad <= 0) return 'out';
+    if (cantidad <= 5) return 'low';
+    return 'ok';
   }
 
-  // ========================================
-  // AGREGAR, QUITAR Y ELIMINAR
-  // ========================================
+  qty(id: number) {
+    return this.lines().find((line) => line.p.id === id)?.n ?? 0;
+  }
 
   adjust(product: Item, step: number) {
     if (
@@ -378,137 +374,88 @@ export class RegisterPage extends StorePage {
     }
 
     const quantity = this.qty(product.id) + step;
-
-    if (
-      quantity < 0 ||
-      quantity > product.cantidad
-    ) {
-      return;
-    }
+    if (quantity < 0 || quantity > product.cantidad) return;
 
     this.lines.update((lines) => {
-
-      if (!quantity) {
-        return lines.filter(
-          (line) => line.p.id !== product.id,
-        );
-      }
-
-      if (
-        lines.some(
-          (line) => line.p.id === product.id,
-        )
-      ) {
+      if (!quantity) return lines.filter((line) => line.p.id !== product.id);
+      if (lines.some((line) => line.p.id === product.id)) {
         return lines.map((line) =>
-          line.p.id === product.id
-            ? { p: product, n: quantity }
-            : line,
+          line.p.id === product.id ? { p: product, n: quantity } : line,
         );
       }
-
-      return [
-        ...lines,
-        {
-          p: product,
-          n: quantity,
-        },
-      ];
+      return [...lines, { p: product, n: quantity }];
     });
   }
 
   // ========================================
-  // VALIDAR EL COBRO
+  // CONTROLES ACUMULATIVOS DE EFECTIVO
   // ========================================
+
+  onManualCashInput(raw: string): void {
+    this.tender.set(applyManualTender(raw));
+  }
+
+  addDenomination(pesos: number): void {
+    if (this.busy()) return;
+    this.tender.update((state) => addCashDenomination(state, pesos));
+  }
+
+  undoDenomination(): void {
+    if (this.busy()) return;
+    this.tender.update((state) => undoCashDenomination(state));
+  }
+
+  clearCash(): void {
+    if (this.busy()) return;
+    this.tender.set(emptyTenderState());
+  }
+
+  applyExactCash(): void {
+    if (this.busy()) return;
+    this.tender.set(setExactTender(this.total()));
+  }
 
   valid() {
     return (
       !!this.shift() &&
       this.lines().length > 0 &&
-      this.methods().some(
-        (method) => method.codigo === this.method,
-      ) &&
-      (
-        this.method === 'EFECTIVO'
-          ? (this.change() ?? -1n) >= 0n
-          : this.verified &&
-            this.reference.trim().length >= 3
-      )
+      this.methods().some((method) => method.codigo === this.method) &&
+      (this.method === 'EFECTIVO'
+        ? this.tenderSummary().valid && this.tenderSummary().sufficient
+        : this.verified && this.reference.trim().length >= 3)
     );
   }
 
-  // ========================================
-  // CAMBIO E IMPORTE FALTANTE
-  // ========================================
-
   hasChange(): boolean {
-    const value = this.change();
-
-    return value !== null && value >= 0n;
+    const s = this.tenderSummary();
+    return s.valid && s.sufficient;
   }
 
   hasMissingAmount(): boolean {
-    const value = this.change();
-
-    return value !== null && value < 0n;
+    const s = this.tenderSummary();
+    return s.valid && !s.sufficient && this.total() > 0n;
   }
 
   missingAmount(): bigint {
-    const value = this.change();
-
-    return value !== null && value < 0n
-      ? -value
-      : 0n;
+    return this.tenderSummary().missingCents;
   }
 
-  // ========================================
-  // IMPORTE EXACTO
-  // ========================================
-
-  exactAmount(): string {
-    const total = this.total();
-
-    const pesos = total / 100n;
-
-    const centavos = (total % 100n)
-      .toString()
-      .padStart(2, '0');
-
-    return `${pesos}.${centavos}`;
+  changeAmount(): bigint {
+    return this.tenderSummary().changeCents;
   }
-
-  // ========================================
-  // SUBTOTAL POR PRODUCTO
-  // ========================================
 
   lineTotal(product: Item, quantity: number): string {
-    return this.currency(
-      cents(product.precio) * BigInt(quantity),
-    );
+    return this.currency(cents(product.precio) * BigInt(quantity));
   }
-
-  // ========================================
-  // IMPORTES RÁPIDOS
-  // ========================================
-
-  canUseAmount(amount: number): boolean {
-    return BigInt(amount) * 100n >= this.total();
-  }
-
-  // ========================================
-  // SELECCIONAR MÉTODO DE PAGO
-  // ========================================
 
   selectMethod(code: string) {
     if (
       this.busy() ||
       this.pending() ||
-      !this.methods().some(
-        (method) => method.codigo === code,
-      )
+      !this.methods().some((method) => method.codigo === code)
     ) {
       return;
     }
-
     if (this.method !== code) {
       this.method = code;
       this.reference = '';
@@ -516,62 +463,62 @@ export class RegisterPage extends StorePage {
     }
   }
 
-  // ========================================
-  // PROCESAR O RECUPERAR COBRO
-  // ========================================
+  methodLabel(code: string): string {
+    switch (code) {
+      case 'EFECTIVO':
+        return 'Efectivo';
+      case 'TARJETA':
+        return 'Tarjeta';
+      case 'SPEI':
+        return 'Transferencia';
+      default:
+        return code;
+    }
+  }
+
+  canRecover(): boolean {
+    const operation = this.pending();
+    const user = this.auth.user();
+    const shift = this.shift();
+    return (
+      !this.blocked() &&
+      !!user &&
+      this.key === 'dg.sale.v32.' + user.id + '.' + user.sucursal_id &&
+      this.auth.can('operar_caja') &&
+      !!operation &&
+      !!shift &&
+      shift.id === operation.body.sesion_id
+    );
+  }
 
   async charge() {
-    if (
-      this.blocked() ||
-      (!this.pending() && !this.valid())
-    ) {
-      return;
-    }
+    if (this.pending() ? !this.canRecover() : this.blocked() || !this.valid()) return;
 
     await this.run(async () => {
-
+      const cashPayload = formatCentsValue(this.tenderSummary().receivedCents);
       const operation = this.pending() ?? {
         key: crypto.randomUUID(),
-
+        quotedTotal: formatCentsValue(this.total()),
         body: {
           sesion_id: this.shift()!.id,
-
           ...(this.heldId()
-            ? {
-                carrito_id: this.heldId()!,
-              }
+            ? { carrito_id: this.heldId()! }
             : {
                 compra: {
-                  productos: this.lines().map(
-                    (line) => ({
-                      producto_id: line.p.id,
-                      cantidad: line.n,
-                    }),
-                  ),
+                  productos: this.lines().map((line) => ({
+                    producto_id: line.p.id,
+                    cantidad: line.n,
+                  })),
                 },
               }),
-
           metodo: this.method,
-
           ...(this.method === 'EFECTIVO'
-            ? {
-                efectivo_recibido: this.received(),
-              }
-            : {
-                referencia: this.reference.trim(),
-                verificado: true,
-              }),
+            ? { efectivo_recibido: cashPayload }
+            : { referencia: this.reference.trim(), verificado: true }),
         },
       };
 
-      // Persistir la operación antes de enviarla.
-      // Se conserva la protección contra cobros duplicados.
-
-      sessionStorage.setItem(
-        this.key,
-        JSON.stringify(operation),
-      );
-
+      sessionStorage.setItem(this.key, JSON.stringify(operation));
       this.pending.set(operation);
 
       try {
@@ -580,91 +527,47 @@ export class RegisterPage extends StorePage {
           operation.body,
           operation.key,
         );
-
         this.ticket.set(receipt);
-
         sessionStorage.removeItem(this.key);
-
         this.pending.set(null);
-
       } catch (error) {
-
         if (
           error instanceof HttpErrorResponse &&
-          (
-            [400, 404, 422].includes(error.status) ||
-            (
-              error.status === 409 &&
-              !/idempoten|clave/i.test(
-                String(error.error?.detail),
-              )
-            )
-          )
+          ([400, 404, 422].includes(error.status) ||
+            (error.status === 409 &&
+              !/idempoten|clave/i.test(String(error.error?.detail))))
         ) {
           sessionStorage.removeItem(this.key);
-
           this.pending.set(null);
           this.paying.set(false);
           this.lines.set([]);
           this.heldId.set(null);
-
           this.filter(0, 0);
         }
-
         throw error;
       }
     });
   }
 
-  // ========================================
-  // RUTA DE VENTAS PAUSADAS
-  // ========================================
-
   private get cartPath() {
-    return (
-      '/pos/sesiones/' +
-      this.shift()!.id +
-      '/carritos'
-    );
+    return '/pos/sesiones/' + this.shift()!.id + '/carritos';
   }
 
-  // ========================================
-  // CARGAR VENTAS PAUSADAS
-  // ========================================
-
   async loadHeld(offset = 0) {
-    if (!this.shift()) {
-      return;
-    }
-
+    if (!this.shift()) return;
     this.heldOffset = Math.max(0, offset);
-
     this.held.set(
-      await this.api.get<Held[]>(
-        this.cartPath,
-        {
-          limit: 10,
-          offset: this.heldOffset,
-        },
-      ),
+      await this.api.get<Held[]>(this.cartPath, {
+        limit: 10,
+        offset: this.heldOffset,
+      }),
     );
-
     this.heldVisible.set(true);
   }
 
-  // ========================================
-  // MOSTRAR VENTAS PAUSADAS
-  // ========================================
-
   showHeld(offset = 0) {
-    return this.run(
-      () => this.loadHeld(offset),
-    );
+    return this.run(() => this.loadHeld(offset));
   }
-
-  // ========================================
-  // PAUSAR VENTA ACTUAL
-  // ========================================
 
   hold() {
     if (
@@ -679,35 +582,22 @@ export class RegisterPage extends StorePage {
     }
 
     return this.run(async () => {
-
-      await this.api.post(
-        this.cartPath,
-        {
-          productos: this.lines().map(
-            (line) => ({
-              producto_id: line.p.id,
-              cantidad: line.n,
-            }),
-          ),
-        },
-      );
-
+      await this.api.post(this.cartPath, {
+        productos: this.lines().map((line) => ({
+          producto_id: line.p.id,
+          cantidad: line.n,
+        })),
+      });
       this.lines.set([]);
-      this.received.set('');
+      this.tender.set(emptyTenderState());
       this.reference = '';
       this.verified = false;
-
       this.notice.set(
         'Venta pausada correctamente. Puedes atender a otro cliente.',
       );
-
       await this.loadHeld();
     });
   }
-
-  // ========================================
-  // RECUPERAR VENTA PAUSADA
-  // ========================================
 
   resume(cart: Held) {
     if (
@@ -721,189 +611,96 @@ export class RegisterPage extends StorePage {
     }
 
     return this.run(async () => {
-
-      const fresh = await this.api.get<Held>(
-        this.cartPath + '/' + cart.id,
-      );
-
+      const fresh = await this.api.get<Held>(this.cartPath + '/' + cart.id);
       const lines = await Promise.all(
-        fresh.contenido.productos.map(
-          async (line) => {
-
-            const product = await this.api.get<
-              Item & {
-                imagen_url?: string | null;
-              }
-            >(
-              '/productos/' + line.producto_id,
-            );
-
-            const candidates =
-              await this.api.get<Item[]>(
-                '/pos/catalogo',
-                {
-                  q: product.sku,
-                  agotados: false,
-                  limit: 100,
-                },
-              );
-
-            const item = candidates.find(
-              (candidate) =>
-                candidate.id === line.producto_id,
-            );
-
-            if (
-              !item ||
-              item.cantidad < line.cantidad
-            ) {
-              throw Error(
-                'Existencias insuficientes para recuperar la venta.',
-              );
-            }
-
-            if (
-              product.imagen_url?.startsWith('https://')
-            ) {
-              this.images.update((previous) => ({
-                ...previous,
-                [product.id]: product.imagen_url!,
-              }));
-            }
-
-            return {
-              p: item,
-              n: line.cantidad,
-            };
-          },
-        ),
+        fresh.contenido.productos.map(async (line) => {
+          const product = await this.api.get<
+            Item & { imagen_url?: string | null }
+          >('/productos/' + line.producto_id);
+          const candidates = await this.api.get<Item[]>('/pos/catalogo', {
+            q: product.sku,
+            agotados: false,
+            limit: 100,
+          });
+          const item = candidates.find(
+            (candidate) => candidate.id === line.producto_id,
+          );
+          if (!item || item.cantidad < line.cantidad) {
+            throw Error('Existencias insuficientes para recuperar la venta.');
+          }
+          if (product.imagen_url?.startsWith('https://')) {
+            this.images.update((previous) => ({
+              ...previous,
+              [product.id]: product.imagen_url!,
+            }));
+          }
+          return { p: item, n: line.cantidad };
+        }),
       );
 
       this.lines.set(lines);
       this.heldId.set(cart.id);
       this.heldVisible.set(false);
-
-      this.received.set('');
+      this.tender.set(emptyTenderState());
       this.reference = '';
       this.verified = false;
-
       this.notice.set(
         'Venta recuperada con los precios y existencias actuales.',
       );
     });
   }
 
-  // ========================================
-  // DESCARTAR VENTA PAUSADA
-  // ========================================
-
   discard(cart: Held) {
-    if (
-      !this.shift() ||
-      this.pending() ||
-      cart.id === this.heldId()
-    ) {
-      return;
-    }
+    if (!this.shift() || this.pending() || cart.id === this.heldId()) return;
 
     return this.run(async () => {
-
       const confirmed = await this.dialogs.run(
         'Descartar venta pausada',
-
         'Se descartará la venta #' +
           cart.id +
           '. Esta acción no se puede deshacer.',
-
         async () => {
-          await this.api.remove(
-            this.cartPath + '/' + cart.id,
-          );
+          await this.api.remove(this.cartPath + '/' + cart.id);
         },
       );
-
       if (confirmed) {
         await this.loadHeld();
-
-        this.notice.set(
-          'Venta descartada correctamente.',
-        );
+        this.notice.set('Venta descartada correctamente.');
       }
     });
   }
 
-  // ========================================
-  // VOLVER A PAUSAR UNA VENTA RECUPERADA
-  // ========================================
-
   release() {
-    if (
-      this.busy() ||
-      this.pending() ||
-      this.paying() ||
-      !this.heldId()
-    ) {
+    if (this.busy() || this.pending() || this.paying() || !this.heldId()) {
       return;
     }
-
     this.heldId.set(null);
     this.lines.set([]);
-
-    this.received.set('');
+    this.tender.set(emptyTenderState());
     this.reference = '';
     this.verified = false;
-
-    this.notice.set(
-      'La venta sigue pausada. Puedes recuperarla más tarde.',
-    );
+    this.notice.set('La venta sigue pausada. Puedes recuperarla más tarde.');
   }
 
-  // ========================================
-  // INICIAR NUEVA VENTA
-  // ========================================
-
   next() {
-    if (
-      this.busy() ||
-      this.pending() ||
-      this.blocked()
-    ) {
-      return;
-    }
-
+    if (this.busy() || this.pending() || this.blocked()) return;
     this.heldId.set(null);
     this.heldVisible.set(false);
-
     this.notice.set('');
-
     this.ticket.set(null);
     this.lines.set([]);
-    this.received.set('');
-
+    this.tender.set(emptyTenderState());
     this.reference = '';
     this.verified = false;
-
     this.paying.set(false);
-
     void this.reload();
   }
 
-  // ========================================
-  // IMPRIMIR TICKET
-  // ========================================
-
   print() {
-    if (!this.ticket()) {
-      return;
-    }
-
+    if (!this.ticket()) return;
     return this.run(async () =>
       printTicketHtml(
-        await this.api.html(
-          '/tickets/' +
-            this.ticket()!.id +
-            '/imprimir',
-        ),
+        await this.api.html('/tickets/' + this.ticket()!.id + '/imprimir'),
       ),
     );
   }

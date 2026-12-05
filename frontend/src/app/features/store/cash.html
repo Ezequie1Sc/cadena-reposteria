@@ -370,7 +370,7 @@
 
         <div class="balance-amount">
           @if (expected() !== null) {
-            {{ peso(expected()!) }}
+            <dg-animated-number [value]="numeric(expected())" format="currency" />
           } @else if (s.esperado_cierre !== null) {
             {{ peso(s.esperado_cierre) }}
           } @else {
@@ -388,11 +388,11 @@
 
       </div>
 
-      <div class="metrics-grid">
+      <div class="metrics-grid dg-stagger">
 
         <div class="metric">
           <div class="metric-label">Fondo inicial</div>
-          <strong>{{ peso(s.fondo) }}</strong>
+          <strong><dg-animated-number [value]="numeric(s.fondo)" format="currency" /></strong>
           <small>Efectivo de apertura</small>
         </div>
 
@@ -460,7 +460,7 @@
         <p>Selecciona la operación que necesitas realizar.</p>
       </div>
 
-      <div class="operation-grid">
+      <div class="operation-grid dg-stagger">
 
         <button
           type="button"
