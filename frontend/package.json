@@ -10,7 +10,8 @@
     "test:ui": "node --test tests/browser/interface.test.mjs",
     "test:api": "node --test tests/browser/fastapi.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "start:local": "ng serve --configuration local"
+    "start:local": "ng serve --configuration local",
+    "test:cash": "node --test src/app/features/employee/point-of-sale/tests/cash-tender.test.mjs"
   },
   "private": true,
   "packageManager": "pnpm@11.25.0",
