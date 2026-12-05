@@ -1,10 +1,13 @@
 <section class="page">
-  <header class="page-header"><div aria-hidden="true"></div>
+  <header class="page-header">
+    <div aria-hidden="true"></div>
     <a class="btn" routerLink="/admin/dashboard">Ver resumen general</a>
   </header>
+
   <nav class="report-tabs" aria-label="Tipo de reporte">
     @for (name of types; track name) {
       <button
+        type="button"
         class="btn"
         [class.current]="applied().name === name"
         [attr.aria-pressed]="applied().name === name"
@@ -14,70 +17,78 @@
       </button>
     }
   </nav>
+
   <form class="panel filters" (ngSubmit)="apply()">
     @if (loading() && !branches().length) {
       <dg-skeleton shape="filter" />
     } @else {
-      <label class="field"
-        >Sucursal<select [(ngModel)]="draft.branch" name="branch">
+      <label class="field">
+        Sucursal
+        <select [(ngModel)]="draft.branch" name="branch">
           <option value="">Todas las sucursales</option>
           @for (b of branches(); track b.id) {
             <option [value]="b.id">{{ b.nombre }}</option>
           }
-        </select></label
-      >
+        </select>
+      </label>
     }
+
     @if (draft.name !== 'inventarios') {
-      <label class="field">Desde<input type="date" name="from" [(ngModel)]="draft.from" /></label
-      ><label class="field"
-        >Hasta (inclusive)<input type="date" name="to" [(ngModel)]="draft.to"
-      /></label>
+      <label class="field">Desde<input type="date" name="from" [(ngModel)]="draft.from" /></label>
+      <label class="field">
+        Hasta (inclusive)<input type="date" name="to" [(ngModel)]="draft.to" />
+      </label>
     }
+
     @if (draft.name === 'ventas') {
-      <label class="field"
-        >Agrupar por<select [(ngModel)]="draft.group" name="group">
+      <label class="field">
+        Agrupar por
+        <select [(ngModel)]="draft.group" name="group">
           <option value="dia">Día</option>
           <option value="semana">Semana</option>
           <option value="mes">Mes</option>
           <option value="anio">Año</option>
           <option value="sucursal">Sucursal</option>
           <option value="empleado">Empleado</option>
-        </select></label
-      >
-      <label class="field"
-        >Orden<select name="order" [(ngModel)]="draft.order">
+        </select>
+      </label>
+      <label class="field">
+        Orden
+        <select name="order" [(ngModel)]="draft.order">
           <option value="grupo">Por grupo</option>
           <option value="total_desc">Mayor importe</option>
           <option value="total_asc">Menor importe</option>
-        </select></label
-      >
+        </select>
+      </label>
     }
+
     @if (draft.name === 'productos') {
-      <label class="check"
-        ><input type="checkbox" name="least" [(ngModel)]="draft.least" />Menos vendidos
-        primero</label
-      >
+      <label class="check">
+        <input type="checkbox" name="least" [(ngModel)]="draft.least" />Menos vendidos primero
+      </label>
     }
     @if (draft.name === 'pagos') {
-      <label class="check"
-        ><input type="checkbox" name="paid" [(ngModel)]="draft.paid" />Solo confirmados</label
-      >
+      <label class="check">
+        <input type="checkbox" name="paid" [(ngModel)]="draft.paid" />Solo confirmados
+      </label>
     }
     @if (draft.name === 'inventarios') {
-      <label class="check"
-        ><input type="checkbox" name="low" [(ngModel)]="draft.low" />Solo con stock bajo</label
-      >
+      <label class="check">
+        <input type="checkbox" name="low" [(ngModel)]="draft.low" />Solo con stock bajo
+      </label>
     }
     @if (draft.name === 'movimientos') {
-      <label class="field"
-        >Tipo<select name="movement" [(ngModel)]="draft.movement">
+      <label class="field">
+        Tipo
+        <select name="movement" [(ngModel)]="draft.movement">
           <option value="">Todos</option>
           @for (type of ['ENTRADA', 'SALIDA', 'VENTA', 'AJUSTE', 'TRASPASO']; track type) {
             <option [value]="type">{{ type }}</option>
           }
-        </select></label
-      >
+        </select>
+      </label>
     }
+
     <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
     @if (draft.name !== 'inventarios') {
       <small class="zone">Fechas en la zona horaria {{ zone }}.</small>
@@ -86,22 +97,24 @@
       <p role="alert" class="alert-error">{{ formError() }}</p>
     }
   </form>
+
   <div class="panel result">
     <header>
       <h2>{{ titles[applied().name] }}</h2>
       @if (!loading() && !error() && rows().length) {
         <div class="actions">
-          <span>Página {{ page() }}</span
-          ><button class="btn" (click)="exportPage()">Exportar página CSV</button>
+          <span>Página {{ page() }}</span>
+          <button type="button" class="btn" (click)="exportPage()">Exportar página CSV</button>
         </div>
       }
     </header>
+
     @if (loading()) {
       <dg-skeleton shape="table" />
     } @else if (error()) {
       <div class="state" role="alert">
         <p>{{ error() }}</p>
-        <button class="btn" (click)="load()">Reintentar</button>
+        <button type="button" class="btn" (click)="load()">Reintentar</button>
       </div>
     } @else if (!rows().length) {
       <dg-empty
@@ -110,27 +123,35 @@
         icon="chart"
       />
     } @else {
-      @if (chartRows().length) {
-        <figure class="report-bars">
-          <figcaption>
-            Importes de los primeros {{ chartRows().length }} grupos de esta página
-          </figcaption>
-          @for (row of chartRows(); track $index) {
-            <div>
-              <span>{{ row.label }}</span
-              ><i aria-hidden="true" [style.width.%]="row.width"></i
-              ><strong>{{ row.amount }}</strong>
-            </div>
-          }
-        </figure>
+      @if (barItems().length) {
+        <div class="report-visual">
+          <p class="eyebrow">Comparativa visual (primeros {{ barItems().length }} grupos)</p>
+          <dg-bar-chart
+            [items]="barItems()"
+            [ranked]="applied().name === 'productos'"
+            [ariaLabel]="'Gráfica de barras de ' + titles[applied().name]"
+          />
+        </div>
+      } @else if (donutSlices().length) {
+        <div class="report-visual">
+          <p class="eyebrow">Distribución porcentual</p>
+          <dg-donut-chart
+            [slices]="donutSlices()"
+            totalLabel="Total página"
+            [totalFormatted]="donutTotalFormatted()"
+            [ariaLabel]="'Distribución porcentual de ' + titles[applied().name]"
+          />
+        </div>
       }
       <dg-data-table [caption]="titles[applied().name]" [headers]="headers()" [rows]="cells()" />
     }
+
     @if (!loading() && !error() && (hasNext() || page() > 1)) {
       <nav class="pages" aria-label="Páginas del reporte">
-        <button class="btn" [disabled]="page() === 1" (click)="page.set(page() - 1)">
-          Anterior</button
-        ><button class="btn" [disabled]="!hasNext()" (click)="page.set(page() + 1)">
+        <button type="button" class="btn" [disabled]="page() === 1" (click)="page.set(page() - 1)">
+          Anterior
+        </button>
+        <button type="button" class="btn" [disabled]="!hasNext()" (click)="page.set(page() + 1)">
           Siguiente
         </button>
       </nav>

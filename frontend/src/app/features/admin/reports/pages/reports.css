@@ -1,17 +1,20 @@
 :host {
   display: block;
 }
+
 .report-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
-  margin: 4px 0 18px;
+  gap: 8px;
+  margin: 2px 0 16px;
 }
+
 .report-tabs .current {
-  color: var(--surface);
-  background: var(--text);
-  border-color: var(--text);
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: var(--primary);
 }
+
 .filters {
   display: flex;
   align-items: end;
@@ -19,57 +22,111 @@
   gap: 14px;
   padding: 20px;
 }
+
 .filters .field {
-  flex: 1 1 145px;
+  flex: 1 1 150px;
 }
+
 .check {
   display: flex;
   align-items: center;
   gap: 8px;
   align-self: center;
+  font-size: 0.84rem;
 }
+
 .check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--muted);
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
 }
+
 .zone {
   flex-basis: 100%;
   color: var(--muted);
+  font-size: 0.78rem;
 }
+
 .result {
   padding: 0;
-  margin-top: 20px;
+  margin-top: 18px;
   overflow: hidden;
 }
+
 .result header,
 .pages {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 22px;
+  padding: 16px 20px;
 }
+
+.result header {
+  border-bottom: 1px solid var(--border);
+}
+
 .result h2 {
-  font-size: 1.2rem;
+  font-size: 1.08rem;
   margin: 0;
 }
+
 .result header span {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
+
 .pages {
   justify-content: end;
   gap: 0.5rem;
+  border-top: 1px solid var(--border);
 }
+
 .state {
-  padding: 38px 20px;
+  padding: 36px 20px;
   text-align: center;
 }
+
 .state h3 {
-  font-size: 1.08rem;
+  font-size: 1.04rem;
 }
+
 .table-wrap {
   overflow-x: auto;
 }
 
-.report-bars{display:grid;gap:8px;margin:16px 0 24px}.report-bars figcaption{color:var(--muted);font-size:.85rem}.report-bars div{display:grid;grid-template-columns:minmax(76px,1fr) 2fr minmax(70px,auto);align-items:center;gap:12px;font-size:.8rem}.report-bars i{height:7px;background:var(--text);border-radius:3px}.report-bars strong{font-variant-numeric:tabular-nums}
+.report-bars {
+  display: grid;
+  gap: 10px;
+  margin: 16px 20px 22px;
+}
+
+.report-bars figcaption {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.report-bars div {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) 2fr minmax(72px, auto);
+  align-items: center;
+  gap: 12px;
+  font-size: 0.82rem;
+}
+
+.report-bars i {
+  height: 8px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+.report-bars strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.report-visual {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 14px;
+}

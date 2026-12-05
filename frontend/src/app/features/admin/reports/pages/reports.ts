@@ -1,9 +1,19 @@
-import { EmptyState } from '../../../../shared/components/feedback/feedback';
-import { Skeleton } from '../../../../shared/components/feedback/feedback';
-import { DataTable } from '../../../../shared/components/data-table/data-table';
-import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { EmptyState, Skeleton } from '../../../../shared/components/feedback/feedback';
+import { DataTable } from '../../../../shared/components/data-table/data-table';
+import { HorizontalBarChart, type BarDatum } from '../../../../shared/charts/bar-chart';
+import { DonutChart, type DonutSlice } from '../../../../shared/charts/donut-chart';
 import { Api, errorMessage } from '../../../../core/http/api';
 import {
   CatalogEntry,
@@ -48,7 +58,8 @@ const initial = (): Filter => ({
 
 @Component({
   selector: 'app-admin-reports',
-  imports: [EmptyState, Skeleton, DataTable, FormsModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EmptyState, Skeleton, DataTable, HorizontalBarChart, DonutChart, FormsModule, RouterLink],
   templateUrl: './reports.html',
   styleUrl: './reports.css',
 })
@@ -69,39 +80,72 @@ export class ReportsPage {
   readonly loading = signal(true);
   readonly error = signal('');
   readonly formError = signal('');
+
   readonly headers = computed(() =>
     this.columns[this.applied().name].map((key) => this.labels[key]),
   );
+
   readonly cells = computed(() =>
     this.rows().map((row) =>
       this.columns[this.applied().name].map((key) => this.format(key, row[key])),
     ),
   );
-  readonly chartRows = computed(() => {
+
+  readonly barItems = computed<readonly BarDatum[]>(() => {
     const filter = this.applied();
     if (filter.name !== 'ventas' && filter.name !== 'productos') return [];
     const key = filter.name === 'ventas' ? 'grupo' : 'producto_id';
-    const rows = this.rows().map((row) => ({
-      label: this.format(key, row[key]),
-      total: Number(row['total']),
-    }));
-    const max = Math.max(0, ...rows.map((row) => row.total));
-    return rows.slice(0, 8).map((row) => ({
-      ...row,
-      amount: formatMoney(row.total),
-      width: max ? (row.total * 100) / max : 0,
-    }));
+    return this.rows()
+      .slice(0, 8)
+      .map((row) => {
+        const value = Number(row['total']) || 0;
+        const badge =
+          filter.name === 'productos' && row['cantidad'] != null
+            ? `${row['cantidad']} uds`
+            : row['ventas'] != null
+              ? `${row['ventas']} ops`
+              : undefined;
+        return {
+          label: this.format(key, row[key]),
+          value,
+          formattedValue: formatMoney(value),
+          badge,
+        };
+      });
   });
+
+  readonly donutSlices = computed<readonly DonutSlice[]>(() => {
+    const filter = this.applied();
+    if (filter.name !== 'canales' && filter.name !== 'pagos') return [];
+    const labelKey = filter.name === 'canales' ? 'canal' : 'metodo';
+    const valueKey = filter.name === 'canales' ? 'neto' : 'total';
+    const buckets = new Map<string, number>();
+    for (const row of this.rows()) {
+      const label = this.format(labelKey, row[labelKey] ?? row['estado'] ?? 'Otro');
+      const val = Number(row[valueKey] ?? row['total'] ?? 0) || 0;
+      if (val > 0) buckets.set(label, (buckets.get(label) ?? 0) + val);
+    }
+    return Array.from(buckets.entries())
+      .slice(0, 6)
+      .map(([label, value]) => ({ label, value, formatted: formatMoney(value) }));
+  });
+
+  readonly donutTotalFormatted = computed(() =>
+    formatMoney(this.donutSlices().reduce((sum, s) => sum + s.value, 0)),
+  );
+
   private seq = 0;
+
   constructor() {
     inject(DestroyRef).onDestroy(() => ++this.seq);
     effect(() => {
-      const filter = this.applied(),
-        page = this.page();
+      const filter = this.applied();
+      const page = this.page();
       this.api.changed();
       untracked(() => void this.load(filter, page));
     });
   }
+
   exportPage() {
     const quote = (value: string) => {
       const safe = /^[=+@\-\t\r]/.test(value) ? "'" + value : value;
@@ -117,10 +161,12 @@ export class ReportsPage {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
   select(name: ReportName) {
     this.draft = { ...this.applied(), name };
     this.apply();
   }
+
   apply() {
     this.formError.set('');
     if (
@@ -135,6 +181,7 @@ export class ReportsPage {
     this.page.set(1);
     this.applied.set({ ...this.draft });
   }
+
   async load(filter: Filter = this.applied(), page: number = this.page()) {
     const id = ++this.seq;
     this.error.set('');
@@ -200,6 +247,7 @@ export class ReportsPage {
       if (id === this.seq) this.loading.set(false);
     }
   }
+
   format(key: string, value: Cell) {
     if (value === null || value === undefined) return '—';
     if (['total', 'productos', 'envios', 'devoluciones', 'neto'].includes(key))
