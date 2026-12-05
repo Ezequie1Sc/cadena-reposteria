@@ -1,11 +1,12 @@
 import { NavIcon } from '../icon/icon';
-import { Component, ElementRef, effect, inject, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, viewChild } from '@angular/core';
 import { DialogService } from '../../services/dialog';
 import { AuthService } from '../../../core/auth/auth';
 
 @Component({
   imports: [NavIcon],
   selector: 'app-confirm-dialog',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog
       #modal
@@ -15,8 +16,8 @@ import { AuthService } from '../../../core/auth/auth';
     >
       @if (service.current(); as item) {
         <div class="dialog-content">
-          <div class="dialog-mark" aria-hidden="true">
-            <dg-icon [name]="item.danger ? 'warning' : 'shield'" />
+          <div class="dialog-mark" [class.danger]="item.danger" aria-hidden="true">
+            <dg-icon [name]="item.danger ? 'warning' : 'shield'" [size]="20" />
           </div>
           <h2 id="confirm-title">{{ item.title }}</h2>
           <p id="confirm-detail">{{ item.description }}</p>
@@ -52,42 +53,49 @@ import { AuthService } from '../../../core/auth/auth';
   styles: [
     `
       dialog {
-        border: 1px solid #ddd2c8;
-        border-radius: 19px;
-        color: #342d29;
-        box-shadow: 0 22px 80px #382c2638;
-        background: #fffdfb;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xl);
+        color: var(--text);
+        box-shadow: var(--shadow-lg);
+        background: var(--surface);
         padding: 0;
         margin: auto;
-        width: min(455px, calc(100vw - 32px));
+        width: min(460px, calc(100vw - 32px));
         max-height: 90dvh;
       }
       dialog::backdrop {
-        background: #251b179c;
+        background: rgb(24 20 18 / 55%);
+        backdrop-filter: blur(3px);
       }
       .dialog-content {
-        padding: 28px;
+        padding: 26px;
       }
       .dialog-mark {
         display: grid;
         place-items: center;
-        background: #f4e6d9;
-        border-radius: 12px;
+        background: var(--soft-accent);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
         width: 40px;
         height: 40px;
-        font-size: 1.4rem;
-        font-weight: 700;
-        color: #81533b;
+        color: var(--accent);
+      }
+      .dialog-mark.danger {
+        background: var(--negative-soft);
+        border-color: color-mix(in srgb, var(--negative) 28%, var(--border));
+        color: var(--negative);
       }
       h2 {
-        font-size: 1.4rem;
-        letter-spacing: -0.04em;
-        margin: 17px 0 6px;
+        font-size: 1.25rem;
+        letter-spacing: -0.03em;
+        margin: 16px 0 6px;
       }
       p {
-        color: #675b53;
+        color: var(--muted);
         white-space: pre-line;
         line-height: 1.55;
+        font-size: 0.9rem;
+        margin: 0;
       }
       .dialog-actions {
         display: flex;
@@ -96,10 +104,13 @@ import { AuthService } from '../../../core/auth/auth';
         margin-top: 22px;
       }
       .dialog-error {
-        color: #9b332b;
-        background: #fff0ee;
-        padding: 10px;
-        border-radius: 8px;
+        color: var(--negative);
+        background: var(--negative-soft);
+        border: 1px solid color-mix(in srgb, var(--negative) 28%, var(--border));
+        padding: 10px 12px;
+        border-radius: var(--radius-sm);
+        margin-top: 14px;
+        font-size: 0.84rem;
       }
     `,
   ],

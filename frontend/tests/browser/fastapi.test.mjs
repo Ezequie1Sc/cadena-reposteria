@@ -44,7 +44,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(6000);
@@ -53,6 +53,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     if (!preview) return;
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.waitForFunction(() => document.querySelectorAll('main dg-skeleton').length === 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -88,7 +89,8 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await page.waitForURL('**/admin/dashboard');
   await page.locator('.metric').first().waitFor();
   await capture('02-resumen');
-  await page.getByLabel('Activar modo oscuro').click();
+  await page.getByLabel('Cambiar tema visual').click();
+  await page.getByRole('menuitemradio', { name: /Oscuro/i }).click();
   await capture('03-resumen-oscuro');
   for (const width of [360, 390, 768, 1024, 1366, 1440, 1920]) {
     await page.setViewportSize({ width, height: 768 });
@@ -99,7 +101,8 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     if (width === 390) await capture('04-resumen-movil');
   }
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.getByLabel('Activar modo claro').click();
+  await page.getByLabel('Cambiar tema visual').click();
+  await page.getByRole('menuitemradio', { name: /Claro/i }).click();
   await nav('Productos');
   await page.locator('tbody').getByText('Pastel', { exact: true }).waitFor();
   await capture('05-productos');
@@ -157,13 +160,13 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     await page.locator('[formcontrolname=codigo]').fill(code);
     await page.locator('[formcontrolname=password]').fill(pwd);
     await page.locator('[formcontrolname=confirm]').fill(pwd);
-    await page.locator('main form button').click();
+    await page.locator('main form button[type=submit]').click();
     await page.getByRole('status').filter({ hasText: 'Ya puedes iniciar sesión' }).waitFor();
     await page.getByRole('link', { name: 'Volver a iniciar sesión' }).click();
   }
   await consume(activation, pass);
   await login(worker, pass);
-  await page.waitForURL('**/empleado/inicio');
+  await page.waitForURL('**/empleado/pos');
   const oper = async (name) => {
     const menu = page.locator('button.mobile-menu');
 
@@ -223,18 +226,18 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     } else await route.continue();
   });
   await page.getByRole('button', { name: /Agregar Pastel/ }).click();
-  await page.getByRole('button', { name: 'Dejar en espera', exact: true }).click();
-  await page.getByText(/Carrito en espera. Puedes/).waitFor();
+  await page.getByRole('button', { name: 'Pausar venta', exact: true }).click();
+  await page.getByText(/Venta pausada correctamente/).waitFor();
   const tickets = [];
   for (let i = 0; i < 2; i++) {
     if (i === 0) await page.getByRole('button', { name: /Agregar Pastel/ }).click();
     else {
-      await page.getByRole('button', { name: 'Carritos en espera', exact: true }).click();
+      await page.getByRole('button', { name: 'Ver pausadas', exact: true }).click();
       await page.getByRole('button', { name: 'Recuperar', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'Cobrar', exact: true }).click();
+    await page.getByRole('button', { name: /^Cobrar/ }).click();
     await page.getByLabel('Efectivo recibido').fill('50.00');
-    await page.getByText(/Cambio a entregar.*20.00/).waitFor();
+    await page.getByText('Cambio a entregar', { exact: true }).locator('../..').getByText(/20.00/).waitFor();
     if (!i) await capture('13-cobro');
     const button = page.getByRole('button', { name: 'Confirmar cobro' });
     if (!i) {
@@ -242,12 +245,9 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
         el.click();
         el.click();
       });
-      await page.getByRole('button', { name: 'Verificar pago', exact: true }).click();
+      await page.getByRole('button', { name: 'Recuperar cobro', exact: true }).click();
     } else await button.click();
-    await page.getByRole('heading', {
-      name: '¡Pago confirmado!',
-      exact: true,
-    }).waitFor();
+    await page.getByRole('heading', { name: '¡Pago confirmado!', exact: true }).waitFor();
 
     const receipt = page.locator('main').getByText(
       /^\s*Ticket\s+TIC-\d+\s*$/,
@@ -417,6 +417,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
     clientToken,
   );
   await oper('Mi caja');
+  await page.waitForURL('**/empleado/cash');
   await internal('/empleado/orders?pedido=' + delivery.pedido_id);
   await page.getByLabel('ID del empleado repartidor').fill(String(profile.empleado_id));
   await page.getByRole('button', { name: 'Asignar repartidor' }).click();
@@ -503,11 +504,11 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   );
   assert.equal(refunds.length, 1);
   assert.equal(Number(refunds[0].importe), 30);
-  const detailBackdrop = page.locator('button.detail-backdrop');
+  const detailDrawer = page.getByRole('dialog', { name: 'Detalle de la operación' });
 
-  await detailBackdrop.click();
+  await detailDrawer.getByRole('button', { name: 'Cerrar detalle' }).click();
 
-  await detailBackdrop.waitFor({ state: 'hidden' });
+  await detailDrawer.waitFor({ state: 'hidden' });
 
   await nav('Auditoría');
   await page.getByLabel('ID del registro').fill(String(physical.id));
@@ -558,7 +559,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   const newPass = randomUUID();
   await consume(recovery, newPass);
   await login(worker, newPass);
-  await page.waitForURL('**/empleado/inicio');
+  await page.waitForURL('**/empleado/pos');
   assert.deepEqual(errors, []);
   const token = await fetch(process.env.DG_TEST_API + '/auth/login', {
     method: 'POST',

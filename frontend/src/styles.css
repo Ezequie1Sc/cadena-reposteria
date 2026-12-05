@@ -17,9 +17,10 @@ body {
 body {
   background: var(--background);
   color: var(--text);
-  font-family: 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 button,
 input,
@@ -30,17 +31,19 @@ textarea {
 button {
   cursor: pointer;
   transition:
-    background-color 0.15s,
-    border-color 0.15s,
-    color 0.15s;
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 button:disabled,
 input:disabled,
 select:disabled,
 textarea:disabled {
-  opacity: 0.58;
+  opacity: 0.55;
   cursor: not-allowed;
 }
+
 :where(
   input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='range']):not(
       [type='file']
@@ -50,13 +53,16 @@ textarea:disabled {
 ) {
   min-width: 0;
   max-width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   font-size: 0.875rem;
   padding: 8px 11px;
+  transition:
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 input::placeholder,
 textarea::placeholder {
@@ -74,9 +80,10 @@ textarea {
 a {
   color: inherit;
 }
+
 :focus-visible {
-  outline: 3px solid var(--muted);
-  outline-offset: 3px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 main[tabindex='-1']:focus:not(:focus-visible) {
   outline: none;
@@ -88,12 +95,13 @@ a:focus-visible {
 }
 .skip-link:focus-visible {
   position: fixed;
-  z-index: 110;
+  z-index: 150;
 }
 ::selection {
-  background: var(--border);
+  background: var(--soft-accent);
   color: var(--text);
 }
+
 @media (max-width: 660px) {
   :where(
     input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='range']):not(
@@ -106,6 +114,7 @@ a:focus-visible {
     min-height: 44px;
   }
 }
+
 fieldset {
   min-width: 0;
   border: 0;
@@ -114,15 +123,15 @@ fieldset {
 }
 fieldset.panel {
   border: 1px solid var(--border);
-  padding: clamp(18px, 3vw, 32px);
+  padding: clamp(18px, 3vw, 28px);
 }
 legend {
-  font-size: 1.05rem;
-  font-weight: 650;
+  font-size: 1rem;
+  font-weight: 640;
   padding: 0 6px;
 }
 .panel fieldset legend {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .stock-row {
   align-items: end;
@@ -130,22 +139,23 @@ legend {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
 }
+
 .photo-drop {
   display: grid;
   justify-items: start;
   gap: 9px;
-  padding: 22px;
-  margin-top: 16px;
-  background: var(--surface);
+  padding: 20px;
+  margin-top: 14px;
+  background: var(--surface-soft);
   border: 1px dashed var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .photo-drop img,
 .photo-manager img {
   height: 100px;
   width: 130px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .photo-drop small,
 td small {
@@ -153,24 +163,24 @@ td small {
   color: var(--muted);
 }
 .photo-manager {
-  margin-block: 18px;
+  margin-block: 16px;
 }
 .photo-manager .actions,
 .panel > .actions,
 .panel > button {
   margin-top: 14px;
 }
+
 .join-shell {
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 20px;
-  background:
-    radial-gradient(ellipse at top left, var(--border), transparent 65%), var(--background);
+  background: var(--background);
 }
 .join-shell article {
   width: min(100%, 480px);
-  padding: clamp(18px, 4vw, 40px);
+  padding: clamp(18px, 4vw, 36px);
 }
 .benefit-row {
   display: flex;
@@ -183,14 +193,16 @@ td small {
   flex: 1;
 }
 .welcome {
-  border-left: 5px solid var(--primary);
-  margin-bottom: 18px;
+  border-left: 4px solid var(--accent);
+  margin-bottom: 16px;
 }
 .event {
   padding: 10px 14px;
-  border-left: 2px solid var(--border);
+  border-left: 2px solid var(--border-strong);
   background: var(--surface-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
+
 .table-wrap {
   max-width: 100%;
   overflow: auto;
@@ -201,11 +213,11 @@ td small {
 }
 .panel td,
 .panel th {
-  padding: 12px;
+  padding: 11px 14px;
   text-align: left;
 }
 .panel th {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   color: var(--muted);
   background: var(--surface-soft);
 }
@@ -213,35 +225,27 @@ td small {
   border-bottom: 1px solid var(--border);
 }
 tbody tr:hover {
-  background: var(--surface);
+  background: var(--surface-soft);
 }
+
 .btn:not(:disabled):active,
 .shell-icon-button:active {
   transform: translateY(1px);
 }
-button:disabled {
-  cursor: not-allowed;
-}
+
 dialog[open] {
-  animation: dialog-open 0.16s ease-out;
+  animation: dialog-open 0.16s var(--ease-out);
 }
 @keyframes dialog-open {
   from {
     opacity: 0;
-    transform: translateY(7px);
+    transform: translateY(6px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+
 .catalog-thumb {
   vertical-align: middle;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
   margin-right: 10px;
 }
@@ -256,8 +260,9 @@ dialog[open] {
   color: var(--negative) !important;
 }
 .field:has(.ng-invalid.ng-touched) :is(input, select, textarea).ng-invalid {
-  border-color: #ad5048;
+  border-color: var(--negative);
 }
+
 @media (max-width: 680px) {
   .panel .btn,
   .toolbar .btn,
@@ -280,8 +285,9 @@ dialog[open] {
 }
 
 .field :is(input, select, textarea):focus-visible {
-  outline-offset: 2px;
-  box-shadow: 0 0 0 4px #a785681c;
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
 }
 .btn[aria-busy='true']::before {
   content: '';
@@ -300,19 +306,22 @@ dialog[open] {
     transform: rotate(1turn);
   }
 }
+
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .product,
   .metric:has(a) {
     transition:
-      box-shadow 0.18s,
-      transform 0.18s;
+      box-shadow var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-out),
+      border-color var(--duration-fast) ease;
   }
   .product:not(:disabled):hover,
   .metric:has(a):hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 20px #49372e10;
+    box-shadow: var(--shadow-md);
   }
 }
+
 @supports (transition-behavior: allow-discrete) {
   @media (prefers-reduced-motion: no-preference) {
     dialog {
@@ -333,25 +342,27 @@ dialog[open] {
   }
 }
 
+/* Pantallas de acceso (/activar, /restablecer) */
 .access-shell {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 18px;
+  padding: 20px;
   background: var(--surface-soft);
 }
 .access-card,
 .account-dialog {
-  width: min(100%, 490px);
-  padding: clamp(22px, 4vw, 36px);
+  width: min(100%, 480px);
+  padding: clamp(24px, 4vw, 36px);
 }
 .access-card h1 {
-  margin: 25px 0 12px;
+  margin: 20px 0 10px;
 }
 .access-card a,
 .access-links a {
   text-decoration: underline;
   text-underline-offset: 4px;
+  color: var(--accent);
 }
 .access-card a {
   display: inline-block;
@@ -377,6 +388,7 @@ dialog[open] {
   margin-top: 20px;
   font-size: 0.84rem;
 }
+
 .account-dialog {
   margin: auto;
   max-width: calc(100vw - 24px);
@@ -384,11 +396,13 @@ dialog[open] {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   overflow: auto;
 }
 .account-dialog::backdrop {
-  background: #0007;
+  background: rgb(24 20 18 / 55%);
+  backdrop-filter: blur(3px);
 }
 .account-dialog h2 {
   margin: 0 0 16px;
@@ -401,6 +415,9 @@ dialog[open] {
   overflow-wrap: anywhere;
   padding: 14px;
   background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   user-select: all;
 }
 .account-details {
@@ -415,16 +432,17 @@ dialog[open] {
 .account-details dd {
   overflow-wrap: anywhere;
 }
+
 .btn-primary,
 .enter {
   background: var(--primary);
-  color: var(--background);
+  color: var(--primary-foreground);
 }
 .toolbar {
   align-items: end;
 }
 .toolbar + .table-wrap {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 @media (min-width: 801px) {
   body:has(app-employee-point-of-sale) .toast-stack {
@@ -444,10 +462,8 @@ dialog[open] {
 .u-legend {
   color: var(--muted);
 }
-.btn.btn-primary,
-button.primary {
-  color: #fff;
-}
+
+/* Contenedores operativos (.work) */
 .work {
   display: grid;
   align-content: start;
@@ -459,12 +475,12 @@ button.primary {
   margin: 0;
 }
 .work h1 {
-  font-weight: 650;
-  font-size: clamp(1.6rem, 3vw, 2.1rem);
-  letter-spacing: -0.045em;
+  font-weight: 660;
+  font-size: clamp(1.5rem, 2.8vw, 2rem);
+  letter-spacing: -0.04em;
 }
 .work h2 {
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   font-weight: 640;
 }
 .work .panel {
@@ -498,18 +514,18 @@ button.primary {
   gap: 0.6rem;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--border);
-  padding: 0.65rem 0;
+  padding: 0.7rem 0;
 }
 .pos-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr);
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  gap: 1.25rem;
   align-items: start;
 }
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 0.8rem;
+  gap: 0.85rem;
 }
 .tile {
   display: grid;
@@ -517,29 +533,44 @@ button.primary {
   gap: 0.4rem;
   text-align: left;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   padding: 1rem;
   background: var(--surface);
   text-decoration: none;
 }
 .tile:hover {
-  border-color: var(--primary);
+  border-color: var(--accent);
 }
 .tile b {
-  color: var(--accent);
+  color: var(--text);
 }
 .amount {
-  font-size: 1.6rem;
-  font-weight: 650;
+  font-size: 1.55rem;
+  font-weight: 660;
   letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
 }
 .notice {
-  padding: 0.8rem 1rem;
+  padding: 0.85rem 1.05rem;
   background: var(--surface-soft);
+  border: 1px solid var(--border);
   border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
 }
 @media (max-width: 800px) {
   .pos-columns {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

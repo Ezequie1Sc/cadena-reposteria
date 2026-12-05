@@ -1,12 +1,28 @@
 <!doctype html>
-<html lang="es-MX">
+<html lang="es-MX" data-theme="light">
 <head>
   <meta charset="utf-8">
   <title>DulceGestión · Sistema de repostería</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f5f2">
+  <meta name="theme-color" content="#fafafa">
   <link rel="icon" type="image/svg+xml" href="brand.svg">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('dg-theme');
+        var theme = saved === 'dark' || saved === 'cocoa' ? saved : 'light';
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute(
+            'content',
+            theme === 'dark' ? '#09090b' : theme === 'cocoa' ? '#f0e7dc' : '#fafafa'
+          );
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body><app-root></app-root></body>
 </html>

@@ -122,6 +122,10 @@ async function nav(p, name) {
 async function visible(l) {
   await l.first().waitFor({ state: 'visible' });
 }
+function themeToken(page, token) {
+  return page.locator('html').evaluate((element, name) => getComputedStyle(element).getPropertyValue(name).trim(), token);
+}
+
 async function axe(p) {
   await p.emulateMedia({ reducedMotion: 'reduce' });
 
@@ -215,7 +219,7 @@ test('Alta de producto: skeleton, validación, sucursales, 409, clave de reinten
   const green = await page
     .locator('.toast.success')
     .evaluate((e) => getComputedStyle(e).getPropertyValue('--tone').trim());
-  assert.equal(green, '#34714e');
+  assert.equal(green, await themeToken(page, '--positive'));
   await page.locator('.toast.success button').click();
   await page.locator('.toast.success').waitFor({ state: 'detached' });
 });
@@ -269,7 +273,7 @@ test('Toasts de error persistentes: deduplicación, límite visible y cola', asy
       .locator('.toast.error')
       .first()
       .evaluate((e) => getComputedStyle(e).getPropertyValue('--tone').trim()),
-    '#a34b43',
+    await themeToken(page, '--negative'),
   );
   await page.locator('.toast.error button').first().click();
   await visible(page.locator('.toast.error').filter({ hasText: 'Incidencia 4' }));
@@ -373,7 +377,7 @@ test('Avisos temporales: pausa por foco, duración restante y colores ámbar y a
   await visible(warn);
   assert.equal(
     await warn.evaluate((e) => getComputedStyle(e).getPropertyValue('--tone').trim()),
-    '#8b6223',
+    await themeToken(page, '--warning'),
   );
   await warn.getByRole('button').focus();
   await page.clock.fastForward(9000);
@@ -389,7 +393,7 @@ test('Avisos temporales: pausa por foco, duración restante y colores ámbar y a
     await page
       .locator('.toast.info')
       .evaluate((e) => getComputedStyle(e).getPropertyValue('--tone').trim()),
-    '#386582',
+    await themeToken(page, '--info'),
   );
 });
 test('Alta con imagen y stock: un envío multipart reúne fotografía y datos de producto', async (t) => {
@@ -539,7 +543,7 @@ test('Accesibilidad de acceso y POS móvil y escritorio con axe-core', async (t)
   await page.locator('#employee-navigation')
     .getByRole('link', { name: 'Punto de venta', exact: true })
     .click();
-  await visible(page.getByText('Catálogo vacío'));
+  await visible(page.locator('.tiles'));
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 840 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -656,13 +660,13 @@ test('Un repartidor solo consulta entregas asignadas y el guard protege el POS',
     }
   });
   await login(page);
-  await page.waitForURL('**/empleado/inicio');
+  await page.waitForURL('**/empleado/deliveries');
   assert.equal(await page.getByRole('link', { name: 'Punto de venta' }).count(), 0);
   await page.evaluate(() => {
     history.pushState(null, '', '/empleado/pos');
     dispatchEvent(new PopStateEvent('popstate'));
   });
-  await page.waitForURL('**/empleado/inicio');
+  await page.waitForURL('**/empleado/deliveries');
   assert.equal(
     calls.some((c) => c.path === '/pos/catalogo'),
     false,
@@ -717,4 +721,24 @@ test('Administración guarda cobertura, horarios y tarifas por sucursal', async 
   assert.deepEqual(saved.tarifas, [{ desde: '0', hasta: '3', tarifa: '25' }]);
   assert.equal(saved.horarios[0].dia, 0);
   assert.equal(saved.gratis_desde, null);
+});
+
+test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t) => {
+  const { page } = await setup(t);
+  await login(page);
+  const picker = page.getByRole('button', { name: 'Cambiar tema visual' });
+  await picker.waitFor();
+  for (const [theme, label] of [['dark', 'Oscuro'], ['cocoa', 'Café'], ['light', 'Claro']]) {
+    await picker.focus();
+    await picker.press('ArrowDown');
+    const option = page.getByRole('menuitemradio', { name: new RegExp(label) });
+    await option.focus();
+    await option.press('Enter');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    await page.reload();
+    await page.waitForURL('**/login');
+    await login(page);
+    await picker.waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+  }
 });

@@ -10,9 +10,9 @@
 .inv-panel {
   min-width: 0;
   background: var(--surface);
-  border: 1px solid var(--soft-accent);
-  border-radius: 16px;
-  box-shadow: 0 3px 14px #473b2c07;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
   overflow: hidden;
 }
 .inv-section-heading,

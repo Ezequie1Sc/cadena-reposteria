@@ -3,18 +3,18 @@
   display: block;
   min-height: 100dvh;
 
-  --login-bg: #efede9;
-  --login-panel: #ffffff;
-  --login-text: #25211e;
-  --login-muted: #6b625b;
-  --login-border: #e5e0db;
-  --login-soft: #f8f7f5;
+  --login-bg: var(--background);
+  --login-panel: var(--surface);
+  --login-text: var(--text);
+  --login-muted: var(--muted);
+  --login-border: var(--border);
+  --login-soft: var(--surface-soft);
 
-  --chocolate: #382820;
-  --chocolate-hover: #4b372c;
-  --cream: #f3e7d7;
+  --chocolate: var(--primary);
+  --chocolate-hover: var(--primary-hover);
+  --cream: var(--primary-foreground);
 
-  font-family: 'Geist', sans-serif;
+  font-family: var(--font-sans);
 }
 
 * {
@@ -47,8 +47,8 @@
   min-height: 650px;
 
   background: var(--login-panel);
-  border: 1px solid #ded9d3;
-  border-radius: 24px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
 
   overflow: hidden;
 
@@ -90,7 +90,7 @@
   font-size: 1.15rem;
   font-weight: 650;
   letter-spacing: -0.045em;
-  color: #fff8ef;
+  color: var(--primary-foreground);
 }
 
 .wordmark img {
@@ -142,7 +142,7 @@
   font-weight: 550;
   letter-spacing: 0.15em;
 
-  color: #c8ae96;
+  color: color-mix(in srgb, var(--primary-foreground) 68%, transparent);
 
   margin-bottom: 15px;
 }
@@ -155,7 +155,7 @@
   line-height: 1.12;
   letter-spacing: -0.055em;
 
-  color: #fff8ef;
+  color: var(--primary-foreground);
 }
 
 .welcome-copy p {
@@ -167,7 +167,7 @@
   line-height: 1.8;
   font-weight: 400;
 
-  color: #cbb9a8;
+  color: color-mix(in srgb, var(--primary-foreground) 76%, transparent);
 }
 
 .welcome-footer {
@@ -176,7 +176,7 @@
   gap: 9px;
 
   font-size: 0.7rem;
-  color: #b9a696;
+  color: color-mix(in srgb, var(--primary-foreground) 65%, transparent);
 }
 
 .status-dot {
@@ -301,7 +301,7 @@ label {
   width: 17px;
   height: 17px;
 
-  color: #716960;
+  color: var(--muted);
 
   pointer-events: none;
 
@@ -319,7 +319,7 @@ input {
   padding: 12px 16px 12px 45px;
 
   border: 1px solid var(--login-border);
-  border-radius: 28px;
+  border-radius: 10px;
 
   background: var(--login-panel);
   color: var(--login-text);
@@ -336,7 +336,7 @@ input {
 }
 
 input::placeholder {
-  color: #716960;
+  color: var(--muted);
   font-size: 0.79rem;
 }
 
@@ -409,7 +409,7 @@ input:focus {
   font-size: 0.75rem;
   font-weight: 550;
 
-  color: #80624c;
+  color: var(--accent);
 
   text-decoration: none;
 }
@@ -451,10 +451,10 @@ input[aria-invalid='true']:focus {
 
   padding: 13px;
 
-  background: #faf2ef;
-  color: #92493c;
+  background: var(--negative-soft);
+  color: var(--negative);
 
-  border: 1px solid #ead5ce;
+  border: 1px solid color-mix(in srgb, var(--negative) 30%, var(--border));
   border-radius: 10px;
 
   font-size: 0.79rem;
@@ -489,10 +489,10 @@ input[aria-invalid='true']:focus {
   padding: 12px 42px;
 
   background: var(--chocolate);
-  color: #fffaf4;
+  color: var(--primary-foreground);
 
   border: 1px solid var(--chocolate);
-  border-radius: 28px;
+  border-radius: 10px;
 
   font: inherit;
   font-size: 0.83rem;
@@ -627,7 +627,7 @@ input[aria-invalid='true']:focus {
 .copyright {
   margin: 22px 0 0;
 
-  color: #6b625b;
+  color: var(--muted);
 
   font-size: 0.7rem;
   text-align: center;
