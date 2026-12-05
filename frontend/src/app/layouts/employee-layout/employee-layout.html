@@ -21,23 +21,25 @@
     ></button>
   }
 
-  <!-- MENÚ LATERAL -->
+  <!-- SIDEBAR -->
   <aside class="employee-sidebar">
 
-    <!-- Identidad de DulceGestión -->
+    <!-- Marca -->
     <div class="sidebar-header">
       <a
         class="sidebar-brand"
-        routerLink="/empleado/inicio"
-        aria-label="DulceGestión, inicio"
+        [routerLink]="auth.home"
+        aria-label="DulceGestión, pantalla principal"
         (click)="mobileOpen.set(false)"
       >
-        <img
-          src="brand.svg"
-          width="40"
-          height="40"
-          alt=""
-        />
+        <div class="brand-logo">
+          <img
+            src="brand.svg"
+            width="38"
+            height="38"
+            alt=""
+          />
+        </div>
 
         <div class="brand-text">
           <strong>DulceGestión</strong>
@@ -47,27 +49,47 @@
 
       <button
         type="button"
-        class="sidebar-toggle desktop-toggle"
-        (click)="compact.set(!compact())"
-        [attr.aria-label]="compact() ? 'Expandir menú' : 'Contraer menú'"
-        [attr.title]="compact() ? 'Expandir menú' : 'Contraer menú'"
-        [attr.aria-expanded]="!compact()"
-        aria-controls="employee-navigation"
-      >
-        <dg-icon name="menu" />
-      </button>
-
-      <button
-        type="button"
         class="sidebar-toggle mobile-close"
         aria-label="Cerrar menú"
         (click)="mobileOpen.set(false)"
       >
-        <dg-icon name="menu" />
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="m18 6-12 12M6 6l12 12"/>
+        </svg>
       </button>
     </div>
 
-    <div class="sidebar-divider"></div>
+    <!-- Sucursal asignada -->
+    <div class="branch-container">
+      <div
+        class="branch-card"
+        [title]="branchName()"
+      >
+        <div class="branch-icon">
+          <dg-icon name="store" />
+        </div>
+
+        <div class="branch-information">
+          <strong>{{ branchName() }}</strong>
+          <small>
+            {{
+              auth.user()?.sucursal_id
+                ? 'Sucursal asignada'
+                : 'Consulta al administrador'
+            }}
+          </small>
+        </div>
+      </div>
+    </div>
 
     <!-- Navegación -->
     <nav
@@ -75,48 +97,117 @@
       class="sidebar-navigation"
       aria-label="Operaciones de sucursal"
     >
-      <p class="navigation-label">OPERACIONES</p>
+      @for (group of navigationGroups(); track group.label) {
+        <section class="navigation-group">
+          <p class="navigation-label">
+            {{ group.label }}
+          </p>
 
-      @for (item of nav(); track item.path) {
-        <a
-          class="navigation-link"
-          [attr.aria-label]="item.label"
-          [title]="item.label"
-          [routerLink]="['/empleado', item.path]"
-          routerLinkActive="selected"
-          ariaCurrentWhenActive="page"
-          (click)="mobileOpen.set(false)"
-        >
-          <dg-icon [name]="item.icon" />
-          <span>{{ item.label }}</span>
-        </a>
+          @for (item of group.items; track item.path) {
+            <a
+              class="navigation-link"
+              [attr.aria-label]="item.label"
+              [title]="item.label"
+              [routerLink]="['/empleado', item.path]"
+              routerLinkActive="selected"
+              ariaCurrentWhenActive="page"
+              (click)="mobileOpen.set(false)"
+            >
+              <dg-icon [name]="item.icon" />
+
+              <span class="navigation-text">
+                {{ item.label }}
+              </span>
+            </a>
+          }
+        </section>
       }
     </nav>
 
-    <!-- Cierre de sesión -->
-    <div class="sidebar-footer">
+    <!-- Cuenta del empleado -->
+    <footer class="sidebar-footer">
       <div class="sidebar-divider"></div>
 
-      <button
-        type="button"
-        class="logout-button"
-        (click)="auth.logout()"
-        aria-label="Cerrar sesión"
-        title="Cerrar sesión"
-      >
-        <dg-icon name="logout" />
-        <span>Cerrar sesión</span>
-      </button>
-    </div>
+      <div class="account-row">
+        <a
+          class="sidebar-account"
+          routerLink="/empleado/profile"
+          title="Mi perfil"
+          aria-label="Abrir mi perfil"
+          (click)="mobileOpen.set(false)"
+        >
+          <span
+            class="avatar-initials"
+            aria-hidden="true"
+          >
+            {{ initials() }}
+          </span>
+
+          <div class="account-information">
+            <strong>{{ fullName() }}</strong>
+            <small>
+              {{ auth.user()?.puesto || 'Empleado' }}
+            </small>
+          </div>
+        </a>
+
+        <button
+          type="button"
+          class="logout-button"
+          aria-label="Cerrar sesión"
+          title="Cerrar sesión"
+          (click)="auth.logout()"
+        >
+          <dg-icon name="logout" />
+        </button>
+      </div>
+    </footer>
   </aside>
 
-  <!-- ÁREA PRINCIPAL -->
+  <!-- CONTENIDO PRINCIPAL -->
   <div class="employee-main">
 
-    <!-- Barra superior -->
+    <!-- NAVBAR -->
     <header class="store-header">
       <div class="store-heading">
 
+        <!-- Contraer sidebar en escritorio -->
+        <button
+          type="button"
+          class="shell-icon-button desktop-toggle"
+          (click)="toggleSidebar()"
+          [attr.aria-label]="
+            compact() ? 'Expandir menú' : 'Contraer menú'
+          "
+          [title]="
+            compact() ? 'Expandir menú' : 'Contraer menú'
+          "
+          [attr.aria-expanded]="!compact()"
+          aria-controls="employee-navigation"
+        >
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect
+              x="3"
+              y="4"
+              width="18"
+              height="16"
+              rx="2"
+            />
+            <path d="M9 4v16"/>
+          </svg>
+        </button>
+
+        <!-- Abrir sidebar en móvil -->
         <button
           type="button"
           class="shell-icon-button mobile-menu"
@@ -128,27 +219,81 @@
           <dg-icon name="menu" />
         </button>
 
-        <!-- Sucursal actual -->
-        <div class="branch-label">
-          <dg-icon name="store" />
+        <div class="header-divider"></div>
 
-          <span>
-            {{
-              auth.user()?.sucursal_id
-                ? 'Sucursal ' + auth.user()?.sucursal_id
-                : 'Sin sucursal asignada'
-            }}
+        <!-- Breadcrumb -->
+        <nav
+          class="breadcrumb"
+          aria-label="Ubicación actual"
+        >
+          <span class="breadcrumb-root">
+            Operaciones
           </span>
-        </div>
 
-        <!-- Tema claro / oscuro -->
+          <svg
+            class="breadcrumb-chevron"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m9 18 6-6-6-6"/>
+          </svg>
+
+          <span
+            class="breadcrumb-current"
+            aria-current="page"
+          >
+            {{ currentPage() }}
+          </span>
+        </nav>
+
+        <div class="header-spacer"></div>
+
+        <!-- Buscador de módulos -->
+        <button
+          #searchTrigger
+          type="button"
+          class="search-trigger"
+          aria-label="Buscar módulo, Control K"
+          aria-expanded="{{ searchOpen() }}"
+          title="Buscar módulo (Ctrl + K)"
+          (click)="openSearch()"
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-4-4"/>
+          </svg>
+
+          <span class="search-placeholder">
+            Buscar módulo...
+          </span>
+
+          <kbd class="search-shortcut">Ctrl K</kbd>
+        </button>
+
+        <!-- Tema -->
         <div class="theme-control">
           <dg-theme />
         </div>
 
-        <div class="header-spacer"></div>
+        <div class="header-divider profile-divider"></div>
 
-        <!-- Perfil del empleado -->
+        <!-- Perfil -->
         <a
           class="store-user"
           routerLink="/empleado/profile"
@@ -159,21 +304,18 @@
             class="avatar-initials"
             aria-hidden="true"
           >
-            {{ auth.user()?.nombre?.charAt(0) }}{{ auth.user()?.apellido?.charAt(0) }}
+            {{ initials() }}
           </span>
 
           <div class="user-information">
-            <strong>
-              {{ auth.user()?.nombre }}
-              {{ auth.user()?.apellido }}
-            </strong>
+            <strong>{{ fullName() }}</strong>
             <small>Mi cuenta</small>
           </div>
         </a>
       </div>
     </header>
 
-    <!-- Contenido de las páginas -->
+    <!-- Páginas existentes -->
     <main
       id="store-content"
       tabindex="-1"
@@ -183,4 +325,106 @@
       <router-outlet />
     </main>
   </div>
+
+  <!-- BUSCADOR GLOBAL -->
+  @if (searchOpen()) {
+    <div
+      class="command-overlay"
+      (click)="closeSearch()"
+    >
+      <section
+        class="command-dialog"
+        role="dialog"
+        aria-label="Buscar módulo"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="command-header">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-4-4"/>
+          </svg>
+
+          <input
+            #searchInput
+            type="search"
+            autocomplete="off"
+            placeholder="¿A dónde quieres ir?"
+            aria-label="Buscar módulo"
+            [value]="searchQuery()"
+            (input)="
+              searchQuery.set($any($event.target).value)
+            "
+            (keydown.enter)="selectFirstResult()"
+          />
+
+          <button
+            type="button"
+            class="command-close"
+            aria-label="Cerrar buscador"
+            (click)="closeSearch()"
+          >
+            Esc
+          </button>
+        </div>
+
+        <div class="command-results">
+          <p class="command-label">
+            Módulos disponibles
+          </p>
+
+          @for (item of searchResults(); track item.path) {
+            <button
+              type="button"
+              class="command-result"
+              (click)="navigateTo(item.path)"
+            >
+              <dg-icon [name]="item.icon" />
+
+              <span>{{ item.label }}</span>
+
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M7 17 17 7M7 7h10v10"/>
+              </svg>
+            </button>
+          } @empty {
+            <div class="command-empty">
+              <strong>No encontramos módulos</strong>
+              <span>Intenta con otro término.</span>
+            </div>
+          }
+        </div>
+
+        <footer class="command-footer">
+          <span>
+            <kbd>Enter</kbd>
+            Abrir primer resultado
+          </span>
+
+          <span>
+            <kbd>Esc</kbd>
+            Cerrar
+          </span>
+        </footer>
+      </section>
+    </div>
+  }
 </div>

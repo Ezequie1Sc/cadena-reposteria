@@ -1,57 +1,92 @@
+
+import { inject } from '@angular/core';
 import { Routes } from '@angular/router';
 import { EmployeeLayout } from '../../layouts/employee-layout/employee-layout';
 import { permit } from '../../core/auth/guards';
+import { AuthService } from '../../core/auth/auth';
+
+const employeeHome = () => inject(AuthService).home;
 
 export const EMPLOYEE_ROUTES: Routes = [
   {
     path: '',
     component: EmployeeLayout,
     children: [
-      { path: '', redirectTo: 'inicio', pathMatch: 'full' },
+      {
+        path: '',
+        redirectTo: employeeHome,
+        pathMatch: 'full',
+      },
       {
         path: 'pos',
         canMatch: [permit('vender')],
         title: 'Punto de venta · DulceGestión',
-        loadComponent: () => import('../store/register').then((m) => m.RegisterPage),
+        loadComponent: () =>
+          import('../store/register').then((m) => m.RegisterPage),
       },
-      { path: 'point-of-sale', redirectTo: 'pos' },
-      { path: 'dashboard', redirectTo: 'inicio' },
-
-      { path: 'inicio', loadComponent: () => import('../store/home').then((m) => m.Home) },
+      {
+        path: 'point-of-sale',
+        redirectTo: 'pos',
+        pathMatch: 'full',
+      },
+      {
+        path: 'dashboard',
+        redirectTo: employeeHome,
+        pathMatch: 'full',
+      },
+      {
+        path: 'inicio',
+        redirectTo: employeeHome,
+        pathMatch: 'full',
+      },
       {
         path: 'cash',
         canMatch: [permit('operar_caja')],
-        loadComponent: () => import('../store/cash').then((m) => m.Cash),
+        title: 'Mi caja · DulceGestión',
+        loadComponent: () =>
+          import('../store/cash').then((m) => m.Cash),
       },
       {
         path: 'orders',
         canMatch: [permit('gestionar_pedidos')],
-        loadComponent: () => import('../store/orders').then((m) => m.Orders),
+        title: 'Pedidos · DulceGestión',
+        loadComponent: () =>
+          import('../store/orders').then((m) => m.Orders),
       },
       {
         path: 'deliveries',
         data: { courier: true },
         canMatch: [permit('repartir')],
-        loadComponent: () => import('../store/orders').then((m) => m.Orders),
+        title: 'Mis entregas · DulceGestión',
+        loadComponent: () =>
+          import('../store/orders').then((m) => m.Orders),
       },
       {
         path: 'payments',
         data: { resource: 'pagos' },
         canMatch: [permit('gestionar_pedidos')],
-        loadComponent: () => import('../commerce/commerce').then((m) => m.CommercePage),
+        title: 'Verificar pagos · DulceGestión',
+        loadComponent: () =>
+          import('../commerce/commerce').then((m) => m.CommercePage),
       },
       {
         path: 'sales',
         data: { resource: 'ventas' },
         canMatch: [permit('vender')],
-        loadComponent: () => import('../commerce/commerce').then((m) => m.CommercePage),
+        title: 'Mis ventas · DulceGestión',
+        loadComponent: () =>
+          import('../commerce/commerce').then((m) => m.CommercePage),
       },
       {
         path: 'profile',
         title: 'Mi perfil · DulceGestión',
-        loadComponent: () => import('./profile/pages/profile').then((m) => m.ProfilePage),
+        loadComponent: () =>
+          import('./profile/pages/profile').then((m) => m.ProfilePage),
       },
-      { path: '**', redirectTo: 'inicio' },
+      {
+        path: '**',
+        redirectTo: employeeHome,
+      },
     ],
   },
 ];
