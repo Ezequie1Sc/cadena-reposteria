@@ -1,75 +1,160 @@
 <section class="page overview">
-  <header class="page-header">
+  <header class="page-header dash-header">
     <div>
       <p class="eyebrow">{{ dateText }}</p>
       <h1>Hola, {{ auth.user()?.nombre }}</h1>
-
+      <p>Resumen comercial y estado operativo en tiempo real.</p>
     </div>
-    @if (branchBusy()) {
-      <dg-skeleton shape="filter" />
-    } @else if (branchError()) {
-      <button class="btn" (click)="retry.set(retry() + 1)">Recargar sucursales</button>
-    } @else {
-      <label class="field"
-        >Sucursal<select [ngModel]="branch()" (ngModelChange)="branch.set($event)">
-          <option value="">Todas las sucursales</option>
-          @for (b of branches(); track b.id) {
-            <option [value]="b.id">{{ b.nombre }}</option>
-          }
-        </select></label
-      >
-    }
+
+    <div class="dash-controls">
+      @if (branchBusy()) {
+        <dg-skeleton shape="filter" />
+      } @else if (branchError()) {
+        <button type="button" class="btn" (click)="retry.set(retry() + 1)">
+          Recargar sucursales
+        </button>
+      } @else {
+        <label class="field dash-branch">
+          <span>Sucursal</span>
+          <select [ngModel]="branch()" (ngModelChange)="branch.set($event)">
+            <option value="">Todas las sucursales</option>
+            @for (b of branches(); track b.id) {
+              <option [value]="b.id">{{ b.nombre }}</option>
+            }
+          </select>
+        </label>
+      }
+      <a class="btn btn-primary" routerLink="/admin/reports">
+        <dg-icon name="chart" [size]="16" />
+        Reportes
+      </a>
+    </div>
   </header>
+
   @if (loading()) {
     <dg-skeleton shape="dashboard" />
   } @else if (error()) {
     <div class="panel state" role="alert">
       <h2>Indicadores no disponibles</h2>
       <p>{{ error() }}</p>
-      <button class="btn" (click)="retry.set(retry() + 1)">Reintentar</button>
+      <button type="button" class="btn" (click)="retry.set(retry() + 1)">Reintentar</button>
     </div>
   } @else if (summary(); as s) {
-    <div class="metrics">
-      <article class="metric featured">
-        <span>Ingresos del mes</span><strong>{{ money(s.ingresos_mes) }}</strong
-        ><small>Pagos aprobados · MXN</small>
+    <!-- FILA KPI ANIMADA (BENTO SUPERIOR) -->
+    <section class="kpi-grid dg-stagger" aria-label="Indicadores principales">
+      <article class="kpi-card kpi-featured">
+        <div class="kpi-top">
+          <span class="kpi-label">Ingresos del mes</span>
+          <span class="kpi-icon" aria-hidden="true"><dg-icon name="payment" [size]="16" /></span>
+        </div>
+        <strong class="kpi-value">
+          <dg-animated-number [value]="numeric(s.ingresos_mes)" format="currency" />
+        </strong>
+        <div class="kpi-foot">
+          <small>Pagos aprobados · MXN</small>
+          @if (periodDeltaPct(); as pct) {
+            <dg-badge [tone]="pct >= 0 ? 'positive' : 'negative'">
+              {{ pct >= 0 ? '+' : '' }}{{ pct }}%
+            </dg-badge>
+          }
+        </div>
+        @if (!chartBusy() && revenueSpark().length >= 2) {
+          <dg-sparkline [values]="revenueSpark()" />
+        }
       </article>
-      <article class="metric">
-        <span>Ventas de hoy</span><strong>{{ s.ventas_dia }}</strong
-        ><small>Ventas confirmadas</small>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Ventas de hoy</span>
+          <span class="kpi-icon" aria-hidden="true"><dg-icon name="sales" [size]="16" /></span>
+        </div>
+        <strong class="kpi-value">
+          <dg-animated-number [value]="s.ventas_dia" format="integer" />
+        </strong>
+        <div class="kpi-foot">
+          <small>Ventas confirmadas hoy</small>
+          @if (periodCount() > 0) {
+            <dg-badge tone="neutral">{{ periodCount() }} en {{ days() }}d</dg-badge>
+          }
+        </div>
+        @if (!chartBusy() && countSpark().length >= 2) {
+          <dg-sparkline [values]="countSpark()" />
+        }
       </article>
-      <article class="metric">
-        <span>Pedidos pendientes</span><strong>{{ s.pedidos_pendientes }}</strong
-        ><a routerLink="/admin/orders">Consultar pedidos</a>
+
+      <article class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Ticket promedio</span>
+          <span class="kpi-icon" aria-hidden="true"><dg-icon name="ticket" [size]="16" /></span>
+        </div>
+        <strong class="kpi-value">
+          @if (periodCount() > 0) {
+            <dg-animated-number [value]="averageTicket()" format="currency" />
+          } @else {
+            —
+          }
+        </strong>
+        <div class="kpi-foot">
+          <small>Últimos {{ days() }} días</small>
+        </div>
       </article>
-      <article class="metric">
-        <span>Alertas de inventario</span><strong>{{ s.alertas_inventario }}</strong
-        ><a routerLink="/admin/inventory">Consultar existencias</a>
+
+      <article class="kpi-card kpi-ops">
+        <div class="kpi-ops-row">
+          <div>
+            <span class="kpi-label">Pedidos pendientes</span>
+            <strong class="kpi-subvalue">
+              <dg-animated-number [value]="s.pedidos_pendientes" format="integer" />
+            </strong>
+          </div>
+          <a class="kpi-link" routerLink="/admin/orders">Consultar →</a>
+        </div>
+        <div class="kpi-divider"></div>
+        <div class="kpi-ops-row">
+          <div>
+            <span class="kpi-label">Alertas de inventario</span>
+            <strong class="kpi-subvalue" [class.is-alert]="s.alertas_inventario > 0">
+              <dg-animated-number [value]="s.alertas_inventario" format="integer" />
+            </strong>
+          </div>
+          <a class="kpi-link" routerLink="/admin/inventory">Existencias →</a>
+        </div>
       </article>
-    </div>
-    <div class="charts">
-      <article class="panel chart">
-        <div class="chart-head">
+    </section>
+
+    <!-- ANALÍTICA PRINCIPAL (AREA CHART + TOP PRODUCTOS) -->
+    <div class="analytics-bento">
+      <article class="panel chart-card">
+        <div class="card-head">
           <div>
             <p class="eyebrow">Ventas confirmadas</p>
             <h2>Evolución de ventas</h2>
           </div>
-          <label class="field"
-            ><span class="sr">Periodo de la gráfica</span
-            ><select [ngModel]="days()" (ngModelChange)="days.set($event)">
-              <option [ngValue]="7">Últimos 7 días</option>
-              <option [ngValue]="30">Últimos 30 días</option>
-              <option [ngValue]="90">Últimos 90 días</option>
-            </select></label
-          >
+
+          <div class="period-switch" role="group" aria-label="Periodo de la gráfica">
+            @for (d of periodOptions; track d) {
+              <button
+                type="button"
+                class="period-btn"
+                [class.active]="days() === d"
+                [attr.aria-pressed]="days() === d"
+                (click)="days.set(d)"
+              >
+                {{ d }}d
+              </button>
+            }
+          </div>
         </div>
+
         @if (chartBusy()) {
           <dg-skeleton shape="chart" />
         } @else if (chartError()) {
-          <p role="alert">
-            {{ chartError() }}
-            <button class="btn" (click)="chartRetry.set(chartRetry() + 1)">Reintentar</button>
-          </p>
+          <div class="state" role="alert">
+            <p>{{ chartError() }}</p>
+            <button type="button" class="btn" (click)="chartRetry.set(chartRetry() + 1)">
+              Reintentar
+            </button>
+          </div>
         } @else if (!sales().length) {
           <div class="empty">
             <dg-icon name="chart" [size]="24" />
@@ -77,31 +162,41 @@
             <p>Las ventas confirmadas aparecerán en la gráfica.</p>
           </div>
         } @else {
-          <div
-            class="plot"
-            role="img"
-            [attr.aria-label]="
-              'Ventas diarias entre ' +
-              firstDay() +
-              ' y ' +
-              lastDay() +
-              '. Consulta los datos en la tabla inferior.'
-            "
-          >
-            <dg-sales-chart [rows]="series()" />
+          <div class="chart-summary-strip">
+            <div>
+              <span>Total del periodo</span>
+              <strong>{{ money(periodSales()) }}</strong>
+            </div>
+            <div>
+              <span>Operaciones</span>
+              <strong>{{ periodCount() }}</strong>
+            </div>
+            @if (previousTotal() !== null) {
+              <div>
+                <span>Periodo anterior ({{ days() }}d)</span>
+                <strong>{{ money(previousTotal()!) }}</strong>
+              </div>
+              <div>
+                <span>Diferencia</span>
+                <strong
+                  [class.val-pos]="periodSales() - previousTotal()! >= 0"
+                  [class.val-neg]="periodSales() - previousTotal()! < 0"
+                >
+                  {{ money(periodSales() - previousTotal()!) }}
+                </strong>
+              </div>
+            }
           </div>
-          <p class="muted">
-            {{ periodCount() }} ventas confirmadas · Ticket promedio
-            {{ money(periodSales() / periodCount()) }}
-          </p>
-          @if (previousTotal() !== null) {
-            <p class="muted">
-              Importe en los {{ days() }} días anteriores: {{ money(previousTotal()!) }} ·
-              Diferencia: {{ money(periodSales() - previousTotal()!) }}
-            </p>
-          }
-          <details>
-            <summary>Ver importes diarios</summary>
+
+          <div class="plot">
+            <dg-area-line-chart
+              [points]="areaPoints()"
+              [ariaLabel]="'Ventas diarias entre ' + firstDay() + ' y ' + lastDay()"
+            />
+          </div>
+
+          <details class="daily-details">
+            <summary>Ver importes diarios ({{ series().length }} días)</summary>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -125,85 +220,126 @@
           </details>
         }
       </article>
-      <article class="panel ranking">
-        <p class="eyebrow">Este mes</p>
-        <h2>Productos más vendidos</h2>
-        @if (!s.productos_mas_vendidos.length) {
+
+      <article class="panel ranking-card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">Este mes</p>
+            <h2>Productos más vendidos</h2>
+          </div>
+          <a class="kpi-link" routerLink="/admin/products">Catálogo →</a>
+        </div>
+
+        @if (!topProductsBars().length) {
           <div class="empty">
-            <dg-icon name="chart" [size]="24" />
+            <dg-icon name="cake" [size]="24" />
             <h3>Aún no hay productos vendidos</h3>
             <p>El ranking se calcula con ventas confirmadas.</p>
           </div>
         } @else {
-          <ol>
-            @for (p of s.productos_mas_vendidos; track p.producto_id; let i = $index) {
-              <li>
-                <span class="rank">{{ i + 1 }}</span><span
-                  ><b>{{ productNames()[p.producto_id] || 'Producto #' + p.producto_id }}</b
-                  ><small>{{ p.cantidad }} unidades</small></span
-                ><strong>{{ money(p.total) }}</strong>
-              </li>
-            }
-          </ol>
+          <dg-bar-chart
+            [items]="topProductsBars()"
+            [ranked]="true"
+            ariaLabel="Ranking de productos más vendidos del mes"
+          />
         }
       </article>
     </div>
-    <section class="panel">
-      <div class="chart-head">
-        <h2>Ventas recientes</h2>
-        <a class="btn" routerLink="/admin/sales">Ver ventas</a>
-      </div>
-      @if (recentError()) {
-        <p role="alert">{{ recentError() }}</p>
-      } @else if (recent().length) {
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Folio</th>
-                <th>Sucursal</th>
-                <th>Canal</th>
-                <th>Total</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (v of recent(); track v.id) {
+
+    <!-- FILA INFERIOR: VENTAS RECIENTES + DISTRIBUCIÓN Y COBERTURA -->
+    <div class="bottom-bento">
+      <section class="panel recent-card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">Actividad</p>
+            <h2>Ventas recientes</h2>
+          </div>
+          <a class="btn" routerLink="/admin/sales">Ver todas</a>
+        </div>
+
+        @if (recentError()) {
+          <p class="alert-error" role="alert">{{ recentError() }}</p>
+        } @else if (recent().length) {
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td>{{ v.numero_venta }}</td>
-                  <td>#{{ v.sucursal_id }}</td>
-                  <td>{{ v.tipo }}</td>
-                  <td>{{ money(v.total!) }}</td>
-                  <td>{{ v.estado }}</td>
+                  <th>Folio</th>
+                  <th>Sucursal</th>
+                  <th>Canal</th>
+                  <th>Total</th>
+                  <th>Estado</th>
                 </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      } @else {
-        <p class="muted">Sin ventas registradas en esta consulta.</p>
-      }
-    </section>
-    <section class="panel operations">
-      <h2>Catálogo y cobertura</h2>
-      <dl>
-        <div>
-          <dt>Productos activos en la cadena</dt>
-          <dd>{{ s.productos_activos }}</dd>
-        </div>
-        <div>
-          @if (employeeTotal() !== null) {
-            <dt>Empleados activos en la consulta</dt>
-            <dd>{{ employeeTotal() }}</dd>
-          }
-          <dt>Clientes registrados en la cadena</dt>
-          <dd>{{ s.clientes_registrados }}</dd>
-        </div>
-        <div>
-          <dt>Sucursales activas en la consulta</dt>
-          <dd>{{ s.sucursales_activas }}</dd>
-        </div>
-      </dl>
-    </section>
+              </thead>
+              <tbody>
+                @for (v of recent(); track v.id) {
+                  <tr>
+                    <td class="folio-cell">{{ v.numero_venta }}</td>
+                    <td>#{{ v.sucursal_id }}</td>
+                    <td><dg-badge tone="neutral">{{ v.tipo }}</dg-badge></td>
+                    <td class="money-cell">{{ money(v.total!) }}</td>
+                    <td><dg-badge [tone]="saleTone(v.estado)">{{ v.estado }}</dg-badge></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="empty">
+            <dg-icon name="sales" [size]="22" />
+            <h3>Sin ventas registradas</h3>
+            <p>Las ventas recientes aparecerán aquí.</p>
+          </div>
+        }
+      </section>
+
+      <div class="side-stack">
+        @if (channelSlices().length) {
+          <article class="panel">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">Muestra reciente</p>
+                <h2>Distribución por canal</h2>
+              </div>
+            </div>
+            <dg-donut-chart
+              [slices]="channelSlices()"
+              totalLabel="Recientes"
+              [totalFormatted]="channelTotalFormatted()"
+              ariaLabel="Distribución de ventas recientes por canal"
+            />
+          </article>
+        }
+
+        <section class="panel operations-card">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">Estructura</p>
+              <h2>Catálogo y cobertura</h2>
+            </div>
+          </div>
+          <dl class="ops-grid">
+            <div>
+              <dt>Productos activos</dt>
+              <dd><dg-animated-number [value]="s.productos_activos" /></dd>
+            </div>
+            <div>
+              <dt>Sucursales activas</dt>
+              <dd><dg-animated-number [value]="s.sucursales_activas" /></dd>
+            </div>
+            <div>
+              <dt>Clientes registrados</dt>
+              <dd><dg-animated-number [value]="s.clientes_registrados" /></dd>
+            </div>
+            @if (employeeTotal() !== null) {
+              <div>
+                <dt>Empleados activos</dt>
+                <dd><dg-animated-number [value]="employeeTotal()!" /></dd>
+              </div>
+            }
+          </dl>
+        </section>
+      </div>
+    </div>
   }
 </section>

@@ -87,7 +87,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await page.getByRole('alert').first().waitFor();
   await login('user1@example.com', pass);
   await page.waitForURL('**/admin/dashboard');
-  await page.locator('.metric').first().waitFor();
+  await page.getByRole('region', { name: 'Indicadores principales' }).waitFor();
   await capture('02-resumen');
   await page.getByLabel('Cambiar tema visual').click();
   await page.getByRole('menuitemradio', { name: /Oscuro/i }).click();
@@ -472,7 +472,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await logout();
   await login('user1@example.com', pass);
   await page.waitForURL('**/admin/dashboard');
-  await page.locator('dg-sales-chart canvas').first().waitFor();
+  await page.locator('dg-area-line-chart svg').first().waitFor();
   await capture('16-resumen-con-venta');
   await internal('/admin/mobile-orders?pedido=' + delivery.pedido_id);
   await page.getByLabel('Turno de caja abierto').fill(String(settleShift.id));
