@@ -1,49 +1,71 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+﻿import { DOCUMENT } from '@angular/common';
 import {
-  LucideCircleCheck,
-  LucideClock,
-  LucideDynamicIcon,
-  LucideSmartphone,
-  LucideTriangleExclamationPoint,
-} from '@lucide/angular';
-import { DulceMascotComponent } from '../../shared/components/mascot/dulce-mascot';
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from '@angular/core';
 import { MOBILE_RETURN } from './mobile-return.config';
-import type { PaymentReturnState } from './payment-return.routes';
+
+export type PaymentPresentation = 'verifying' | 'pending' | 'success' | 'failure' | 'unavailable';
 
 const messages = {
-  success: {
-    icon: LucideCircleCheck,
-    label: 'Verificación en curso',
-    title: '¡Gracias por tu compra!',
-    description: 'Estamos verificando el estado de tu pago.',
+  verifying: { title: 'Pago en proceso', description: 'Estamos esperando la confirmación de tu pago.' },
+  pending: { title: 'Pago en proceso', description: 'Estamos esperando la confirmación de tu pago.' },
+  success: { title: '¡Pago exitoso!', description: 'Gracias por tu compra.' },
+  failure: { title: 'Pago rechazado', description: 'No pudimos completar tu pago.' },
+  unavailable: {
+    title: 'Pago sin confirmar',
+    description: 'Todavía no pudimos confirmar el estado de tu pago.',
   },
-  rejected: {
-    icon: LucideTriangleExclamationPoint,
-    label: 'Revisa tu pedido',
-    title: 'No pudimos completar tu pago',
-    description:
-      'Regresa a DulceGestión para consultar el estado de tu pedido y las opciones disponibles.',
-  },
-  pending: {
-    icon: LucideClock,
-    label: 'Verificación pendiente',
-    title: 'Tu pago está en procesamiento',
-    description: 'Regresa a DulceGestión para consultar el estado actualizado de tu pedido.',
-  },
-} as const;
+} satisfies Record<PaymentPresentation, { title: string; description: string }>;
 
 @Component({
-  selector: 'dg-payment-return',
-  imports: [DulceMascotComponent, LucideDynamicIcon],
+  selector: 'dg-payment-scene',
   templateUrl: './payment-return.html',
   styleUrl: './payment-return.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class PaymentReturnPage {
-  // Router-owned data keeps the message independent of query and matrix parameters.
-  protected readonly state = inject(ActivatedRoute).snapshot.data['state'] as PaymentReturnState;
-  protected readonly message = messages[this.state];
+export class PaymentSceneComponent {
+  // The presentation input is reserved for a trusted payment-status adapter.
+  readonly status = input<PaymentPresentation>('unavailable');
+  protected readonly shown = signal<PaymentPresentation>('unavailable');
+  protected readonly leaving = signal(false);
+  protected readonly message = computed(() => messages[this.shown()]);
   protected readonly appLink = MOBILE_RETURN.appLink;
-  protected readonly phone = LucideSmartphone;
+  private readonly document = inject(DOCUMENT);
+
+  constructor() {
+    effect((onCleanup) => {
+      const next = this.status();
+      const current = untracked(this.shown);
+      const reduced = this.document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (next === current || (next !== 'success' && next !== 'failure') || reduced) {
+        this.leaving.set(false);
+        this.shown.set(next);
+        return;
+      }
+
+      this.leaving.set(true);
+      const timer = setTimeout(() => {
+        this.shown.set(next);
+        this.leaving.set(false);
+      }, 250);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
 }
+
+@Component({
+  selector: 'dg-payment-return',
+  imports: [PaymentSceneComponent],
+  // Public redirect aliases contain no authorized payment status.
+  template: '<dg-payment-scene />',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PaymentReturnPage {}

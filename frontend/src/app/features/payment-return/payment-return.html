@@ -1,39 +1,47 @@
-<header class="return-header">
-  <span class="wordmark">
-    <img src="brand.svg" width="36" height="36" alt="" />
-    DulceGestión
-  </span>
-  <span class="provider">Mercado Pago</span>
-</header>
+﻿<div class="experience" [attr.data-state]="shown()" [attr.data-leaving]="leaving() ? '' : null">
+  <header class="return-header">DulceGestión</header>
 
-<main class="return-main">
-  <article class="return-card" [attr.data-return]="state" aria-labelledby="return-title">
-    <div class="illustration">
-      <dg-mascot [variant]="state" size="md" [animated]="false" />
-      <span class="status-icon" aria-hidden="true">
-        <svg [lucideIcon]="message.icon" [size]="23" focusable="false"></svg>
-      </span>
-    </div>
-
-    <div class="return-copy">
-      <p class="status">{{ message.label }}</p>
-      <h1 id="return-title">{{ message.title }}</h1>
-      <p class="description">{{ message.description }}</p>
-      @if (state === 'pending') {
-        <p class="note">No necesitas hacer otro pago mientras se verifica la operación.</p>
-      }
-
-      <section class="instructions" aria-labelledby="return-instructions">
-        <svg [lucideIcon]="phone" [size]="23" aria-hidden="true" focusable="false"></svg>
-        <div>
-          <h2 id="return-instructions">Cómo volver a DulceGestión</h2>
-          <p>Abre DulceGestión Mobile en tu teléfono y consulta el pedido en la sección de pedidos.</p>
-          @if (appLink; as link) {
-            <a class="open-app" [href]="link" rel="noreferrer">Abrir DulceGestión Mobile</a>
-          }
+  <main class="return-main">
+    @if (shown() === 'success' || shown() === 'failure') {
+      @for (result of [shown()]; track result) {
+        <div class="result">
+          <div class="wave" aria-hidden="true"></div>
+          <div class="symbol" aria-hidden="true">
+            <svg viewBox="0 0 56 56" focusable="false">
+              @if (result === 'success') {
+                <path pathLength="1" d="M14 29l9 9 19-20" />
+              } @else {
+                <path pathLength="1" d="m17 17 22 22" />
+                <path pathLength="1" d="m39 17-22 22" />
+              }
+            </svg>
+          </div>
+          <div class="result-copy">
+            <h1>{{ message().title }}</h1>
+            <p>{{ message().description }}</p>
+            @if (appLink; as link) {
+              <a class="manual-return" [href]="link" rel="noreferrer">Volver a DulceGestión <span aria-hidden="true">→</span></a>
+            } @else {
+              <p class="manual-return">Abre DulceGestión para consultar tu pedido.</p>
+            }
+          </div>
         </div>
-      </section>
-    </div>
-  </article>
-  <p class="verification">Consulta el estado definitivo en tu pedido.</p>
-</main>
+      }
+    } @else {
+      <div class="neutral">
+        <svg class="transfer" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <circle class="outer-ring" cx="60" cy="60" r="58" />
+          <circle class="inner-ring" cx="60" cy="60" r="45" />
+          <g class="arrow-right"><path d="M38 48H79M68 37L79 48L68 59" /></g>
+          <g class="arrow-left"><path d="M82 72H41M52 61L41 72L52 83" /></g>
+        </svg>
+        <div class="neutral-copy">
+          <h1>{{ message().title }}</h1>
+          <p>{{ message().description }}</p>
+        </div>
+      </div>
+    }
+
+    <p class="sr-only" role="status" aria-atomic="true">{{ message().title }}. {{ message().description }}</p>
+  </main>
+</div>

@@ -1,6 +1,6 @@
 {
   "name": "dulcegestion-web",
-  "version": "4.3.2",
+  "version": "4.3.3",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
@@ -11,6 +11,8 @@
     "test:api": "node --test tests/browser/fastapi.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "start:local": "ng serve --configuration local",
+    "test:payment-return": "node --test tests/browser/payment-return.test.mjs",
+    "test:payment-scene": "ng build --browser tests/browser/payment-return-fixture.ts --ts-config tests/browser/tsconfig.payment-return.json --output-path dist/payment-fixture && node --test tests/browser/payment-return-scene.test.mjs",
     "test:cash": "node --test src/app/features/employee/point-of-sale/tests/cash-tender.test.mjs"
   },
   "private": true,
