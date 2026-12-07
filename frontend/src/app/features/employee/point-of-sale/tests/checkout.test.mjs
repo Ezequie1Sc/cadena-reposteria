@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { cents, currency, paymentBody, stockProblem } from '../models/pos.ts';
 import { CheckoutJournal } from '../services/checkout-journal.ts';
 
@@ -87,4 +88,33 @@ test('validación de stock, producto inactivo y carrito vacío', () => {
   assert.match(stockProblem([line], new Map([[3, 1]]), [product]), /1 unidades/);
   assert.match(stockProblem([line], new Map([[3, 2]]), [{ ...product, activo: false }]), /activo/);
   assert.match(stockProblem([], new Map(), []), /al menos/);
+});
+
+test('el POS no usa mascotas cupcake y conserva los controles profesionales de efectivo', async () => {
+  const html = await readFile(new URL('../../../store/register.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /dg-mascot|dulce-mascot|cupcake/i);
+  assert.match(html, /Tu venta está vacía/);
+  assert.match(html, /Importe exacto/);
+  assert.match(html, /Deshacer/);
+  assert.match(html, /Limpiar/);
+  assert.match(html, /¡Pago exitoso!/);
+  assert.match(html, /Pago rechazado/);
+});
+
+test('Importe exacto solo ajusta efectivo y Confirmar cobro inicia el envío', async () => {
+  const html = await readFile(new URL('../../../store/register.html', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../../store/register.ts', import.meta.url), 'utf8');
+  const exact = html.match(/<button\b[^>]*class="exact-btn"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  const confirm = html.match(/<button\b[^>]*class="btn checkout confirm-charge"[^>]*>[\s\S]*?<\/button>/)?.[0];
+
+  assert.ok(exact, 'el control de importe exacto existe');
+  assert.match(exact, /\(click\)="applyExactCash\(\)"/);
+  assert.doesNotMatch(exact, /charge\(\)|type="submit"/);
+  assert.match(source, /applyExactCash\(\): void \{\s*if \(this\.busy\(\)\) return;\s*this\.tender\.set\(setExactTender\(this\.total\(\)\)\);\s*\}/);
+
+  assert.ok(confirm, 'el botón de confirmar cobro existe');
+  assert.match(confirm, /type="submit"/);
+  assert.match(confirm, /Confirmar cobro/);
+  assert.match(html, /<form class="checkout-stage" \(ngSubmit\)="charge\(\)">/);
+  assert.match(html, /\+\$\{\{ amount \}\}/);
 });
