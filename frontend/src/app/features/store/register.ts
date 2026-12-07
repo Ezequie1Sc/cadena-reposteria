@@ -41,7 +41,6 @@ import { Item, Named, Shift, StorePage } from './common';
 import { AnimatedNumber } from '../../shared/charts/animated-number';
 import { DgBadge } from '../../shared/ui/badge';
 import { PosStepperComponent } from '../../shared/ui/pos-stepper';
-import { DulceMascotComponent } from '../../shared/components/mascot/dulce-mascot';
 
 interface Basket {
   productos: {
@@ -88,7 +87,6 @@ interface Held {
     AnimatedNumber,
     DgBadge,
     PosStepperComponent,
-    DulceMascotComponent,
   ],
   templateUrl: './register.html',
   styleUrl: './register.css',
@@ -143,6 +141,9 @@ export class RegisterPage extends StorePage {
 
   readonly pending = signal<Intent | null>(null);
   readonly ticket = signal<Receipt | null>(null);
+  readonly confirmed = signal<Receipt | null>(null);
+  readonly rejected = signal(false);
+  private successTimer: ReturnType<typeof setTimeout> | null = null;
   readonly paying = signal(false);
   readonly loading = signal(true);
   readonly catalogError = signal('');
@@ -527,9 +528,14 @@ export class RegisterPage extends StorePage {
           operation.body,
           operation.key,
         );
-        this.ticket.set(receipt);
         sessionStorage.removeItem(this.key);
         this.pending.set(null);
+        this.confirmed.set(receipt);
+        this.successTimer = setTimeout(() => {
+          this.ticket.set(receipt);
+          this.confirmed.set(null);
+          this.successTimer = null;
+        }, 650);
       } catch (error) {
         if (
           error instanceof HttpErrorResponse &&
@@ -542,11 +548,21 @@ export class RegisterPage extends StorePage {
           this.paying.set(false);
           this.lines.set([]);
           this.heldId.set(null);
+          this.rejected.set(true);
           this.filter(0, 0);
         }
         throw error;
       }
     });
+  }
+
+  dismissRejected(): void {
+    if (this.successTimer) {
+      clearTimeout(this.successTimer);
+      this.successTimer = null;
+    }
+    this.rejected.set(false);
+    this.paying.set(false);
   }
 
   private get cartPath() {

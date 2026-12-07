@@ -44,12 +44,50 @@
     </p>
   }
 
+  @if (rejected()) {
+    <article class="payment-result rejected-result" role="alert">
+      <div class="payment-result-waves" aria-hidden="true">
+        <span></span><span></span>
+      </div>
+      <div class="payment-result-symbol" aria-hidden="true">
+        <svg viewBox="0 0 56 56">
+          <path pathLength="1" d="m17 17 22 22" />
+          <path pathLength="1" d="m39 17-22 22" />
+        </svg>
+      </div>
+      <h2>Pago rechazado</h2>
+      <p>{{ error() || 'La operación fue rechazada. No se realizó otro cobro.' }}</p>
+      <button type="button" class="btn btn-primary" (click)="dismissRejected()">
+        Volver al cobro
+      </button>
+    </article>
+
+  <!-- CONFIRMACIÓN INMERSIVA ANTES DEL TICKET -->
+  } @else if (confirmed(); as c) {
+    <article class="payment-result success-result" role="status" aria-live="polite">
+      <div class="payment-result-waves" aria-hidden="true">
+        <span></span><span></span>
+      </div>
+      <div class="payment-result-symbol" aria-hidden="true">
+        <svg viewBox="0 0 56 56">
+          <path pathLength="1" d="M14 29l9 9 19-20" />
+        </svg>
+      </div>
+      <h2>¡Pago exitoso!</h2>
+      <strong class="payment-result-amount">{{ peso(c.venta.total) }}</strong>
+      <p>Operación confirmada por el sistema.</p>
+    </article>
+
   <!-- ETAPA 3: VENTA COMPLETADA Y TICKET -->
-  @if (ticket(); as t) {
+  } @else if (ticket(); as t) {
     <div class="ticket-stage">
       <article class="panel ticket-card">
         <div class="ticket-hero">
-          <dg-mascot variant="success" size="sm" [animated]="true" />
+          <div class="ticket-success-mark" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 12 4 4L19 6" />
+            </svg>
+          </div>
 
           <div class="ticket-check-pill">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -124,11 +162,19 @@
   <!-- EXPERIENCIA PREMIUM DE PROCESAMIENTO / VERIFICACIÓN / COBRO PENDIENTE -->
   } @else if (pending(); as op) {
     <article class="panel processing-card" [attr.aria-busy]="busy()">
-      <dg-mascot
-        [variant]="busy() ? 'verifying' : 'pending'"
-        size="lg"
-        [animated]="busy()"
-      />
+      <div class="processing-orbit" [class.is-active]="busy()" aria-hidden="true">
+        <span class="processing-ring ring-one"></span>
+        <span class="processing-ring ring-two"></span>
+        <span class="processing-center">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <path d="M2 10h20M6 15h4" />
+          </svg>
+        </span>
+      </div>
+      @if (busy()) {
+        <div class="processing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      }
 
       <div class="processing-copy">
         <h2>
@@ -261,7 +307,10 @@
           </div>
         } @else if (catalogError()) {
           <div class="empty">
-            <dg-mascot variant="error" size="sm" [animated]="false" />
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v6M12 17h.01" />
+            </svg>
             <strong>No se pudo cargar el catálogo</strong>
             <p>{{ catalogError() }}</p>
             <button class="btn" type="button" (click)="filter(offset, 0)">Reintentar</button>
@@ -331,7 +380,10 @@
               </button>
             } @empty {
               <div class="empty">
-                <dg-mascot variant="no-results" size="sm" [animated]="false" />
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-4-4M8.5 11h5" />
+                </svg>
                 <strong>No encontramos productos</strong>
                 <p>Prueba con otra búsqueda o categoría.</p>
                 <button
@@ -438,7 +490,13 @@
             </div>
           } @empty {
             <div class="empty cart-empty">
-              <dg-mascot variant="empty-cart" size="sm" [animated]="false" />
+              <div class="empty-cart-icon" aria-hidden="true">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="9" cy="20" r="1" />
+                  <circle cx="19" cy="20" r="1" />
+                  <path d="M3 4h2l2.6 10.6a2 2 0 0 0 2 1.5h7.7a2 2 0 0 0 2-1.6L21 7H6" />
+                </svg>
+              </div>
               <strong>Tu venta está vacía</strong>
               <p>Selecciona productos del catálogo para comenzar.</p>
             </div>
@@ -601,19 +659,25 @@
                 <div class="cash-aux-actions">
                   <button
                     type="button"
-                    class="cash-aux-btn"
+                    class="cash-aux-btn undo-btn"
                     [disabled]="busy() || !canUndoCash()"
                     (click)="undoDenomination()"
                   >
-                    Deshacer
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v1" />
+                    </svg>
+                    <span>Deshacer</span>
                   </button>
                   <button
                     type="button"
-                    class="cash-aux-btn"
+                    class="cash-aux-btn clear-btn"
                     [disabled]="busy() || !received()"
                     (click)="clearCash()"
                   >
-                    Limpiar
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="m7 21-4-4 10-10 4 4L7 21ZM14 7l3-3 4 4-3 3M3 17l4 4" />
+                    </svg>
+                    <span>Limpiar</span>
                   </button>
                 </div>
               </div>
@@ -652,11 +716,17 @@
                 </div>
                 <button
                   type="button"
-                  class="btn exact-btn"
+                  class="exact-btn"
                   [disabled]="busy()"
                   (click)="applyExactCash()"
                 >
-                  Importe exacto ({{ currency(total()) }})
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="2" width="16" height="20" rx="2" />
+                    <path d="M8 6h8" />
+                    <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
+                  </svg>
+                  <span>Importe exacto</span>
+                  <strong>{{ currency(total()) }}</strong>
                 </button>
               </div>
             </div>
@@ -778,14 +848,22 @@
 
           <button
             type="submit"
-            class="btn btn-primary checkout"
+            class="btn checkout confirm-charge"
             [disabled]="busy() || blocked() || !valid()"
             [attr.aria-busy]="busy()"
           >
             @if (busy()) {
               Procesando pago…
             } @else {
-              Confirmar cobro · {{ currency(total()) }}
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 8V5a2 2 0 0 0-2-2H6a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h12a2 2 0 0 0 2-2v-3" />
+                <path d="M2 7h16a2 2 0 0 1 2 2v2h-4a2 2 0 0 0 0 4h4v-4" />
+                <path d="M16 13h.01" />
+              </svg>
+              <span>Confirmar cobro · {{ currency(total()) }}</span>
+              <svg class="confirm-charge-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7" />
+              </svg>
             }
           </button>
 

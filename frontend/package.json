@@ -6,7 +6,7 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "node --test src/app/features/inventory/inventory.rules.test.mjs src/app/features/employee/point-of-sale/tests/checkout.test.mjs",
+    "test": "node --test src/app/features/inventory/inventory.rules.test.mjs src/app/features/employee/point-of-sale/tests/checkout.test.mjs src/app/features/employee/point-of-sale/tests/cash-tender.test.mjs",
     "test:ui": "node --test tests/browser/interface.test.mjs",
     "test:api": "node --test tests/browser/fastapi.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
