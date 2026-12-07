@@ -38,6 +38,12 @@
   /* Estados semánticos (WCAG 2.2 AA) */
   --positive: #15803d;
   --positive-soft: #ecfdf5;
+  --pos-exact-background: #f0f0f0;
+  --pos-exact-foreground: #171717;
+  --pos-exact-border: #cccccc;
+  --pos-charge-background: #15803d;
+  --pos-charge-foreground: #ffffff;
+  --pos-charge-hover: #166534;
   --negative: #b91c1c;
   --negative-soft: #fef2f2;
   --warning: #a16207;
@@ -115,6 +121,12 @@
 
   --positive: #4ade80;
   --positive-soft: #0c2617;
+  --pos-exact-background: #27272a;
+  --pos-exact-foreground: #e4e4e7;
+  --pos-exact-border: #52525b;
+  --pos-charge-background: #4ade80;
+  --pos-charge-foreground: #052e16;
+  --pos-charge-hover: #86efac;
   --negative: #f87171;
   --negative-soft: #2c1215;
   --warning: #fbbf24;
@@ -167,6 +179,12 @@
 
   --positive: #1f6845;
   --positive-soft: #e3f2e8;
+  --pos-exact-background: #e9dcce;
+  --pos-exact-foreground: #65432f;
+  --pos-exact-border: #c4a991;
+  --pos-charge-background: #176447;
+  --pos-charge-foreground: #ffffff;
+  --pos-charge-hover: #1d7a55;
   --negative: #a13127;
   --negative-soft: #fbeae7;
   --warning: #8c5512;
