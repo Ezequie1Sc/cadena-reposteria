@@ -2,15 +2,19 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { createRequire } from 'node:module';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { frontendServer } from './server.mjs';
 const require = createRequire(import.meta.url);
 let browser, server;
+const themeEvidence = process.env.DG_THEME_EVIDENCE;
 before(async () => {
   server = await frontendServer();
   browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH || undefined,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
+  if (themeEvidence) await mkdir(themeEvidence, { recursive: true });
 });
 after(async () => {
   await browser?.close();
@@ -930,23 +934,66 @@ test('Conciliación distingue lista vacía, desconexión, falta de permisos y se
     ['GET', 'GET', 'GET', 'GET']);
 });
 
-test('Los temas Claro, Oscuro y Café persisten después de recargar', async (t) => {
-  const { page } = await setup(t);
-  await login(page);
-  const picker = page.getByRole('button', { name: 'Cambiar tema visual' });
-  await picker.waitFor();
-  for (const [theme, label] of [['dark', 'Oscuro'], ['cocoa', 'Café'], ['light', 'Claro']]) {
-    await picker.focus();
-    await picker.press('ArrowDown');
-    const option = page.getByRole('menuitemradio', { name: new RegExp(label) });
-    await option.focus();
-    await option.press('Enter');
-    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-    await page.reload();
-    await page.waitForURL('**/login');
-    await login(page);
-    await picker.waitFor();
-    assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+test('Los cuatro temas persisten y se renderizan en administrador y empleado', async (t) => {
+  const themes = [
+    ['light', 'Claro'],
+    ['dark', 'Oscuro'],
+    ['cocoa', 'Café'],
+    ['burgundy', 'Borgoña'],
+  ];
+  const expectedTokens = {
+    light: ['#171717', '#fafafa'],
+    dark: ['#fafafa', '#09090b'],
+    cocoa: ['#79513a', '#f0e7dc'],
+    burgundy: ['#6d0d1a', '#faf7f7'],
+  };
+
+  for (const [role, panel] of [
+    [1, 'admin'],
+    [2, 'employee'],
+  ]) {
+    for (const [theme, label] of themes) {
+      const { page } = await setup(t, role);
+      await login(page);
+      await page.locator(role === 1 ? '.admin-shell' : '.employee-shell').waitFor();
+
+      const picker = page.getByRole('button', { name: 'Cambiar tema visual' });
+      await picker.click();
+      const option = page.getByRole('menuitemradio', { name: new RegExp(label) });
+      await option.click();
+      await page.waitForFunction(
+        (expected) => document.documentElement.dataset['theme'] === expected,
+        theme,
+      );
+
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+      assert.deepEqual(
+        [await themeToken(page, '--primary'), await themeToken(page, '--background')],
+        expectedTokens[theme],
+      );
+      const officialLogo = page.locator(
+        'img[src="/dulcegestion-identidad/dulcegestion-logo.svg"]',
+      ).first();
+      await officialLogo.waitFor();
+      assert.equal(
+        await officialLogo.evaluate((image) => image.complete && image.naturalWidth > 0),
+        true,
+      );
+      if (themeEvidence) {
+        await page.screenshot({
+          path: resolve(themeEvidence, `${panel}-${theme}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        });
+      }
+
+      await page.reload();
+      await page.waitForURL('**/login');
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+      await login(page);
+      await page.locator(role === 1 ? '.admin-shell' : '.employee-shell').waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+    }
   }
 });
 test('Registro administrativo de clientes envía los datos y actualiza la lista en tablet', async (t) => {
