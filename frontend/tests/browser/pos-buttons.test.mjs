@@ -30,9 +30,13 @@ const expected = {
     exact: ['rgb(233, 220, 206)', 'rgb(101, 67, 47)', 'rgb(196, 169, 145)'],
     charge: ['rgb(23, 100, 71)', 'rgb(255, 255, 255)'],
   },
+  burgundy: {
+    exact: ['rgb(248, 238, 238)', 'rgb(36, 25, 27)', 'rgb(233, 214, 216)'],
+    charge: ['rgb(21, 128, 61)', 'rgb(255, 255, 255)'],
+  },
 };
 
-for (const theme of ['light', 'dark', 'cocoa']) {
+for (const theme of ['light', 'dark', 'cocoa', 'burgundy']) {
   test(`Importe exacto y Confirmar cobro tienen estados diferenciados en ${theme}`, async (t) => {
     const page = await browser.newPage({ viewport: { width: 720, height: 720 } });
     t.after(() => page.close());
