@@ -36,11 +36,12 @@
       aria-label="DulceGestión, inicio"
       title="DulceGestión"
     >
-      <img src="brand.svg" width="38" height="38" alt="" />
-      <span class="brand-text">
-        DulceGestión
-        <small>Administración</small>
-      </span>
+      <img
+        [src]="collapsed() ? '/dulcegestion-identidad/dulcegestion-icono.svg' : '/dulcegestion-identidad/dulcegestion-logo.svg'"
+        [attr.width]="collapsed() ? 38 : 150"
+        height="38"
+        alt=""
+      />
     </a>
 
     <nav aria-label="Navegación administrativa">
@@ -147,11 +148,12 @@
   <div class="drawer-inner">
     <div class="drawer-heading">
       <a class="brand-lockup" routerLink="/admin/dashboard" (click)="closeMenu()">
-        <img src="brand.svg" width="36" height="36" alt="" />
-        <span class="brand-text">
-          DulceGestión
-          <small>Administración</small>
-        </span>
+        <img
+          src="/dulcegestion-identidad/dulcegestion-logo.svg"
+          width="150"
+          height="36"
+          alt="DulceGestión"
+        />
       </a>
       <button
         class="shell-icon-button"
