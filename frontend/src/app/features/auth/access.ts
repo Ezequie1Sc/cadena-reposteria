@@ -10,8 +10,7 @@ import { NavIcon } from '../../shared/components/icon/icon';
   template: `<main class="access-shell">
     <section class="panel access-card" aria-labelledby="access-heading">
       <div class="brand-lockup">
-        <img src="brand.svg" width="34" height="34" alt="" />
-        <span>DulceGestión</span>
+        <img src="/dulcegestion-identidad/dulcegestion-logo.svg" width="150" height="34" alt="DulceGestión" />
       </div>
       <h1 id="access-heading">{{ title }}</h1>
       @if (done()) {
