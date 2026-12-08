@@ -218,6 +218,12 @@
   display: none;
 }
 
+:host-context([data-theme='light']) .mobile-brand img,
+:host-context([data-theme='cocoa']) .mobile-brand img,
+:host-context([data-theme='burgundy']) .mobile-brand img {
+  filter: brightness(0) saturate(100%);
+}
+
 .login-heading {
   margin-bottom: 34px;
 }

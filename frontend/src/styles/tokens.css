@@ -7,10 +7,11 @@
 }
 
 /* ==========================================================================
-   DULCEGESTIÓN V4.3 — SISTEMA GLOBAL DE TRES TEMAS COMPLETOS
-   1. Light (predeterminado): Monocromático Vercel / Geist (#FAFAFA / #FFFFFF / #171717)
-   2. Dark: Obsidiana premium (#09090B / #111113 / #18181B / #FAFAFA)
-   3. Cocoa: Identidad integral café/crema/caramelo (#F0E7DC / #38251C / #FFF8EE / #422C20)
+   DULCEGESTIÓN V4.3 — SISTEMA GLOBAL DE CUATRO TEMAS
+   1. Light: Monocromático Vercel / Geist
+   2. Dark: Obsidiana premium
+   3. Cocoa: Identidad café/crema/caramelo
+   4. Burgundy: Identidad corporativa borgoña
    ========================================================================== */
 
 :root,
@@ -213,6 +214,64 @@
   --shadow: 0 2px 6px rgb(56 37 28 / 8%), 0 1px 2px rgb(56 37 28 / 4%);
   --shadow-md: 0 8px 24px rgb(56 37 28 / 11%), 0 2px 6px rgb(56 37 28 / 5%);
   --shadow-lg: 0 20px 50px rgb(56 37 28 / 18%), 0 4px 14px rgb(56 37 28 / 8%);
+}
+
+/* TEMA 4: BURGUNDY — identidad corporativa independiente */
+:root[data-theme='burgundy'] {
+  color-scheme: light;
+
+  --background: #faf7f7;
+  --surface: #ffffff;
+  --surface-soft: #f5e9ea;
+  --surface-hover: #f2e3e5;
+  --text: #24191b;
+  --muted: #6f5d60;
+  --border: #e9d6d8;
+  --border-strong: #c9aeb2;
+
+  --primary: #6d0d1a;
+  --primary-hover: #590a15;
+  --primary-foreground: #ffffff;
+  --accent: #8b1e2d;
+  --soft-accent: #f8eeee;
+  --ring: #6d0d1a;
+
+  --positive: #15803d;
+  --positive-soft: #ecfdf5;
+  --pos-exact-background: #f8eeee;
+  --pos-exact-foreground: #24191b;
+  --pos-exact-border: #e9d6d8;
+  --pos-charge-background: #15803d;
+  --pos-charge-foreground: #ffffff;
+  --pos-charge-hover: #166534;
+  --negative: #b91c1c;
+  --negative-soft: #fef2f2;
+  --warning: #a16207;
+  --warning-soft: #fefce8;
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
+
+  --rail: #6d0d1a;
+  --rail-surface: #7d1825;
+  --rail-text: #ffffff;
+  --rail-muted: #f0dfe1;
+  --rail-border: #8b3a45;
+  --rail-active: #8b1e2d;
+  --rail-active-text: #ffffff;
+  --rail-indicator: #f8c79a;
+  --topbar: #ffffff;
+
+  --chart-1: #6d0d1a;
+  --chart-2: #8b1e2d;
+  --chart-3: #f8c79a;
+  --chart-4: #9c7a7f;
+  --chart-5: #d9bfc2;
+  --chart-grid: #eadbdd;
+
+  --shadow-xs: 0 1px 2px rgb(36 25 27 / 4%);
+  --shadow: 0 1px 3px rgb(36 25 27 / 6%), 0 1px 2px rgb(36 25 27 / 3%);
+  --shadow-md: 0 8px 24px rgb(36 25 27 / 8%), 0 2px 6px rgb(36 25 27 / 4%);
+  --shadow-lg: 0 20px 50px rgb(36 25 27 / 14%), 0 4px 14px rgb(36 25 27 / 6%);
 }
 
 @theme inline {

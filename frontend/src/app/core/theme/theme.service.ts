@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 
-export type ThemeId = 'light' | 'dark' | 'cocoa';
+export type ThemeId = 'light' | 'dark' | 'cocoa' | 'burgundy';
 
 export interface ThemeOption {
   readonly id: ThemeId;
@@ -32,6 +32,13 @@ export const THEME_OPTIONS: readonly ThemeOption[] = [
     swatches: ['#f0e7dc', '#38251c', '#79513a'],
     metaColor: '#f0e7dc',
   },
+  {
+    id: 'burgundy',
+    label: 'Borgoña',
+    description: 'Borgoña, cereza y acentos cálidos',
+    swatches: ['#faf7f7', '#6d0d1a', '#8b1e2d'],
+    metaColor: '#faf7f7',
+  },
 ];
 
 const STORAGE_KEY = 'dg-theme';
@@ -39,7 +46,7 @@ const STORAGE_KEY = 'dg-theme';
 export function readStoredTheme(): ThemeId {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === 'dark' || raw === 'cocoa' || raw === 'light') {
+    if (raw === 'dark' || raw === 'cocoa' || raw === 'burgundy' || raw === 'light') {
       return raw;
     }
   } catch {

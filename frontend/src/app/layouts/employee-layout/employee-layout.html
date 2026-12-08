@@ -32,19 +32,15 @@
         aria-label="DulceGestión, pantalla principal"
         (click)="mobileOpen.set(false)"
       >
-        <div class="brand-logo">
+        <div class="brand-logo" [class.icon-only]="compact()">
           <img
-            src="brand.svg"
-            width="38"
+            [src]="compact() ? '/dulcegestion-identidad/dulcegestion-icono.svg' : '/dulcegestion-identidad/dulcegestion-logo.svg'"
+            [attr.width]="compact() ? 38 : 150"
             height="38"
             alt=""
           />
         </div>
 
-        <div class="brand-text">
-          <strong>DulceGestión</strong>
-          <small>Operación de tienda</small>
-        </div>
       </a>
 
       <button

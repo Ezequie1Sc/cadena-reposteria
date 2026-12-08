@@ -13,6 +13,7 @@ import {
   LucideCoffee,
   LucideDynamicIcon,
   LucideMoon,
+  LucidePalette,
   LucideSun,
   type LucideIcon,
 } from '@lucide/angular';
@@ -256,6 +257,7 @@ export class ThemeToggle {
     light: LucideSun,
     dark: LucideMoon,
     cocoa: LucideCoffee,
+    burgundy: LucidePalette,
   };
 
   iconFor(id: ThemeId): LucideIcon {

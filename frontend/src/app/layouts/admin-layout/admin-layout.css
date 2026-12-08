@@ -83,6 +83,11 @@
   border-radius: 9px;
 }
 
+:host-context([data-theme='light']) .admin-rail .brand-lockup img,
+:host-context([data-theme='light']) .drawer-inner .brand-lockup img {
+  filter: brightness(0) saturate(100%);
+}
+
 .brand-text {
   display: block;
   min-width: 0;
