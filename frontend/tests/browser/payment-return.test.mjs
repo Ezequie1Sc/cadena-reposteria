@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 import { frontendServer } from './server.mjs';
 
 const require = createRequire(import.meta.url);
-const themes = ['light', 'dark', 'cocoa'];
+const themes = ['light', 'dark', 'cocoa', 'burgundy'];
 const screens = [
   ['mobile-small', 320, 600],
   ['mobile', 390, 844],
