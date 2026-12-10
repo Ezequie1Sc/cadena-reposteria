@@ -162,7 +162,7 @@ def sale_for_order(db, actor, order):
     return sale
 
 
-def cancel_locked(db, actor, sale, data):
+def cancel_locked(db, actor, sale, data, *, expiring=False):
     if sale.estado == "CONFIRMADA" and sale.tipo == "FISICA":
         raise HTTPException(409, "Una venta presencial cobrada requiere una devolución")
     from app.modules.mobile.operations import info, event
@@ -205,6 +205,22 @@ def cancel_locked(db, actor, sale, data):
         )
     )
     for p in payments:
+        if expiring and mobile and p.proveedor == "MERCADO_PAGO":
+            if p.estado in {"PENDIENTE", "EN_PROCESO"}:
+                ordinary = (mobile["fase"] == "RECIBIDO" and invoice is None
+                            and not any(other.estado in {"APROBADO","REEMBOLSADO"} for other in payments))
+                reason = ("Reserva vencida; conciliar con Mercado Pago" if ordinary
+                          else "Reserva vencida; revisión comercial y financiera")
+                record(db, "PAGO", p, actor, p.estado, reason)
+                if ordinary:
+                    from app.shared.commerce_models import CommercialEvent
+                    db.add(CommercialEvent(recurso="RESERVA_MP", recurso_id=p.id, anterior="ACTIVA",
+                                           estado="LIBERADA", origen="SISTEMA", motivo=reason))
+                continue
+            if p.estado == "APROBADO":
+                from app.modules.payments.checkout import needs_review
+                if needs_review(db, sale.id):
+                    continue
         if p.proveedor == "MERCADO_PAGO" and p.estado == "EN_PROCESO" and p.paid_at:
             raise HTTPException(409, "Revisa el incidente financiero antes de cancelar")
         if p.estado == "APROBADO":
@@ -264,12 +280,6 @@ def cancel_sale(db, actor, sale_id, data):
 @atomic
 def expire_sales(db, actor, limit=100):
     from app.shared.commerce import CancelRequest
-
-    if db.get_bind().dialect.name == "postgresql":
-        from sqlalchemy import text
-
-        if not db.scalar(text("SELECT pg_try_advisory_xact_lock(18765249,24)")):
-            return {"ventas_canceladas": []}
     ids = list(
         db.scalars(
             select(Sale.id)
@@ -281,6 +291,21 @@ def expire_sales(db, actor, limit=100):
     cancelled = []
     for sid in ids:
         from app.modules.sales.repository import load_sale
+        from app.modules.payments.checkout import reconcile_attempt
+        from app.modules.mobile.model import mp_attempt
+
+        if actor:
+            get_sale(db, actor, sid)
+        pending = list(db.scalars(select(Payment.id).join(mp_attempt, mp_attempt.c.pago_id == Payment.id)
+                       .where(Payment.venta_id == sid, Payment.estado.in_(["PENDIENTE", "EN_PROCESO"]))))
+        db.commit()
+        for pid in pending:
+            try:
+                reconcile_attempt(db, pid, close_expired=True)
+            except HTTPException as exc:
+                db.rollback()
+                if exc.status_code != 503:
+                    raise
 
         sale = (
             load_sale(db, sid, lock=True)
@@ -288,8 +313,15 @@ def expire_sales(db, actor, limit=100):
             else get_sale(db, actor, sid, lock=True)
         )
         if sale.estado == "PENDIENTE" and expired(sale.vence_at):
+            from app.modules.payments.checkout import needs_review
+            confirmed = db.scalar(select(Payment.id).where(Payment.venta_id == sid,
+                                  Payment.proveedor == "MERCADO_PAGO", Payment.estado == "APROBADO").limit(1))
+            if confirmed and not needs_review(db, sid):
+                db.commit()
+                continue
             cancel_locked(
-                db, actor, sale, CancelRequest(motivo="Vencimiento de reserva sin pago")
+                db, actor, sale, CancelRequest(motivo="Vencimiento de reserva sin pago"), expiring=True
             )
             cancelled.append(sid)
+        db.commit()
     return {"ventas_canceladas": cancelled}
