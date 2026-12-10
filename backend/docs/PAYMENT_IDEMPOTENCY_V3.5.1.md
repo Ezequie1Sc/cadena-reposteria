@@ -1,0 +1,7 @@
+# Idempotencia de pagos
+
+La aplicación conserva una clave para confirmar una cotización y otra para crear el checkout de su pedido. El backend incluye el pedido en el resumen del cuerpo asociado al actor y ámbito checkout_mp. La consulta por pago se restringe mediante el pedido y su propietario. La venta identifica el pago activo mediante el índice parcial uq_pago_activo_venta. Los reintentos móviles con claves distintas pueden recuperar el mismo pago activo de esa venta.
+
+Orders usa otro UUID, persistido junto al cuerpo antes del envío. Solo el trabajador que creó el intento puede emitir el POST de creación. Tras un timeout o reinicio, la ruta existente busca por referencia y consulta por ID. Un resultado vacío, múltiple o no verificable queda para conciliación. Incluso si el primer trabajador se interrumpió antes del envío, el siguiente evita recrear la operación. La cancelación de una order impaga en el job utiliza una clave determinista por order y operación. La confirmación se lee del recurso oficial.
+
+La unicidad de eventos se basa en recurso y versión. Cada vencimiento vuelve a bloquear pedido y venta tras las llamadas externas. La liberación y su marca de historial se confirman juntas. Para reaplicar existencias, se bloquean las filas por ID y se utiliza un savepoint: la falta de un producto revierte todos los descuentos de ese intento. La restricción única de venta por pedido y ticket por venta protege los efectos comerciales. La retención del UUID y la latencia de indexación del buscador requieren validación externa.

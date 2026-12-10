@@ -1,5 +1,7 @@
 # Diagnóstico de Checkout Pro
 
+Desde V3.5.1, la recuperación posterior a una respuesta perdida busca por referencia y consulta el recurso oficial. El vencimiento conserva el estado financiero incierto y registra la conciliación. Consultar la [guía operativa vigente](MERCADO_PAGO_RECOVERY_GUIDE.md) y el [contrato de Flutter V3.1.2](MOBILE_API_INTEGRATION_V3.5.1.md).
+
 La implementación crea una order de Checkout Pro México con tipo online y procesamiento manual. Conserva una clave de idempotencia y el cuerpo de la solicitud para recuperar la misma operación. Una order válida devuelve checkout_url. Los intentos históricos basados en preferencias conservan su ruta de recuperación mediante init_point. [Referencia de Mercado Pago](https://www.mercadopago.com.mx/developers/es/docs/checkout-pro-orders/create-order)
 
 La bandera deshabilitada provoca 503 al iniciar checkout. Para aislar el fallo observado en el teléfono registra, sin cuerpos sensibles, el código HTTP del POST, si checkout_url estaba presente, si el sistema operativo abrió la URL y el estado obtenido al regresar. Comprueba la bandera efectiva del servidor que atiende al dispositivo. La selección local en el IDE por sí sola no identifica ese servidor. Las credenciales, la habilitación comercial y el recorrido físico siguen pendientes de verificación.

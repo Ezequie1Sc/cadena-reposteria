@@ -66,3 +66,11 @@ docs/security/evidence/
 *.pfx
 
 !/scripts/fresh_baseline.sql
+
+# Documentos de revisión y contrato del checkout móvil.
+!/docs/*V3.5.1*.md
+!/docs/CHECKOUT_ROOT_CAUSE_ANALYSIS.md
+!/docs/MERCADO_PAGO_PRODUCT_COMPATIBILITY.md
+!/docs/MERCADO_PAGO_RECOVERY_GUIDE.md
+!/docs/PAYMENT_INCIDENT_DIAGNOSTICS.md
+!/docs/DulceGestion-Backend-V3.5.1-OpenAPI.json
