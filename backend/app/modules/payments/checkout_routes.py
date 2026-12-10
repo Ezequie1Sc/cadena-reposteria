@@ -23,7 +23,7 @@ class CheckoutResponse(StrictModel):
     pago_id: int
     estado: str
     estado_checkout: str
-    checkout_url: str | None
+    checkout_url: str | None = Field(description="URL oficial para abrir el checkout mientras el intento es pagable. Puede ser null al consultar un pago.")
     vence: datetime
 
 

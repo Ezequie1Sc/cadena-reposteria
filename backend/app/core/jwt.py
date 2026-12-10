@@ -16,7 +16,7 @@ class TokenValidationError(Exception):
 def create_access_token(
     user_id: int,
     expires_delta: timedelta | None = None,
-    *, session_version: int = 0,
+    *, session_version: int = 0, session_id: str | None = None,
 ) -> str:
     """Genera un JWT firmado para un usuario."""
 
@@ -45,6 +45,8 @@ def create_access_token(
         "type": "access",
     }
 
+    if session_id is not None:
+        payload["sid"] = session_id
     return jwt.encode(
         payload,
         settings.jwt_secret_key,

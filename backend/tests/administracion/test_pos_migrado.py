@@ -72,5 +72,5 @@ def test_cash_on_migrated_database(factory):
             == 1
         )
         assert (
-            db.scalar(text("SELECT version_num FROM alembic_version")) == "d34000100001"
+            db.scalar(text("SELECT version_num FROM alembic_version")) == "d35000100001"
         )

@@ -9,6 +9,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    refresh_token_days: int = Field(30, ge=1, le=180)
+    google_client_ids: list[str] = Field(default_factory=list)
+    google_presenter_ids: list[str] = Field(default_factory=list)
+    google_require_nonce: bool = True
     mercado_pago_enabled: bool = False
     mercado_pago_access_token: str | None = Field(None, repr=False)
     mercado_pago_webhook_secret: str | None = Field(None, repr=False)

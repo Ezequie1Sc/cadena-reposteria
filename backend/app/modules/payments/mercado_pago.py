@@ -56,7 +56,10 @@ def request(method, path, *, idempotency_key=None, **kwargs):
 def checkout_link(url):
     if not isinstance(url, str) or len(url) > 2048:
         raise HTTPException(503, "Enlace de checkout inválido")
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise HTTPException(503, "Enlace de checkout inválido") from None
     if parts.scheme != "https" or parts.netloc not in {"www.mercadopago.com.mx", "www.mercadopago.com"}:
         raise HTTPException(503, "Enlace de checkout inválido")
     return url

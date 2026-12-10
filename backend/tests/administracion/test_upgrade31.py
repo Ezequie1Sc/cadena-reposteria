@@ -24,5 +24,5 @@ def test_credenciales_y_codigo_emitidos_en_v2(factory):
             == 0
         )
         assert (
-            db.scalar(text("SELECT version_num FROM alembic_version")) == "d34000100001"
+            db.scalar(text("SELECT version_num FROM alembic_version")) == "d35000100001"
         )
