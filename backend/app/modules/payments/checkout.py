@@ -9,7 +9,7 @@ from sqlalchemy import func, insert, select, update
 from app.core.config import settings
 from app.modules.mobile.model import dispatch, mp_attempt, mp_event
 from app.modules.mobile.operations import event, load, ticket
-from app.modules.orders.model import OrderDetail
+from app.modules.orders.model import Order, OrderDetail
 from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.sales.model import Sale
 from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idempotency,
@@ -38,10 +38,39 @@ def needs_review(db, sale_id):
 def overview(db, pid):
     row = attempt(db, pid)
     pay = db.get(Payment, pid, populate_existing=True)
+    sale = db.get(Sale, pay.venta_id, populate_existing=True)
+    order = db.get(Order, sale.pedido_id, populate_existing=True)
+    if sale.estado == "CONFIRMADA":
+        reservation = "APLICADA"
+    elif sale.estado == "CANCELADA":
+        reservation = "CERRADA"
+    elif expired(sale.vence_at):
+        reservation = "VENCIDA"
+    else:
+        reservation = "ACTIVA"
+    url = None
+    if needs_review(db, pay.venta_id):
+        action = "REVISION"
+    elif pay.estado not in {"PENDIENTE", "EN_PROCESO"}:
+        action = "FINALIZAR"
+    elif row["estado"] == "CONCILIACION" or reservation == "CERRADA":
+        action = "REVISION"
+    elif expired(pay.fecha_vencimiento) or reservation == "VENCIDA":
+        action = "RESERVA_VENCIDA"
+    elif pay.estado == "EN_PROCESO":
+        action = "CONSULTAR"
+    elif row["checkout_url"]:
+        try:
+            url = provider.checkout_link(row["checkout_url"])
+        except HTTPException:
+            action = "REVISION"
+        else:
+            action = "ABRIR_CHECKOUT"
+    else:
+        action = "RECUPERAR_CHECKOUT"
     return dict(pago_id=pid, estado=pay.estado, estado_checkout=row["estado"],
-                checkout_url=row["checkout_url"] if pay.estado == "PENDIENTE" and not expired(pay.fecha_vencimiento)
-                and not needs_review(db, pay.venta_id) else None,
-                vence=pay.fecha_vencimiento)
+                checkout_url=url, vence=pay.fecha_vencimiento, accion=action,
+                estado_pedido=order.estado, estado_reserva=reservation)
 
 
 @atomic
@@ -87,20 +116,44 @@ def reserve(db, actor, oid, key):
 
 def start(db, actor, oid, key):
     enabled()
-    pid, _ = reserve(db, actor, oid, key)
+    pid, first_send = reserve(db, actor, oid, key)
     row = attempt(db, pid)
     pay = db.get(Payment, pid)
-    if row["checkout_url"] or pay.estado != "PENDIENTE" or expired(pay.fecha_vencimiento):
+    sale = db.get(Sale, pay.venta_id)
+    if (row["checkout_url"] or pay.estado != "PENDIENTE" or expired(pay.fecha_vencimiento)
+            or expired(sale.vence_at) or row["estado"] == "CONCILIACION" or sale.estado != "PENDIENTE"):
         return overview(db, pid)
     ref = row["referencia"]
+    if needs_review(db, pay.venta_id):
+        return overview(db, pid)
+    created_at = pay.created_at
     db.commit()
     if row["clave_orden"]:
-        order_id, link = mp_orders.create(row)
+        provider.logger.info("event=checkout_order_request pedido_id=%s pago_id=%s known_order=%s",
+                             oid, pid, bool(row["orden_externa"]))
+        try:
+            order, data = mp_orders.obtain(row, first_send=first_send, created_at=created_at)
+        except HTTPException:
+            if not first_send and not row["orden_externa"]:
+                db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+                           mp_attempt.c.orden_externa.is_(None), mp_attempt.c.estado == "CREANDO")
+                           .values(estado="CONCILIACION"))
+                db.commit()
+            raise
         saved = db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
-            mp_attempt.c.orden_externa.is_(None) | (mp_attempt.c.orden_externa == order_id)
-        ).values(orden_externa=order_id, checkout_url=link))
+            mp_attempt.c.orden_externa.is_(None) | (mp_attempt.c.orden_externa == order.id)
+        ).values(orden_externa=order.id))
         if not saved.rowcount:
             raise HTTPException(503, "Identidad de order inconsistente")
+        db.commit()
+        if order.status != "created" or order.total_paid_amount or order.transactions.payments:
+            apply_payment(db, order.id, data)
+            return overview(db, pid)
+        link = provider.checkout_link(data.get("checkout_url"))
+        provider.logger.info("event=checkout_url_validation pedido_id=%s pago_id=%s result=valid", oid, pid)
+        db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+                   mp_attempt.c.orden_externa == order.id,
+                   mp_attempt.c.estado.in_(["CREANDO", "PENDIENTE", "CONCILIACION"])).values(checkout_url=link))
     else:
         matches = provider.request("GET", "/checkout/preferences/search",
                                    params={"external_reference": ref}).get("elements", [])
@@ -116,7 +169,7 @@ def start(db, actor, oid, key):
             raise HTTPException(503, "Preferencia no verificable")
         db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
             preferencia=data["id"], checkout_url=provider.checkout_link(data.get("init_point"))))
-    db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid, mp_attempt.c.estado == "CREANDO")
+    db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid, mp_attempt.c.estado.in_(["CREANDO","CONCILIACION"]))
                .values(estado="PENDIENTE"))
     db.commit()
     return overview(db, pid)

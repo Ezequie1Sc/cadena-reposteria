@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Security
 from fastapi.security import APIKeyHeader
@@ -23,8 +23,12 @@ class CheckoutResponse(StrictModel):
     pago_id: int
     estado: str
     estado_checkout: str
+    estado_pedido: str
+    estado_reserva: Literal["ACTIVA", "VENCIDA", "CERRADA", "APLICADA"]
     checkout_url: str | None = Field(description="URL oficial para abrir el checkout mientras el intento es pagable. Puede ser null al consultar un pago.")
     vence: datetime
+    accion: Literal["ABRIR_CHECKOUT", "RECUPERAR_CHECKOUT", "CONSULTAR", "FINALIZAR",
+                    "RESERVA_VENCIDA", "REVISION"]
 
 
 class NotificationResult(StrictModel):
