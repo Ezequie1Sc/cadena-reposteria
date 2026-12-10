@@ -149,7 +149,7 @@ def test_late_approval(order, commerce, security_client, security_db, network):
 def test_ambiguous_timeout(order, commerce, monkeypatch):
     calls = []
     def timeout(req):
-        calls.append((req.method, req.headers["x-idempotency-key"], req.content))
+        calls.append((req.method, req.headers.get("x-idempotency-key"), req.content))
         if req.method == "POST":
             raise httpx.ReadTimeout("simulado")
         return httpx.Response(200, json={"elements":[]})
@@ -157,7 +157,9 @@ def test_ambiguous_timeout(order, commerce, monkeypatch):
         monkeypatch.setattr(mercado_pago, "client", c)
         for key in ("primer-intento","segundo-intento"):
             assert commerce("POST", order[1], key=key).status_code == 503
-    assert len(calls) == 2 and calls[0] == calls[1] and calls[0][0] == "POST"
+        assert expect(commerce("GET", order[1]))["accion"] == "REVISION"
+        assert expect(commerce("POST", order[1], key="primer-intento"))["accion"] == "REVISION"
+    assert [call[0] for call in calls] == ["POST", "GET"]
 
 
 def test_disabled_checkout_does_not_contact_provider(order, commerce, monkeypatch):
@@ -166,7 +168,8 @@ def test_disabled_checkout_does_not_contact_provider(order, commerce, monkeypatc
     assert commerce("POST", order[1], key="checkout-disabled").status_code == 503
 
 
-@pytest.mark.parametrize("status,body", [(401, {"message":"synthetic"}), (503, {}),
+@pytest.mark.parametrize("status,body", [(400, {}), (401, {"message":"synthetic"}), (403, {}),
+                                         (409, {}), (429, {}), (500, {}), (503, {}),
                                          (200, []), (201, {"status":"created"})])
 def test_provider_errors_preserve_reservation(order, commerce, monkeypatch, security_db, status, body):
     def respond(request):
@@ -191,16 +194,87 @@ def test_enabled_checkout_requires_complete_configuration(monkeypatch):
 def test_recover_lost_response(order, commerce, monkeypatch):
     stored = {}
     def transport(req):
-        assert req.method == "POST" and req.url.path == "/v1/orders"
         if not stored:
+            assert req.method == "POST"
             stored.update(order_response(json.loads(req.content)))
             raise httpx.ReadTimeout("simulado")
+        assert req.method == "GET"
+        if req.url.path == "/v1/orders":
+            return httpx.Response(200, json={"data":[stored], "paging":{"total":1}})
+        assert req.url.path == "/v1/orders/" + stored["id"]
         return httpx.Response(200, json=stored)
     with httpx.Client(base_url="https://api.mercadopago.com", transport=httpx.MockTransport(transport)) as c:
         monkeypatch.setattr(mercado_pago, "client", c)
         assert commerce("POST", order[1], key="misma-clave").status_code == 503
         recovered = expect(commerce("POST", order[1], key="misma-clave"))
         assert recovered["checkout_url"] == stored["checkout_url"]
+
+
+def test_recover_known_order_without_recreating(order, commerce, monkeypatch):
+    stored = {}
+    calls = []
+    def transport(req):
+        calls.append(req.method)
+        if req.method == "POST":
+            stored.update(order_response(json.loads(req.content)))
+            return httpx.Response(201, json={**stored, "checkout_url": None})
+        assert req.url.path == "/v1/orders/" + stored["id"]
+        return httpx.Response(200, json=stored)
+    with httpx.Client(base_url="https://api.mercadopago.com", transport=httpx.MockTransport(transport)) as client:
+        monkeypatch.setattr(mercado_pago, "client", client)
+        assert commerce("POST", order[1], key="recover-known").status_code == 503
+        assert expect(commerce("GET", order[1]))["accion"] == "RECUPERAR_CHECKOUT"
+        result = expect(commerce("POST", order[1], key="recover-known"))
+        assert result["accion"] == "ABRIR_CHECKOUT"
+        assert result["checkout_url"] == stored["checkout_url"]
+    assert calls == ["POST", "GET"]
+
+
+@pytest.mark.parametrize("url", [
+    None, "https://[", "http://www.mercadopago.com.mx/checkout",
+    "https://www.mercadopago.com.mx.attacker.invalid/checkout",
+    "https://user@www.mercadopago.com.mx/checkout",
+    "https://www.mercadopago.com.mx:8443/checkout",
+    "https://www.mercado\npago.com.mx/checkout",
+])
+def test_unusable_checkout_url(url):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as failure:
+        mercado_pago.checkout_link(url)
+    assert failure.value.status_code == 503
+
+
+def test_independent_purchase_amounts(commerce, security_db, monkeypatch):
+    from app.modules.products.model import Product
+    monkeypatch.setattr(settings, "mercado_pago_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_collector_id", 10)
+    monkeypatch.setattr(settings, "mercado_pago_application_id", 99)
+    security_db.add(PaymentMethod(codigo="MERCADO_PAGO", nombre="MP"))
+    previous = []
+    identities = set()
+    def create(method, path, *, json, idempotency_key):
+        assert method == "POST" and path == "/v1/orders"
+        identity = (idempotency_key, json["external_reference"])
+        assert all(identity[0] != k and identity[1] != ref for k, ref in identities)
+        identities.add(identity)
+        result = order_response(json, f"ORDTST{len(identities)}")
+        result["checkout_url"] += "?order_id=" + result["id"]
+        return result
+    monkeypatch.setattr(mercado_pago, "request", create)
+    for amount in (409, 63, 126):
+        security_db.get(Product, 1).precio = Decimal(amount) / 2
+        security_db.commit()
+        quote = expect(make_quote(commerce, metodo="MERCADO_PAGO", sucursal_id=1), 201)
+        oid = expect(commerce("POST", "/movil/checkout", key=f"purchase-{amount}",
+                              body={"cotizacion_id": quote["cotizacion_id"]}), 201)["pedido_id"]
+        path = f"/movil/pedidos/{oid}/checkout-pro"
+        info = expect(commerce("POST", path, key=f"checkout-{amount}"))
+        assert security_db.get(Payment, info["pago_id"]).monto == amount
+        assert expect(commerce("GET", path)) == info
+        for prior in previous:
+            assert commerce("GET", path + f"?pago_id={prior['pago_id']}").status_code == 404
+            assert prior["checkout_url"] != info["checkout_url"]
+        previous.append(info)
 
 
 def test_webhook_retriable_failure(order, commerce, security_client, security_db, monkeypatch, network):
