@@ -1,7 +1,7 @@
 """Intentos de Checkout Pro asociados a la venta reservada por el checkout móvil."""
 from datetime import timezone
 from decimal import Decimal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import HTTPException
 from sqlalchemy import func, insert, select, update
@@ -9,7 +9,7 @@ from sqlalchemy import func, insert, select, update
 from app.core.config import settings
 from app.modules.mobile.model import dispatch, mp_attempt, mp_event
 from app.modules.mobile.operations import event, load, ticket
-from app.modules.orders.model import OrderDetail
+from app.modules.orders.model import Order, OrderDetail
 from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.sales.model import Sale
 from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idempotency,
@@ -38,10 +38,39 @@ def needs_review(db, sale_id):
 def overview(db, pid):
     row = attempt(db, pid)
     pay = db.get(Payment, pid, populate_existing=True)
+    sale = db.get(Sale, pay.venta_id, populate_existing=True)
+    order = db.get(Order, sale.pedido_id, populate_existing=True)
+    if sale.estado == "CONFIRMADA":
+        reservation = "APLICADA"
+    elif sale.estado == "CANCELADA":
+        reservation = "CERRADA"
+    elif expired(sale.vence_at):
+        reservation = "VENCIDA"
+    else:
+        reservation = "ACTIVA"
+    url = None
+    if needs_review(db, pay.venta_id):
+        action = "REVISION"
+    elif pay.estado not in {"PENDIENTE", "EN_PROCESO"}:
+        action = "FINALIZAR"
+    elif row["estado"] == "CONCILIACION" or reservation == "CERRADA":
+        action = "REVISION"
+    elif expired(pay.fecha_vencimiento) or reservation == "VENCIDA":
+        action = "RESERVA_VENCIDA"
+    elif pay.estado == "EN_PROCESO":
+        action = "CONSULTAR"
+    elif row["checkout_url"]:
+        try:
+            url = provider.checkout_link(row["checkout_url"])
+        except HTTPException:
+            action = "REVISION"
+        else:
+            action = "ABRIR_CHECKOUT"
+    else:
+        action = "RECUPERAR_CHECKOUT"
     return dict(pago_id=pid, estado=pay.estado, estado_checkout=row["estado"],
-                checkout_url=row["checkout_url"] if pay.estado == "PENDIENTE" and not expired(pay.fecha_vencimiento)
-                and not needs_review(db, pay.venta_id) else None,
-                vence=pay.fecha_vencimiento)
+                checkout_url=url, vence=pay.fecha_vencimiento, accion=action,
+                estado_pedido=order.estado, estado_reserva=reservation)
 
 
 @atomic
@@ -87,20 +116,44 @@ def reserve(db, actor, oid, key):
 
 def start(db, actor, oid, key):
     enabled()
-    pid, _ = reserve(db, actor, oid, key)
+    pid, first_send = reserve(db, actor, oid, key)
     row = attempt(db, pid)
     pay = db.get(Payment, pid)
-    if row["checkout_url"] or pay.estado != "PENDIENTE" or expired(pay.fecha_vencimiento):
+    sale = db.get(Sale, pay.venta_id)
+    if (row["checkout_url"] or pay.estado != "PENDIENTE" or expired(pay.fecha_vencimiento)
+            or expired(sale.vence_at) or row["estado"] == "CONCILIACION" or sale.estado != "PENDIENTE"):
         return overview(db, pid)
     ref = row["referencia"]
+    if needs_review(db, pay.venta_id):
+        return overview(db, pid)
+    created_at = pay.created_at
     db.commit()
     if row["clave_orden"]:
-        order_id, link = mp_orders.create(row)
+        provider.logger.info("event=checkout_order_request pedido_id=%s pago_id=%s known_order=%s",
+                             oid, pid, bool(row["orden_externa"]))
+        try:
+            order, data = mp_orders.obtain(row, first_send=first_send, created_at=created_at)
+        except HTTPException:
+            if not first_send and not row["orden_externa"]:
+                db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+                           mp_attempt.c.orden_externa.is_(None), mp_attempt.c.estado == "CREANDO")
+                           .values(estado="CONCILIACION"))
+                db.commit()
+            raise
         saved = db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
-            mp_attempt.c.orden_externa.is_(None) | (mp_attempt.c.orden_externa == order_id)
-        ).values(orden_externa=order_id, checkout_url=link))
+            mp_attempt.c.orden_externa.is_(None) | (mp_attempt.c.orden_externa == order.id)
+        ).values(orden_externa=order.id))
         if not saved.rowcount:
             raise HTTPException(503, "Identidad de order inconsistente")
+        db.commit()
+        if order.status != "created" or order.total_paid_amount or order.transactions.payments:
+            apply_payment(db, order.id, data)
+            return overview(db, pid)
+        link = provider.checkout_link(data.get("checkout_url"))
+        provider.logger.info("event=checkout_url_validation pedido_id=%s pago_id=%s result=valid", oid, pid)
+        db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+                   mp_attempt.c.orden_externa == order.id,
+                   mp_attempt.c.estado.in_(["CREANDO", "PENDIENTE", "CONCILIACION"])).values(checkout_url=link))
     else:
         matches = provider.request("GET", "/checkout/preferences/search",
                                    params={"external_reference": ref}).get("elements", [])
@@ -116,7 +169,7 @@ def start(db, actor, oid, key):
             raise HTTPException(503, "Preferencia no verificable")
         db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
             preferencia=data["id"], checkout_url=provider.checkout_link(data.get("init_point"))))
-    db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid, mp_attempt.c.estado == "CREANDO")
+    db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid, mp_attempt.c.estado.in_(["CREANDO","CONCILIACION"]))
                .values(estado="PENDIENTE"))
     db.commit()
     return overview(db, pid)
@@ -125,6 +178,82 @@ def start(db, actor, oid, key):
 STATES = {"pending": "PENDIENTE", "in_process": "EN_PROCESO", "in_mediation": "EN_DISPUTA",
           "authorized": "AUTORIZADO", "approved": "APROBADO", "rejected": "RECHAZADO",
           "cancelled": "CANCELADO", "refunded": "REEMBOLSADO", "charged_back": "CONTRACARGO"}
+
+
+def recoverable_reservation(db, order, sale, mobile, pay):
+    from app.modules.branches.model import Branch
+    from app.modules.inventory.commercial import move_stock
+    from app.modules.products.model import Product
+    from app.modules.tickets.model import Ticket
+    from app.shared.commerce_models import CommercialEvent
+
+    if (mobile["oferta"]["modalidad"] != "RECOGIDA" or sale.tipo != "EN_LINEA"
+            or order.sucursal_id != sale.sucursal_id or order.cliente_id != sale.cliente_id
+            or not sale.detalles or db.scalar(select(Ticket.id).where(Ticket.venta_id == sale.id))):
+        return False
+    products = {d.producto_id for d in sale.detalles}
+    if (not db.scalar(select(Branch.activo).where(Branch.id == sale.sucursal_id).with_for_update(read=True))
+            or set(db.scalars(select(Product.id).where(Product.id.in_(products), Product.activo)
+                              .order_by(Product.id).with_for_update(read=True))) != products):
+        return False
+    if (order.estado == "PENDIENTE" and sale.estado == "PENDIENTE" and mobile["fase"] == "RECIBIDO"):
+        # El job aún no ha devuelto el stock; la reserva original sigue materializada.
+        return expired(pay.fecha_vencimiento) and expired(sale.vence_at)
+    if (order.estado, sale.estado, mobile["fase"]) != ("CANCELADO", "CANCELADA", "CANCELADO"):
+        return False
+    released = db.scalar(select(CommercialEvent.id).where(
+        CommercialEvent.recurso == "RESERVA_MP", CommercialEvent.recurso_id == pay.id,
+        CommercialEvent.estado == "LIBERADA").limit(1))
+    if not released:
+        return False
+    try:
+        with db.begin_nested():
+            move_stock(db, sale.sucursal_id, sale.detalles, restore=False, resource="PEDIDO",
+                       resource_id=order.id, actor_id=None)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        return False
+    return True
+
+
+def reconcile_attempt(db, pid, *, close_expired=False):
+    """Consulta por identidad persistida, sin crear un checkout."""
+    enabled()
+    row = attempt(db, pid)
+    pay = db.get(Payment, pid)
+    created_at, payment_id = pay.created_at, pay.proveedor_payment_id
+    sale = db.get(Sale, pay.venta_id)
+    close = close_expired and sale.estado == "PENDIENTE" and expired(sale.vence_at)
+    db.commit()
+    if row["clave_orden"]:
+        order, data = mp_orders.obtain(row, first_send=False, created_at=created_at)
+        if (close and order.status == "created" and not order.total_paid_amount
+                and not order.transactions.payments):
+            key = str(uuid5(NAMESPACE_URL, "mercadopago/order/cancel/" + order.id))
+            provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key)
+            data = provider.request("GET", "/v1/orders/" + order.id)
+        if data.get("external_reference") != row["referencia"]:
+            raise HTTPException(503, "Referencia de order no verificable")
+        apply_payment(db, order.id, data)
+    else:
+        if not payment_id:
+            result = provider.request("GET", "/v1/payments/search",
+                                      params={"external_reference": row["referencia"], "limit": 2})
+            items = result.get("results")
+            if (not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict)
+                    or items[0].get("external_reference") != row["referencia"]
+                    or not isinstance(result.get("paging"), dict)
+                    or str(result["paging"].get("total")) != "1"):
+                raise HTTPException(503, "Pago histórico pendiente de conciliación")
+            payment_id = items[0].get("id")
+        resource = str(payment_id)
+        if not resource.isascii() or not resource.isdigit() or len(resource) > 32:
+            raise HTTPException(503, "Identidad de pago no verificable")
+        data = provider.request("GET", "/v1/payments/" + resource)
+        if data.get("external_reference") != row["referencia"]:
+            raise HTTPException(503, "Referencia de pago no verificable")
+        apply_payment(db, resource, data)
 
 
 @atomic
@@ -191,7 +320,8 @@ def apply_payment(db, resource, data):
             reason = "APROBACION_NO_APLICABLE"
         elif state == "APROBADO" and (pay.estado not in {"PENDIENTE", "EN_PROCESO","APROBADO"}
                 or (pay.estado != "APROBADO" and (order.estado != "PENDIENTE" or sale.estado != "PENDIENTE"
-                    or not sale.vence_at or expired(sale.vence_at)))):
+                    or not sale.vence_at or expired(sale.vence_at))
+                    and not recoverable_reservation(db, order, sale, mobile, pay))):
             reason = "APROBACION_NO_APLICABLE"
         elif row["estado"] in {"REEMBOLSADO","CONTRACARGO","CONTRACARGO_REINTEGRADO","REEMBOLSO_PARCIAL","EN_DISPUTA"} and state not in {
             "REEMBOLSADO","CONTRACARGO"}:
@@ -209,18 +339,28 @@ def apply_payment(db, resource, data):
                 reason = "REVISION_FINANCIERA"
                 pay.estado = "REEMBOLSADO" if state in {"REEMBOLSADO","CONTRACARGO"} else "EN_PROCESO"
             elif state == "APROBADO" and old != "APROBADO":
+                previous_sale, previous_order = sale.estado, order.estado
                 sale.estado, sale.vence_at = "CONFIRMADA", None
                 order.estado, pay.estado, pay.paid_at = "CONFIRMADO", state, utcnow()
                 ticket(db, sale)
                 db.execute(update(dispatch).where(dispatch.c.pedido_id == order.id).values(fase="CONFIRMADO"))
                 event(db, None, order.id, mobile["fase"], "CONFIRMADO", "Pago verificado")
-                record(db, "VENTA", sale, None, "PENDIENTE")
-                record(db, "PEDIDO", order, None, "PENDIENTE")
+                record(db, "VENTA", sale, None, previous_sale)
+                record(db, "PEDIDO", order, None, previous_order)
             else:
                 pay.estado = "EN_PROCESO" if state == "AUTORIZADO" else state
             db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(estado=state, actualizado=version))
             if old != pay.estado:
                 record(db, "PAGO", pay, None, old, state)
+        if reason == "APROBACION_NO_APLICABLE" and not db.scalar(select(Payment.id).where(
+                Payment.venta_id == sale.id, Payment.id != pid,
+                Payment.estado.in_(["PENDIENTE", "EN_PROCESO", "APROBADO"])).limit(1)):
+            if pay.estado in {"PENDIENTE", "EN_PROCESO", "CANCELADO", "VENCIDO", "RECHAZADO"}:
+                old = pay.estado
+                pay.estado, pay.paid_at, pay.proveedor_payment_id = "APROBADO", utcnow(), external_payment
+                db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid)
+                           .values(estado=state, actualizado=version, checkout_url=None))
+                record(db, "PAGO", pay, None, old, "Aprobación verificada pendiente de resolución comercial")
     db.execute(insert(mp_event).values(pago_externo=resource, version=version, estado=state,
                                       monto=remote.transaction_amount, moneda=remote.currency_id,
                                       reembolsado=remote.transaction_amount_refunded,

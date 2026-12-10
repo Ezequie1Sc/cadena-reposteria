@@ -1,5 +1,6 @@
 """Contratos de Orders para el checkout alojado en México."""
-from datetime import timezone
+from datetime import timedelta, timezone
+import re
 from decimal import Decimal
 from typing import Annotated
 from uuid import uuid4
@@ -121,10 +122,29 @@ def parse(data):
         raise HTTPException(503, "Respuesta de Orders incompleta") from None
 
 
-def create(row):
-    data = api.request("POST", "/v1/orders", json=row["solicitud_orden"], idempotency_key=row["clave_orden"])
+def obtain(row, *, first_send, created_at):
+    known = row["orden_externa"]
+    if not known and not first_send:
+        start = created_at.replace(tzinfo=created_at.tzinfo or timezone.utc) - timedelta(minutes=5)
+        end = min(utcnow(), start + timedelta(days=30))
+        result = api.request("GET", "/v1/orders", params={
+            "external_reference": row["referencia"], "begin_date": start.isoformat(),
+            "end_date": end.isoformat(), "limit": 2,
+        })
+        items = result.get("data")
+        paging = result.get("paging")
+        if (not isinstance(items, list) or len(items) != 1 or not isinstance(paging, dict)
+                or str(paging.get("total")) != "1" or not isinstance(items[0], dict)
+                or items[0].get("external_reference") != row["referencia"]
+                or not re.fullmatch(r"ORD[A-Z0-9]{1,61}", str(items[0].get("id", "")))):
+            raise HTTPException(503, "Order pendiente de conciliación")
+        known = items[0]["id"]
+    if known:
+        data = api.request("GET", "/v1/orders/" + known)
+    else:
+        data = api.request("POST", "/v1/orders", json=row["solicitud_orden"], idempotency_key=row["clave_orden"])
     order = parse(data)
-    if (not order.merchant_matches() or order.external_reference != row["referencia"]
+    if ((known and order.id != known) or not order.merchant_matches() or order.external_reference != row["referencia"]
             or order.total_amount != Decimal(row["solicitud_orden"]["total_amount"])):
         raise HTTPException(503, "Order no verificable")
-    return order.id, api.checkout_link(data.get("checkout_url"))
+    return order, data

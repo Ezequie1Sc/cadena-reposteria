@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import re
 import time
 from decimal import Decimal
@@ -16,6 +17,7 @@ from app.core.config import settings
 
 client = httpx.Client(base_url="https://api.mercadopago.com", timeout=8,
                       limits=httpx.Limits(max_connections=12, max_keepalive_connections=4))
+logger = logging.getLogger(__name__)
 
 
 class PaymentSnapshot(BaseModel):
@@ -38,12 +40,15 @@ def snapshot(data):
 
 
 def request(method, path, *, idempotency_key=None, **kwargs):
+    started = time.monotonic()
+    status = None
     try:
         response = client.request(method, path, headers={
             "Authorization": f"Bearer {settings.mercado_pago_access_token}",
             "Content-Type": "application/json",
             **({"X-Idempotency-Key": idempotency_key} if idempotency_key else {}),
         }, **kwargs)
+        status = response.status_code
         response.raise_for_status()
         data = json.loads(response.content, parse_float=Decimal)
         if not isinstance(data, dict):
@@ -51,17 +56,30 @@ def request(method, path, *, idempotency_key=None, **kwargs):
         return data
     except (httpx.HTTPError, ValueError):
         raise HTTPException(503, "Mercado Pago no confirmó la operación") from None
+    finally:
+        logger.info("event=provider_request product=%s method=%s http=%s duration_ms=%d",
+                    "orders" if path.startswith("/v1/orders") else "preferences_or_payments",
+                    method, status, (time.monotonic() - started) * 1000)
 
 
 def checkout_link(url):
-    if not isinstance(url, str) or len(url) > 2048:
+    def reject(cause):
+        logger.warning("event=checkout_url_validation result=%s", cause)
         raise HTTPException(503, "Enlace de checkout inválido")
+
+    if url is None or url == "":
+        reject("missing")
+    if (not isinstance(url, str) or len(url) > 2048 or not url.isascii()
+            or not url.isprintable() or " " in url or "\\" in url):
+        reject("malformed")
     try:
         parts = urlsplit(url)
     except ValueError:
-        raise HTTPException(503, "Enlace de checkout inválido") from None
+        reject("malformed")
+    if not parts.scheme or not parts.netloc:
+        reject("malformed")
     if parts.scheme != "https" or parts.netloc not in {"www.mercadopago.com.mx", "www.mercadopago.com"}:
-        raise HTTPException(503, "Enlace de checkout inválido")
+        reject("unauthorized")
     return url
 
 

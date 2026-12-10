@@ -104,7 +104,10 @@ def simultaneous(fn):
         return list(pool.map(run, range(2)))
 
 
-def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch):
+@pytest.mark.parametrize("scenario", ["active", "expired", "sold_out", "delivery", "race",
+                                      "cancel_confirmed", "legacy", "pending", "ambiguous",
+                                      "manual", "legacy_lookup"])
+def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch, scenario):
     from app.core.config import settings
     from app.modules.customers.model import Customer
     from app.modules.mobile import service
@@ -136,6 +139,13 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch)
     a, b = simultaneous(start)
     assert a[0] == b[0] and a[1] != b[1]
     with factory() as db:
+        # Simula el reinicio tras confirmar reserve y antes de guardar la respuesta.
+        from app.modules.payments.checkout_routes import latest
+        for _ in range(2):
+            interrupted = latest(oid, db, db.get(User, uid), a[0])
+            assert interrupted["estado"] == "PENDIENTE"
+            assert interrupted["estado_checkout"] == "CREANDO"
+            assert interrupted["checkout_url"] is None
         ref = db.get(Payment, a[0]).referencia
     verified = dict(id="ORDTST765", status="processed", status_detail="accredited",
                     currency="MXN", total_amount="20.00", total_paid_amount="20.00", country_code="MEX",
@@ -143,15 +153,119 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch)
                     transactions={"payments":[dict(id="PAY765",amount="20",paid_amount="20",status="processed",
                                                    status_detail="accredited")]},
                     user_id=42, external_reference=ref, last_updated_date=datetime.now(timezone.utc).isoformat())
+    resource = verified["id"]
+    if scenario != "active":
+        from datetime import timedelta
+        from sqlalchemy import update
+        from app.modules.mobile.model import mp_attempt, quote as quotes, dispatch
+        from app.modules.payments import mercado_pago
+        from app.modules.sales.service import expire_sales
+        if scenario == "ambiguous":
+            from app.modules.payments.checkout import start as start_checkout, overview
+            calls = []
+            def no_match(method, path, **kwargs):
+                calls.append((method, path))
+                return {"data": [], "paging": {"total": 0}}
+            monkeypatch.setattr(mercado_pago, "request", no_match)
+            with factory() as db:
+                with pytest.raises(HTTPException, match="conciliación"):
+                    start_checkout(db, db.get(User, uid), oid, "recover-unknown")
+            with factory() as db:
+                assert overview(db, a[0])["accion"] == "REVISION"
+                assert start_checkout(db, db.get(User, uid), oid, "recover-again")["accion"] == "REVISION"
+            assert calls == [("GET", "/v1/orders")]
+            return
+        with factory() as db:
+            due = datetime.now(timezone.utc) - timedelta(minutes=5)
+            db.get(Payment, a[0]).fecha_vencimiento = due
+            db.scalar(select(Sale)).vence_at = due
+            if scenario == "delivery":
+                qid = db.scalar(select(dispatch.c.cotizacion_id))
+                offer = dict(db.scalar(select(quotes.c.oferta)))
+                offer["modalidad"] = "DOMICILIO"
+                db.execute(update(quotes).where(quotes.c.id == qid).values(oferta=offer))
+            if scenario in {"legacy", "legacy_lookup"}:
+                db.execute(update(mp_attempt).values(clave_orden=None, solicitud_orden=None))
+                resource = "12345"
+                verified = dict(id=resource, date_last_updated=verified["last_updated_date"],
+                                external_reference=ref, status="approved", currency_id="MXN",
+                                collector_id=42, transaction_amount="20.00")
+            db.commit()
+        cancellations = []
+        def lookup(method, path, **kwargs):
+            if scenario == "legacy_lookup":
+                assert method == "GET"
+                if path == "/v1/payments/search":
+                    return {"results":[{"id":12345,"external_reference":ref}],"paging":{"total":1}}
+                assert path == "/v1/payments/12345"
+                return verified
+            if scenario in {"pending", "cancel_confirmed"}:
+                if path == "/v1/orders":
+                    return {"data":[verified], "paging":{"total":1}}
+                if path.endswith("/cancel"):
+                    assert method == "POST" and kwargs["idempotency_key"]
+                    cancellations.append(kwargs["idempotency_key"])
+                    return {}
+                status = ("canceled" if cancellations else "created") if scenario == "cancel_confirmed" else "processing"
+                return {**verified, "status":status,
+                        "total_paid_amount":"0", "transactions":{},
+                        "last_updated_date": (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()}
+            assert method == "GET"
+            raise HTTPException(503, "Proveedor simulado sin confirmación")
+        monkeypatch.setattr(mercado_pago, "request", lookup)
+        def sweep():
+            with factory() as db:
+                return expire_sales(db, None, limit=1)
+        if scenario != "race":
+            if scenario == "manual":
+                with factory() as db:
+                    sale = db.scalar(select(Sale))
+                    cancel_sale(db, db.get(User, uid), sale.id, CancelRequest(motivo="Cancelación por el cliente"))
+            sweep()
+            sweep()
+            with factory() as db:
+                if scenario == "legacy_lookup":
+                    assert db.scalar(select(Sale.estado)) == "CONFIRMADA"
+                    assert db.scalar(select(Payment.estado)) == "APROBADO"
+                    assert db.scalar(select(func.count()).select_from(Ticket)) == 1
+                    assert db.get(Inventory, ids["inventory"]).cantidad == 8
+                    return
+                assert db.scalar(select(Sale.estado)) == "CANCELADA"
+                assert db.get(Inventory, ids["inventory"]).cantidad == 10
+                if scenario == "cancel_confirmed":
+                    assert len(cancellations) == 1
+                    assert db.get(Payment, a[0]).estado == "CANCELADO"
+                    assert not db.scalar(select(func.count()).select_from(Ticket))
+                    return
+                expected = {"pending":"EN_PROCESO", "manual":"CANCELADO"}.get(scenario, "PENDIENTE")
+                assert db.get(Payment, a[0]).estado == expected
+                if scenario == "sold_out":
+                    db.get(Inventory, ids["inventory"]).cantidad = 0
+                    db.commit()
     def deliver(i):
         with factory() as db:
-            apply_payment(db, "ORDTST765", verified)
+            apply_payment(db, resource, verified)
             return 200
+    if scenario == "race":
+        swept, delivered = simultaneous(lambda i: deliver(i) if i else sweep())
+        assert isinstance(swept, dict) and delivered == 200
     assert simultaneous(deliver) == [200, 200]
     with factory() as db:
-        for table in (Sale, Payment, Ticket, mp_event):
+        assert db.get(Payment, a[0]).estado == "APROBADO"
+        if scenario in {"sold_out","delivery","manual"}:
+            assert db.scalar(select(mp_event.c.resultado)) == "APROBACION_NO_APLICABLE"
+            assert db.scalar(select(Sale.estado)) == "CANCELADA"
+            assert not db.scalar(select(func.count()).select_from(Ticket))
+            assert db.get(Inventory, ids["inventory"]).cantidad == (0 if scenario == "sold_out" else 10)
+            return
+        for table in (Sale, Payment, Ticket):
             assert db.scalar(select(func.count()).select_from(table)) == 1
+        assert db.scalar(select(func.count()).select_from(mp_event)) == (2 if scenario == "pending" else 1)
         assert db.get(Inventory, ids["inventory"]).cantidad == 8
+        moves = list(db.scalars(select(InventoryMovement).where(
+            InventoryMovement.inventario_id == ids["inventory"]).order_by(InventoryMovement.id)))
+        assert all(m.cantidad_nueva >= 0 for m in moves)
+        assert len(moves) in ({1, 3} if scenario == "race" else {1 if scenario == "active" else 3})
 
 
 @pytest.mark.parametrize("same_key", [False, True])
