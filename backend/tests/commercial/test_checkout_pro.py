@@ -160,6 +160,34 @@ def test_ambiguous_timeout(order, commerce, monkeypatch):
     assert len(calls) == 2 and calls[0] == calls[1] and calls[0][0] == "POST"
 
 
+def test_disabled_checkout_does_not_contact_provider(order, commerce, monkeypatch):
+    monkeypatch.setattr(settings, "mercado_pago_enabled", False)
+    monkeypatch.setattr(mercado_pago, "request", lambda *a, **kw: pytest.fail("Llamada al proveedor"))
+    assert commerce("POST", order[1], key="checkout-disabled").status_code == 503
+
+
+@pytest.mark.parametrize("status,body", [(401, {"message":"synthetic"}), (503, {}),
+                                         (200, []), (201, {"status":"created"})])
+def test_provider_errors_preserve_reservation(order, commerce, monkeypatch, security_db, status, body):
+    def respond(request):
+        return httpx.Response(status, json=body)
+    with httpx.Client(base_url="https://api.mercadopago.com", transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(mercado_pago, "client", client)
+        response = commerce("POST", order[1], key="provider-error")
+    assert response.status_code == 503
+    assert "synthetic" not in response.text
+    assert security_db.scalar(select(Payment.estado)) == "PENDIENTE"
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+
+
+def test_enabled_checkout_requires_complete_configuration(monkeypatch):
+    from pydantic import ValidationError
+    from app.core.config import Settings
+    monkeypatch.delenv("MERCADO_PAGO_ACCESS_TOKEN", raising=False)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, mercado_pago_enabled=True, mercado_pago_access_token=None)
+
+
 def test_recover_lost_response(order, commerce, monkeypatch):
     stored = {}
     def transport(req):

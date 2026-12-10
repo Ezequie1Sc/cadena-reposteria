@@ -104,11 +104,14 @@ def start(db, actor, oid, key):
     else:
         matches = provider.request("GET", "/checkout/preferences/search",
                                    params={"external_reference": ref}).get("elements", [])
-        if len(matches) != 1 or matches[0].get("external_reference") != ref:
+        if (not isinstance(matches, list) or len(matches) != 1 or not isinstance(matches[0], dict)
+                or matches[0].get("external_reference") != ref
+                or not isinstance(matches[0].get("id"), str) or not 0 < len(matches[0]["id"]) <= 160):
             raise HTTPException(503, "Preferencia pendiente de conciliación", headers={"Retry-After": "15"})
         from urllib.parse import quote
         data = provider.request("GET", "/checkout/preferences/" + quote(str(matches[0]["id"]), safe=""))
-        if (data.get("external_reference") != ref or str(data.get("collector_id")) != str(settings.mercado_pago_collector_id)
+        if (data.get("id") != matches[0]["id"] or data.get("external_reference") != ref
+                or str(data.get("collector_id")) != str(settings.mercado_pago_collector_id)
                 or not isinstance(data.get("id"), str) or not 0 < len(data["id"]) <= 160):
             raise HTTPException(503, "Preferencia no verificable")
         db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
