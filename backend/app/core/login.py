@@ -63,7 +63,7 @@ def authenticate_user(
             if "@" in normalized_email else
             db.scalar(select(User).where(User.username == normalized_email)))
 
-    if user is None or user.password_hash is None:
+    if user is None or user.password_hash in (None, "!federated"):
         verify_password(password, _DUMMY_PASSWORD_HASH)
         raise invalid_credentials()
 

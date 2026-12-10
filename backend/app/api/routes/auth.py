@@ -1,15 +1,19 @@
 """Endpoints de autenticación y registro de usuarios."""
 
 from typing import Annotated, Literal
+from datetime import datetime
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
+from app.core.roles import RoleID
+from app.modules.customers.model import Customer
 from app.core.auth import CurrentUser, authentication_error
 from app.core.security import hash_password, verify_password
 from app.modules.auth.identity import NewPassword
 from app.modules.auth.audit import record_event
+from app.modules.auth import google, sessions
 from app.modules.auth.credentials import consume_code, invalidate_codes
 from app.modules.auth.profile import SessionProfile, ProfilePatch, build_profile
 from app.modules.users.model import User
@@ -20,6 +24,7 @@ from app.core.rate_limit import (
     SessionFactory,
     enforce_credential_rate_limit,
     enforce_login_rate_limit,
+    enforce_exchange_rate_limit,
     enforce_registration_rate_limit,
 )
 from app.db.session import SessionLocal, get_db
@@ -44,6 +49,7 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     identifier: str | None = Field(default=None, min_length=1, max_length=254)
+    persistent_session: bool = False
     email: str | None = Field(default=None, min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=128, repr=False)
 
@@ -64,6 +70,8 @@ class TokenResponse(BaseModel):
     """Token JWT de autenticación."""
 
     access_token: str
+    refresh_token: str | None = Field(default=None, repr=False)
+    session_id: str | None = None
     token_type: Literal["bearer"] = "bearer"
     perfil: SessionProfile | None = None
 
@@ -133,6 +141,10 @@ def login(
         raise
 
     response.headers["Cache-Control"] = "no-store"
+    if credentials.persistent_session:
+        lock_current_user(db, result.user)
+        profile = build_profile(db, result.user) if credentials.identifier else None
+        return TokenResponse(**sessions.issue(db, result.user), perfil=profile)
     if credentials.identifier is not None:
         return TokenResponse(
             access_token=result.access_token,
@@ -211,8 +223,11 @@ def lock_current_user(db: Session, actor: User) -> User:
 @router.patch("/me", response_model=SessionProfile)
 def update_profile(data: ProfilePatch, db: DbSession, actor: CurrentUser):
     user = lock_current_user(db, actor)
-    for key, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for key, value in changes.items():
         setattr(user, key, value)
+    if user.rol_id == RoleID.CLIENTE:
+        db.execute(update(Customer).where(Customer.usuario_id == user.id).values(**changes))
     record_event(db, user.id, user.id, "PERFIL_ACTUALIZADO")
     profile = build_profile(db, user)
     db.commit()
@@ -280,6 +295,95 @@ def change_password(
     user.password_hash = hash_password(data.password)
     user.session_version += 1
     record_event(db, user.id, user.id, "CONTRASENA_CAMBIADA")
+    db.commit()
+
+
+class GoogleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_token: str = Field(min_length=1, max_length=8192, repr=False)
+
+
+class GoogleLinkRequest(GoogleRequest):
+    password: str = Field(min_length=1, max_length=128, repr=False)
+
+
+class GoogleChallengeResponse(BaseModel):
+    nonce: str
+
+
+@router.post("/google/challenge", response_model=GoogleChallengeResponse)
+def google_challenge(request: Request, response: Response, db: DbSession,
+                     rate_limit_session_factory: RateLimitSessionFactory):
+    enforce_exchange_rate_limit(request, "google_challenge", rate_limit_session_factory)
+    response.headers["Cache-Control"] = "no-store"
+    return {"nonce": google.challenge(db)}
+
+
+class RefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    refresh_token: str = Field(min_length=64, max_length=64, repr=False)
+
+
+@router.post("/google", response_model=TokenResponse, response_model_exclude_unset=True,
+             responses={401: {"description": "ID token inválido"}, 403: {"description": "Cuenta inactiva"},
+                        409: {"description": "Se requiere vinculación explícita"},
+                        429: {"description": "Límite de autenticación"}, 503: {"description": "Google no disponible"}})
+def google_login(data: GoogleRequest, request: Request, response: Response, db: DbSession,
+                 rate_limit_session_factory: RateLimitSessionFactory):
+    enforce_exchange_rate_limit(request, "google_login", rate_limit_session_factory)
+    claims = google.verify(data.id_token)
+    user = google.resolve(db, claims)
+    response.headers["Cache-Control"] = "no-store"
+    return sessions.issue(db, user)
+
+
+@router.post("/google/link", status_code=204, responses={401: {"description": "Credenciales inválidas"},
+             403: {"description": "Vinculación no autorizada"}, 409: {"description": "Conflicto de identidad"}})
+def google_link(data: GoogleLinkRequest, request: Request, db: DbSession, actor: CurrentUser,
+                rate_limit_session_factory: RateLimitSessionFactory):
+    enforce_credential_rate_limit(request, str(actor.id), "google_link", rate_limit_session_factory)
+    claims = google.verify(data.id_token)
+    user = lock_current_user(db, actor)
+    if not verify_password(data.password, user.password_hash):
+        raise authentication_error()
+    google.resolve(db, claims, user)
+    db.commit()
+
+
+@router.post("/refresh", response_model=TokenResponse, response_model_exclude_unset=True,
+             responses={401: {"description": "Token inválido, expirado, revocado o reutilizado"},
+                        403: {"description": "Acceso suspendido"}})
+def refresh(data: RefreshRequest, request: Request, response: Response, db: DbSession,
+            rate_limit_session_factory: RateLimitSessionFactory):
+    enforce_exchange_rate_limit(request, "refresh_ip", rate_limit_session_factory)
+    response.headers["Cache-Control"] = "no-store"
+    return sessions.rotate(db, data.refresh_token)
+
+
+class SessionInfo(BaseModel):
+    id: str
+    creada: datetime
+    ultima_actividad: datetime
+    vence: datetime
+
+
+@router.get("/sessions", response_model=list[SessionInfo])
+def list_sessions(db: DbSession, actor: CurrentUser):
+    from sqlalchemy import func
+    model = sessions.DeviceSession
+    return db.scalars(select(model).where(model.usuario_id == actor.id,
+        model.version == actor.session_version, model.revocada.is_(False), model.vence > func.now())
+        .order_by(model.ultima_actividad.desc(), model.id)).all()
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def revoke_session(session_id: str, db: DbSession, actor: CurrentUser):
+    model = sessions.DeviceSession
+    row = db.scalar(select(model).where(model.usuario_id == actor.id, model.id == session_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Sesión no encontrada")
+    row.revocada = True
+    record_event(db, actor.id, actor.id, "SESION_REVOCADA")
     db.commit()
 
 

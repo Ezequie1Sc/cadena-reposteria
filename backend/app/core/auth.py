@@ -80,6 +80,10 @@ def get_current_user(
 
     if user is None or not user.activo or user.session_version != claims["ver"]:
         raise authentication_error()
+    if "sid" in claims:
+        from app.modules.auth.sessions import DeviceSession, active
+        if not isinstance(claims["sid"], str) or not active(db.get(DeviceSession, claims["sid"]), user):
+            raise authentication_error()
 
     validate_active_role(
         db,

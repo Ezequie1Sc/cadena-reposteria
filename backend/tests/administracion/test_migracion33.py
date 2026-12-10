@@ -11,7 +11,7 @@ def test_checkout_round_trip(factory):
         command.downgrade(cfg, "d32000100001")
         assert conn.scalar(text("SELECT to_regclass('gestion_interna.eventos_mp')")) is None
         command.upgrade(cfg, "head")
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "d34000100001"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "d35000100001"
         assert conn.scalar(text("SELECT count(*) FROM metodos_pago WHERE codigo='MERCADO_PAGO'")) == 1
 
 

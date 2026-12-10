@@ -173,6 +173,14 @@ def enforce_login_rate_limit(
         )
 
 
+def enforce_exchange_rate_limit(request: Request, category: str, session_factory: SessionFactory) -> None:
+    key = _rate_limit_key(category=category, identifier=_client_ip(request))
+    with _rate_limit_session(session_factory) as db:
+        result = rate_limit_repository.record_attempt(db, key=key, limit=IP_LIMIT, window_seconds=WINDOW_SECONDS)
+    if not result.allowed:
+        raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(result.retry_after)})
+
+
 def check_registration_rate_limit(
     *,
     request: Request,
