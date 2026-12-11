@@ -39,7 +39,7 @@ def snapshot(data):
         raise HTTPException(503, "Respuesta de pago incompleta") from None
 
 
-def request(method, path, *, idempotency_key=None, **kwargs):
+def request(method, path, *, idempotency_key=None, expected_type=dict, **kwargs):
     started = time.monotonic()
     status = None
     try:
@@ -51,7 +51,7 @@ def request(method, path, *, idempotency_key=None, **kwargs):
         status = response.status_code
         response.raise_for_status()
         data = json.loads(response.content, parse_float=Decimal)
-        if not isinstance(data, dict):
+        if not isinstance(data, expected_type):
             raise ValueError
         return data
     except (httpx.HTTPError, ValueError):
@@ -83,7 +83,7 @@ def checkout_link(url):
     return url
 
 
-def verify_signature(resource, request_id, signature):
+def verify_signature(resource, request_id, signature, *, secret=None):
     if len(signature) > 512:
         raise HTTPException(401, "Firma inválida")
     if not (re.fullmatch(r"(?:[0-9]{1,32}|ORD[A-Z0-9]{1,61})", resource) and re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", request_id)):
@@ -96,6 +96,6 @@ def verify_signature(resource, request_id, signature):
         raise HTTPException(401, "Firma inválida")
     seconds = int(ts) / (1000 if len(ts) == 13 else 1)
     manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
-    expected = hmac.new(settings.mercado_pago_webhook_secret.encode(), manifest.encode(), hashlib.sha256)
+    expected = hmac.new((secret or settings.mercado_pago_webhook_secret).encode(), manifest.encode(), hashlib.sha256)
     if abs(time.time() - seconds) > 300 or not hmac.compare_digest(expected.hexdigest(), digest):
         raise HTTPException(401, "Firma inválida")

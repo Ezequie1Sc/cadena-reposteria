@@ -37,6 +37,8 @@ import app.db.models as registered_models  # noqa: F401
 from app.modules.sales.routes import router as sales_router
 from app.modules.payments.routes import router as payments_router
 from app.modules.payments.checkout_routes import router as checkout_router
+from app.modules.payments.native_routes import router as native_router
+from app.modules.payments.native_body import NativeBodyLimit
 from app.modules.tickets.routes import router as tickets_router
 from app.modules.invoices.routes import router as invoices_router
 from app.modules.reports.routes import router as reports_router
@@ -64,7 +66,7 @@ app = FastAPI(
         "API para administrar ventas, inventario, "
         "sucursales y pagos de una cadena de repostería."
     ),
-    version="3.5.1",
+    version="3.6.0",
     debug=settings.debug,
     docs_url="/docs"
     if settings.docs_enabled and settings.app_env not in {"production", "staging"}
@@ -83,6 +85,7 @@ app = FastAPI(
 # ============================================================
 
 register_error_handlers(app)
+app.add_middleware(NativeBodyLimit)
 
 app.add_middleware(
     CORSMiddleware,
@@ -127,6 +130,7 @@ app.mount(
 
 app.include_router(health_router)
 app.include_router(checkout_router)
+app.include_router(native_router)
 app.include_router(roles_router)
 app.include_router(auth_router)
 

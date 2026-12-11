@@ -74,12 +74,17 @@ def overview(db, pid):
 
 
 @atomic
-def reserve(db, actor, oid, key):
+def reserve(db, actor, oid, key, *, native_intent=None):
     cid = own_customer(db, actor).id
     order, sale, mobile = load(db, oid)
     if cid != order.cliente_id:
         raise HTTPException(404, "Pedido no encontrado")
-    prior, digest = begin_idempotency(db, actor, "checkout_mp", key, {"pedido": oid})
+    native = native_intent is not None
+    scope = "checkout_api" if native else "checkout_mp"
+    fingerprint = {"pedido": oid}
+    if native:
+        fingerprint.update(native_intent)
+    prior, digest = begin_idempotency(db, actor, scope, key, fingerprint)
     if prior:
         return prior, False
     if (mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
@@ -105,12 +110,15 @@ def reserve(db, actor, oid, key):
                           proveedor="MERCADO_PAGO", referencia=ref, fecha_vencimiento=sale.vence_at)
         db.add(payment)
         db.flush()
+        fields = ({"clave_orden": str(uuid4()), "solicitud_orden": {"total_amount": format(sale.total, ".2f")}}
+                  if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at))
         db.execute(insert(mp_attempt).values(pago_id=payment.id, referencia=ref, estado="CREANDO",
-                   **mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at)))
+                   producto="CHECKOUT_API" if native else "CHECKOUT_PRO", **fields))
         record(db, "PAGO", payment, actor)
-    elif payment.proveedor != "MERCADO_PAGO":
+    elif (payment.proveedor != "MERCADO_PAGO" or native
+          or attempt(db, payment.id)["producto"] != "CHECKOUT_PRO"):
         raise HTTPException(409, "Otro pago activo")
-    finish_idempotency(db, actor, "checkout_mp", key, digest, payment.id)
+    finish_idempotency(db, actor, scope, key, digest, payment.id)
     return payment.id, new
 
 
@@ -219,8 +227,12 @@ def recoverable_reservation(db, order, sale, mobile, pay):
 
 def reconcile_attempt(db, pid, *, close_expired=False):
     """Consulta por identidad persistida, sin crear un checkout."""
-    enabled()
     row = attempt(db, pid)
+    if row["producto"] == "CHECKOUT_PRO":
+        enabled()
+    elif not (settings.mercado_pago_access_token and settings.mercado_pago_collector_id
+              and settings.mercado_pago_application_id):
+        raise HTTPException(503, "Conciliación nativa sin configurar")
     pay = db.get(Payment, pid)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
     sale = db.get(Sale, pay.venta_id)
@@ -228,7 +240,7 @@ def reconcile_attempt(db, pid, *, close_expired=False):
     db.commit()
     if row["clave_orden"]:
         order, data = mp_orders.obtain(row, first_send=False, created_at=created_at)
-        if (close and order.status == "created" and not order.total_paid_amount
+        if (close and row["producto"] == "CHECKOUT_PRO" and order.status == "created" and not order.total_paid_amount
                 and not order.transactions.payments):
             key = str(uuid5(NAMESPACE_URL, "mercadopago/order/cancel/" + order.id))
             provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key)
@@ -257,7 +269,7 @@ def reconcile_attempt(db, pid, *, close_expired=False):
 
 
 @atomic
-def apply_payment(db, resource, data):
+def apply_payment(db, resource, data, *, expected_product=None):
     order_data = mp_orders.parse(data) if resource.startswith("ORD") else None
     if order_data:
         remote = provider.PaymentSnapshot(id=order_data.id, date_last_updated=order_data.last_updated_date,
@@ -273,10 +285,12 @@ def apply_payment(db, resource, data):
     if state == "APROBADO" and remote.transaction_amount_refunded > 0:
         state = ("REEMBOLSADO" if remote.transaction_amount_refunded >= remote.transaction_amount
                  else "REEMBOLSO_PARCIAL")
-    match = db.execute(select(mp_attempt.c.pago_id, Sale.pedido_id)
+    match = db.execute(select(mp_attempt.c.pago_id, mp_attempt.c.producto, Sale.pedido_id)
         .join(Payment, Payment.id == mp_attempt.c.pago_id).join(Sale, Sale.id == Payment.venta_id)
         .where(mp_attempt.c.referencia == remote.external_reference)).first()
     if match:
+        if expected_product and expected_product != match.producto:
+            raise HTTPException(409, "Producto financiero incompatible")
         order, sale, mobile = load(db, match.pedido_id)
     existing = db.scalar(select(mp_event.c.resultado).where(mp_event.c.pago_externo == resource,
                                                             mp_event.c.version == version))
@@ -296,7 +310,9 @@ def apply_payment(db, resource, data):
         if order_data:
             payments = order_data.transactions.payments
             external_payment = payments[0].id if len(payments) == 1 else None
-            associated = (associated and bool(row["clave_orden"]) and order_data.merchant_matches()
+            merchant_ok = (order_data.native_merchant_matches() if row["producto"] == "CHECKOUT_API"
+                           else order_data.merchant_matches())
+            associated = (associated and bool(row["clave_orden"]) and merchant_ok
                           and row["orden_externa"] in (None, resource))
             if associated and not row["orden_externa"]:
                 db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(orden_externa=resource))
@@ -350,6 +366,9 @@ def apply_payment(db, resource, data):
             else:
                 pay.estado = "EN_PROCESO" if state == "AUTORIZADO" else state
             db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(estado=state, actualizado=version))
+            if (row["producto"] == "CHECKOUT_API" and order_data and order_data.status == "action_required"
+                    and order_data.status_detail == "pending_challenge"):
+                db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(estado="CHALLENGE_PENDIENTE"))
             if old != pay.estado:
                 record(db, "PAGO", pay, None, old, state)
         if reason == "APROBACION_NO_APLICABLE" and not db.scalar(select(Payment.id).where(

@@ -73,8 +73,13 @@ class OrderSnapshot(BaseModel):
     transactions: Transactions = Field(default_factory=Transactions)
 
     def merchant_matches(self):
-        return (self.type == "online" and self.processing_mode == "manual"
-                and self.country_code == "MEX" and self.currency == "MXN"
+        return self.processing_mode == "manual" and self._merchant_identity()
+
+    def native_merchant_matches(self):
+        return self.processing_mode == "automatic" and self._merchant_identity()
+
+    def _merchant_identity(self):
+        return (self.type == "online" and self.country_code == "MEX" and self.currency == "MXN"
                 and self.user_id == settings.mercado_pago_collector_id
                 and str(self.integration_data.get("application_id")) == str(settings.mercado_pago_application_id))
 
@@ -123,6 +128,9 @@ def parse(data):
 
 
 def obtain(row, *, first_send, created_at):
+    native = row.get("producto") == "CHECKOUT_API"
+    if native and first_send:
+        raise HTTPException(409, "El diario nativo solo permite consultas")
     known = row["orden_externa"]
     if not known and not first_send:
         start = created_at.replace(tzinfo=created_at.tzinfo or timezone.utc) - timedelta(minutes=5)
@@ -144,7 +152,8 @@ def obtain(row, *, first_send, created_at):
     else:
         data = api.request("POST", "/v1/orders", json=row["solicitud_orden"], idempotency_key=row["clave_orden"])
     order = parse(data)
-    if ((known and order.id != known) or not order.merchant_matches() or order.external_reference != row["referencia"]
+    merchant_ok = order.native_merchant_matches() if native else order.merchant_matches()
+    if ((known and order.id != known) or not merchant_ok or order.external_reference != row["referencia"]
             or order.total_amount != Decimal(row["solicitud_orden"]["total_amount"])):
         raise HTTPException(503, "Order no verificable")
     return order, data

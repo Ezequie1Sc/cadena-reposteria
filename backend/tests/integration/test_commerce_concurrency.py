@@ -106,7 +106,7 @@ def simultaneous(fn):
 
 @pytest.mark.parametrize("scenario", ["active", "expired", "sold_out", "delivery", "race",
                                       "cancel_confirmed", "legacy", "pending", "ambiguous",
-                                      "manual", "legacy_lookup"])
+                                      "manual", "legacy_lookup", "mixed_products", "native_late"])
 def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch, scenario):
     from app.core.config import settings
     from app.modules.customers.model import Customer
@@ -135,13 +135,20 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         oid = service.checkout(db, actor, Confirm(cotizacion_id=quote["cotizacion_id"]), "order-key")["pedido_id"]
     def start(i):
         with factory() as db:
+            if scenario == "native_late" or (scenario == "mixed_products" and i):
+                return reserve(db, db.get(User, uid), oid, "native-key", native_intent={"tipo":"credit_card"})
             return reserve(db, db.get(User, uid), oid, f"checkout-key-{i}")
     a, b = simultaneous(start)
+    if scenario == "mixed_products":
+        assert [a, b].count(409) == 1
+        with factory() as db:
+            assert db.scalar(select(func.count()).select_from(Payment)) == 1
+        return
     assert a[0] == b[0] and a[1] != b[1]
     with factory() as db:
         # Simula el reinicio tras confirmar reserve y antes de guardar la respuesta.
         from app.modules.payments.checkout_routes import latest
-        for _ in range(2):
+        for _ in range(0 if scenario == "native_late" else 2):
             interrupted = latest(oid, db, db.get(User, uid), a[0])
             assert interrupted["estado"] == "PENDIENTE"
             assert interrupted["estado_checkout"] == "CREANDO"
@@ -154,6 +161,8 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                                                    status_detail="accredited")]},
                     user_id=42, external_reference=ref, last_updated_date=datetime.now(timezone.utc).isoformat())
     resource = verified["id"]
+    if scenario == "native_late":
+        verified["processing_mode"] = "automatic"
     if scenario != "active":
         from datetime import timedelta
         from sqlalchemy import update

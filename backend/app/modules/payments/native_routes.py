@@ -1,0 +1,417 @@
+"""Capacidades efectivas de la aplicación móvil para el cliente autenticado."""
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+import re
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Security
+from pydantic import Field, SecretStr, field_validator
+from sqlalchemy import select, update
+from sqlalchemy import text
+
+from app.core.auth import DbSession
+from app.core.config import settings
+from app.modules.orders.customer_routes import ClientUser
+from app.shared.commerce import PositiveID, StrictModel, atomic, own_customer
+from app.shared.commerce_models import IdempotencyRecord
+from app.modules.mobile.model import mp_attempt
+from app.modules.payments.model import Payment
+from app.modules.sales.model import Sale
+from app.modules.orders.model import Order
+from app.modules.auth.rate_limit_repository import rate_limit_repository
+from . import checkout, mercado_pago, mp_orders
+from .checkout_routes import NotificationResult, signature_header
+
+
+class PaymentCapabilities(StrictModel):
+    checkout_pro: bool
+    pagos_nativos: bool
+    tarjetas_guardadas: bool
+    marcas: list[str]
+    autenticacion_adicional: Literal["NO_DISPONIBLE"]
+    public_key: str | None
+
+
+class FinancialError(StrictModel):
+    detail: str
+
+
+router = APIRouter(tags=["Pagos móviles"], responses={
+    401: {"description":"Se requiere autenticación", "model":FinancialError},
+    403: {"description":"Permiso insuficiente", "model":FinancialError},
+    404: {"description":"Recurso inaccesible", "model":FinancialError},
+    409: {"description":"Operación incompatible o pendiente de conciliación"},
+    422: {"description":"Solicitud financiera inválida", "model":FinancialError},
+    429: {"description":"Demasiados intentos", "model":FinancialError},
+    503: {"description":"Capacidad deshabilitada o resultado incierto", "model":FinancialError},
+})
+
+
+def wallet_enabled(actor: ClientUser):
+    if not settings.saved_cards_available:
+        raise HTTPException(503, "Cartera digital pendiente de habilitación")
+
+
+def native_enabled(actor: ClientUser):
+    if not settings.native_payments_available:
+        raise HTTPException(503, "Pagos nativos pendientes de habilitación")
+
+
+@router.post("/webhooks/mercado-pago/checkout-api", response_model=NotificationResult)
+def native_notification(db: DbSession, resource: Annotated[str, Query(alias="data.id", pattern=r"^ORD[A-Z0-9]{1,61}$")],
+                        signature: Annotated[str, Security(signature_header)],
+                        request_id: Annotated[str, Header(alias="x-request-id", max_length=160)]):
+    # La conciliación debe seguir disponible para intentos existentes aunque se suspendan las altas.
+    if not settings.mercado_pago_native_webhook_secret or not settings.mercado_pago_access_token:
+        raise HTTPException(503, "Integración sin configurar")
+    mercado_pago.verify_signature(resource, request_id, signature, secret=settings.mercado_pago_native_webhook_secret)
+    data = mercado_pago.request("GET", "/v1/orders/" + resource)
+    snapshot = mp_orders.parse(data)
+    if not snapshot.native_merchant_matches() or snapshot.id != resource:
+        raise HTTPException(409, "Order incompatible")
+    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_API")
+    return NotificationResult(recibido=True)
+
+
+class TokenInput(StrictModel):
+    token: SecretStr = Field(min_length=16, max_length=256)
+
+    @field_validator("token")
+    @classmethod
+    def opaque_token(cls, value):
+        raw = value.get_secret_value()
+        if not raw.isascii() or not raw.isalnum() or raw.isdigit():
+            raise ValueError("Token inválido")
+        return value
+
+
+class CardPayment(TokenInput):
+    marca: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    tipo: Literal["credit_card", "debit_card"]
+    tarjeta_id: UUID | None = None
+
+
+class CardEnrollment(TokenInput):
+    consentimiento: Literal[True]
+
+    @field_validator("consentimiento", mode="before")
+    @classmethod
+    def explicit_consent(cls, value):
+        if value is not True:
+            raise ValueError("Se requiere consentimiento explícito")
+        return value
+
+
+class NativePayment(StrictModel):
+    pago_id: int
+    estado: str
+    estado_pedido: str
+    estado_reserva: str
+    accion: Literal["CONSULTAR", "FINALIZAR", "REVISION"]
+    moneda: Literal["MXN"]
+    importe: str
+    puede_reintentar: bool
+    registro_tarjeta: Literal["OPERACION_INDEPENDIENTE"] = "OPERACION_INDEPENDIENTE"
+
+
+def native_status(db, pid):
+    overview = checkout.overview(db, pid)
+    payment = db.get(Payment, pid)
+    action = overview["accion"]
+    if overview["estado_checkout"] == "CHALLENGE_PENDIENTE":
+        action = "REVISION"
+    retry = (action == "FINALIZAR" and payment.estado in {"RECHAZADO","CANCELADO"}
+             and overview["estado_reserva"] == "ACTIVA" and overview["estado_pedido"] == "PENDIENTE")
+    if retry:
+        retry = db.scalar(select(Payment.id).where(
+            Payment.venta_id == payment.venta_id, Payment.estado.in_(["PENDIENTE","EN_PROCESO","APROBADO"])
+        ).limit(1)) is None
+    return NativePayment(
+        pago_id=pid, estado=payment.estado, estado_pedido=overview["estado_pedido"],
+        estado_reserva=overview["estado_reserva"], moneda=payment.moneda,
+        importe=format(payment.monto, ".2f"),
+        puede_reintentar=retry,
+        accion=action if action in {"FINALIZAR", "REVISION"} else "CONSULTAR",
+    )
+
+
+@router.get("/movil/pedidos/{oid}/pagos-nativos/{pid}", response_model=NativePayment)
+def read_payment(oid: PositiveID, pid: PositiveID, db: DbSession, actor: ClientUser):
+    found = db.scalar(select(mp_attempt.c.pago_id).join(Payment, Payment.id == mp_attempt.c.pago_id)
+        .join(Sale, Sale.id == Payment.venta_id).join(Order, Order.id == Sale.pedido_id)
+        .where(Order.id == oid, Order.cliente_id == own_customer(db, actor).id,
+               mp_attempt.c.producto == "CHECKOUT_API", Payment.id == pid))
+    if found is None:
+        raise HTTPException(404, "Intento no encontrado")
+    return native_status(db, pid)
+
+
+@router.post("/movil/pedidos/{oid}/pagos-nativos", response_model=NativePayment,
+             responses={413:{"model":FinancialError},415:{"model":FinancialError}},
+             dependencies=[Depends(native_enabled)])
+def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
+        key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    limit = rate_limit_repository.record_attempt(db, key=f"checkout_api:{actor.id}", limit=12, window_seconds=60)
+    if not limit.allowed:
+        raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(limit.retry_after)})
+    fingerprint = {"marca": data.marca, "tipo": data.tipo,
+                   "tarjeta": str(data.tarjeta_id) if data.tarjeta_id else None}
+    prior = db.scalar(select(IdempotencyRecord.recurso_id).where(
+        IdempotencyRecord.usuario_id == actor.id, IdempotencyRecord.operacion == "checkout_api",
+        IdempotencyRecord.clave == str(key)))
+    if prior is not None:
+        pid, _ = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint)
+        return native_status(db, pid)
+    if not actor.email:
+        raise HTTPException(409, "Se requiere correo del cliente")
+    payer = {"email": actor.email}
+    if data.tarjeta_id is not None:
+        wallet_enabled(actor)
+        wallet = wallet_for(db, actor, lock=True)
+        card = db.execute(text("""SELECT c.cliente_externo,t.tarjeta_externa FROM gestion_interna.tarjetas_mp t
+            JOIN gestion_interna.carteras_mp c ON c.id=t.cartera_id
+            WHERE t.id=:card AND c.id=:wallet AND t.estado='ACTIVA' AND t.marca=:marca
+            AND (t.anio,t.mes)>=(extract(year FROM current_date),extract(month FROM current_date))"""),
+            {"wallet": wallet, "card": data.tarjeta_id, "marca": data.marca}).mappings().first()
+        if not card:
+            raise HTTPException(404, "Tarjeta activa no encontrada")
+        customer = external_id(card.cliente_externo)
+        reference = external_id(card.tarjeta_externa)
+        remote = mercado_pago.request("GET", f"/v1/customers/{customer}/cards/{reference}")
+        verify_card_owner(remote, reference, customer)
+        if not isinstance(remote.get("payment_method"),dict) or remote["payment_method"].get("id") != data.marca:
+            raise HTTPException(409, "Método de tarjeta sin confirmar")
+        payer["customer_id"] = customer
+    pid, first = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint)
+    if first:
+        row = checkout.attempt(db, pid)
+        total = row["solicitud_orden"]["total_amount"]
+        db.commit()
+        try:
+            response = mercado_pago.request("POST", "/v1/orders", idempotency_key=row["clave_orden"],
+                json={"type": "online", "processing_mode": "automatic", "external_reference": row["referencia"],
+                      "total_amount": total, "payer": payer, "transactions": {"payments": [{"amount": total,
+                      "payment_method": {"id": data.marca, "type": data.tipo,
+                      "token": data.token.get_secret_value(), "installments": 1}}]},
+                      "config": {"online": {"transaction_security": {
+                          "validation": "on_fraud_risk", "liability_shift": "required"}}}})
+            order = mp_orders.parse(response)
+            if order.external_reference != row["referencia"] or not order.native_merchant_matches():
+                raise HTTPException(503, "Identidad externa sin confirmar")
+            checkout.apply_payment(db, order.id, response)
+        except HTTPException:
+            db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
+                       mp_attempt.c.actualizado.is_(None)).values(estado="CONCILIACION"))
+            db.commit()
+    return native_status(db, pid)
+
+
+class SavedCard(StrictModel):
+    id: UUID
+    tarjeta_sdk: str
+    marca: str
+    ultimos_cuatro: str
+    mes: int
+    anio: int
+    predeterminada: bool
+    estado: Literal["ACTIVA", "ELIMINACION_INCIERTA"]
+
+
+def wallet_for(db, actor, *, lock=False):
+    suffix = " FOR UPDATE" if lock else ""
+    return db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
+        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente
+        AND estado='ACTIVA'""" + suffix), {
+        "cid": own_customer(db, actor).id,
+        "comercio": settings.mercado_pago_collector_id,
+        "ambiente": "production" if settings.app_env == "production" else "test",
+    })
+
+
+def external_id(value):
+    if type(value) not in (int, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(value)):
+        raise HTTPException(503, "Referencia externa sin confirmar")
+    return str(value)
+
+
+def verify_card_owner(data, card, customer):
+    if (external_id(data.get("id")) != card or external_id(data.get("customer_id")) != customer
+            or external_id(data.get("user_id")) != str(settings.mercado_pago_collector_id)
+            or data.get("live_mode") is not (settings.app_env == "production")):
+        raise HTTPException(503, "Identidad de tarjeta sin confirmar")
+
+
+def confirmed_cards(customer):
+    result = mercado_pago.request("GET", f"/v1/customers/{customer}/cards", expected_type=list)
+    confirmed = set()
+    for remote in result:
+        if not isinstance(remote, dict):
+            raise HTTPException(503, "Listado de tarjetas sin confirmar")
+        reference = external_id(remote.get("id"))
+        verify_card_owner(remote, reference, customer)
+        confirmed.add(reference)
+    return confirmed
+
+
+def ensure_wallet(db, actor):
+    existing = wallet_for(db, actor)
+    if existing:
+        return existing
+    cid = own_customer(db, actor).id
+    email = actor.email
+    if not email:
+        raise HTTPException(409, "Se requiere correo del cliente")
+    wallet = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id, comercio, ambiente, estado)
+        VALUES (:cid,:seller,:env,'CREANDO') ON CONFLICT DO NOTHING RETURNING id"""),
+        {"cid": cid, "seller": settings.mercado_pago_collector_id,
+         "env": "production" if settings.app_env == "production" else "test"})
+    db.commit()
+    if wallet is None:
+        raise HTTPException(409, "Asociación de cliente pendiente de conciliación")
+    # Únicamente la respuesta directa de la creación permite asociar esta identidad.
+    remote = mercado_pago.request("POST", "/v1/customers", json={"email": email})
+    customer = external_id(remote.get("id"))
+    if remote.get("email") != email:
+        raise HTTPException(503, "Asociación de cliente pendiente de conciliación")
+    db.execute(text("""UPDATE gestion_interna.carteras_mp SET estado='ACTIVA',cliente_externo=:customer
+        WHERE id=:wallet AND estado='CREANDO'"""), {"wallet": wallet, "customer": customer})
+    db.commit()
+    return wallet
+
+
+@router.post("/movil/cartera/tarjetas", response_model=SavedCard, dependencies=[Depends(wallet_enabled)],
+             responses={413:{"model":FinancialError},415:{"model":FinancialError}})
+def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
+           key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    quota = rate_limit_repository.record_attempt(db, key=f"wallet_enroll:{actor.id}", limit=12, window_seconds=60)
+    if not quota.allowed:
+        raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(quota.retry_after)})
+    wallet = ensure_wallet(db, actor)
+    params = {"wallet": wallet, "key": key}
+    customer = db.scalar(text("""SELECT cliente_externo FROM gestion_interna.carteras_mp
+        WHERE id=:wallet FOR UPDATE"""), params)
+    prior = db.execute(text("""SELECT t.id,tarjeta_externa AS tarjeta_sdk,marca,ultimos_cuatro,mes,anio,predeterminada,estado
+        FROM gestion_interna.altas_tarjeta_mp a JOIN gestion_interna.tarjetas_mp t ON t.id=a.tarjeta_id
+        WHERE a.cartera_id=:wallet AND a.clave=:key AND t.estado='ACTIVA'"""), params).mappings().first()
+    if prior:
+        return prior
+    inserted = db.scalar(text("""INSERT INTO gestion_interna.altas_tarjeta_mp(cartera_id,clave)
+        VALUES (:wallet,:key) ON CONFLICT DO NOTHING RETURNING clave"""), params)
+    path = f"/v1/customers/{external_id(customer)}/cards"
+    if inserted is None:
+        card = db.scalar(text("""SELECT referencia_confirmar FROM gestion_interna.altas_tarjeta_mp
+            WHERE cartera_id=:wallet AND clave=:key AND tarjeta_id IS NULL"""), params)
+        db.commit()
+        if not card:
+            raise HTTPException(409, "Alta de tarjeta pendiente de conciliación")
+    else:
+        db.commit()
+        result = mercado_pago.request("POST", path, json={"token": data.token.get_secret_value()})
+        card = external_id(result.get("id"))
+        db.execute(text("""UPDATE gestion_interna.altas_tarjeta_mp SET referencia_confirmar=:card
+            WHERE cartera_id=:wallet AND clave=:key"""), {**params, "card": card})
+        db.commit()
+    verified = mercado_pago.request("GET", path + "/" + card)
+    verify_card_owner(verified, card, customer)
+    metadata = verified.get("payment_method")
+    if (external_id(verified.get("id")) != card or not isinstance(metadata, dict)
+            or not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", str(metadata.get("id", "")))
+            or not re.fullmatch(r"[0-9]{4}", str(verified.get("last_four_digits", "")))
+            or type(verified.get("expiration_month")) is not int or not 1 <= verified["expiration_month"] <= 12
+            or type(verified.get("expiration_year")) is not int or not 2000 <= verified["expiration_year"] <= 9999):
+        raise HTTPException(503, "Metadatos de tarjeta sin confirmar")
+    saved = db.execute(text("""INSERT INTO gestion_interna.tarjetas_mp
+        (id,cartera_id,tarjeta_externa,marca,ultimos_cuatro,mes,anio,estado)
+        VALUES (:id,:wallet,:card,:brand,:digits,:month,:year,'ACTIVA')
+        ON CONFLICT (cartera_id,tarjeta_externa) DO UPDATE SET actualizada=now()
+        WHERE tarjetas_mp.estado='ACTIVA'
+        RETURNING id,tarjeta_externa AS tarjeta_sdk,marca,ultimos_cuatro,mes,anio,predeterminada,estado"""), {
+        **params, "id": uuid4(), "card": card, "brand": metadata["id"], "digits": verified["last_four_digits"],
+        "month": verified["expiration_month"], "year": verified["expiration_year"]}).mappings().first()
+    if not saved:
+        raise HTTPException(409, "Referencia de tarjeta en revisión")
+    db.execute(text("""UPDATE gestion_interna.altas_tarjeta_mp SET tarjeta_id=:id,referencia_confirmar=NULL
+        WHERE cartera_id=:wallet AND clave=:key"""), {**params, "id": saved.id})
+    db.commit()
+    return saved
+
+
+@router.delete("/movil/cartera/tarjetas/{card_id}", status_code=204, dependencies=[Depends(wallet_enabled)])
+def delete_card(card_id: UUID, db: DbSession, actor: ClientUser):
+    params = {"wallet": wallet_for(db, actor, lock=True), "card": card_id}
+    row = db.execute(text("""SELECT t.estado,t.tarjeta_externa,c.cliente_externo FROM gestion_interna.tarjetas_mp t
+        JOIN gestion_interna.carteras_mp c ON c.id=t.cartera_id
+        WHERE c.id=:wallet AND t.id=:card FOR UPDATE OF t"""), params).mappings().first()
+    if not row:
+        raise HTTPException(404, "Tarjeta no encontrada")
+    if row.estado == "ELIMINADA":
+        return
+    path = f"/v1/customers/{external_id(row.cliente_externo)}/cards/{external_id(row.tarjeta_externa)}"
+    if row.estado == "ACTIVA":
+        db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET estado='ELIMINACION_INCIERTA',
+            predeterminada=false,actualizada=now() WHERE id=:card AND cartera_id=:wallet"""), params)
+        db.commit()
+        result = mercado_pago.request("DELETE", path)
+        verify_card_owner(result, row.tarjeta_externa, row.cliente_externo)
+    else:
+        db.commit()
+        # Confirma primero que el cliente remoto sigue accesible con esta cuenta.
+        customer = mercado_pago.request("GET", f"/v1/customers/{external_id(row.cliente_externo)}")
+        if external_id(customer.get("id")) != row.cliente_externo:
+            raise HTTPException(503, "Cliente externo pendiente de conciliación")
+        if row.tarjeta_externa in confirmed_cards(external_id(row.cliente_externo)):
+            raise HTTPException(409, "Eliminación pendiente de conciliación")
+    db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET estado='ELIMINADA',actualizada=now()
+        WHERE id=:card AND cartera_id=:wallet"""), params)
+    db.commit()
+
+
+@router.get("/movil/cartera/tarjetas", response_model=list[SavedCard],
+            dependencies=[Depends(wallet_enabled)])
+def cards(db: DbSession, actor: ClientUser):
+    wallet = wallet_for(db, actor)
+    rows = db.execute(text("""SELECT id, tarjeta_externa AS tarjeta_sdk, marca, ultimos_cuatro, mes, anio, predeterminada, estado
+        FROM gestion_interna.tarjetas_mp WHERE cartera_id=:wallet AND estado <> 'ELIMINADA'
+        ORDER BY predeterminada DESC, creada, id"""), {"wallet": wallet}).mappings().all()
+    if not rows:
+        return []
+    customer = external_id(db.scalar(text("SELECT cliente_externo FROM gestion_interna.carteras_mp WHERE id=:wallet"),
+                                     {"wallet":wallet}))
+    db.commit()
+    confirmed = confirmed_cards(customer)
+    return [row for row in rows if row.tarjeta_sdk in confirmed or row.estado == "ELIMINACION_INCIERTA"]
+
+
+@router.put("/movil/cartera/tarjetas/{card_id}/predeterminada", response_model=SavedCard,
+            dependencies=[Depends(wallet_enabled)])
+def default_card(card_id: UUID, db: DbSession, actor: ClientUser):
+    return set_default(db, actor, card_id)
+
+
+@atomic
+def set_default(db, actor, card_id):
+    params = {"wallet": wallet_for(db, actor, lock=True), "card": card_id}
+    eligible = db.scalar(text("""SELECT id FROM gestion_interna.tarjetas_mp
+        WHERE cartera_id=:wallet AND id=:card AND estado='ACTIVA'
+        AND (anio, mes) >= (extract(year FROM current_date), extract(month FROM current_date))
+        FOR UPDATE"""), params)
+    if eligible is None:
+        raise HTTPException(404, "Tarjeta activa no encontrada")
+    db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET predeterminada=false, actualizada=now()
+        WHERE cartera_id=:wallet AND predeterminada AND id<>:card"""), params)
+    return db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET predeterminada=true, actualizada=now()
+        WHERE cartera_id=:wallet AND id=:card
+        RETURNING id, tarjeta_externa AS tarjeta_sdk, marca, ultimos_cuatro, mes, anio, predeterminada, estado"""), params).mappings().one()
+
+
+@router.get("/movil/pagos/capacidades", response_model=PaymentCapabilities)
+def capabilities(actor: ClientUser) -> PaymentCapabilities:
+    # La presentación del challenge en Android sigue pendiente de homologación.
+    # Cambiar la configuración por sí solo no habilita captura ni tokenización.
+    return PaymentCapabilities(
+        checkout_pro=settings.mercado_pago_enabled,
+        pagos_nativos=settings.native_payments_available,
+        tarjetas_guardadas=settings.saved_cards_available,
+        marcas=[],
+        autenticacion_adicional="NO_DISPONIBLE",
+        public_key=settings.mercado_pago_public_key if settings.native_payments_available or settings.saved_cards_available else None,
+    )

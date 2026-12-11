@@ -1,0 +1,102 @@
+from fastapi.testclient import TestClient
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import pytest
+
+from app.core.config import settings
+from app.main import app
+from app.modules.payments.native_routes import capabilities
+
+
+def test_capabilities_require_authenticated_client():
+    response = TestClient(app).get("/movil/pagos/capacidades")
+    assert response.status_code in {401, 403}
+
+
+@pytest.mark.parametrize("path", ["/movil/cartera/tarjetas", "/movil/pedidos/1/pagos-nativos"])
+def test_card_routes_bound_json_before_parsing(path):
+    client = TestClient(app)
+    assert client.post(path,files={"token":("sample","synthetic")}).status_code == 415
+    assert client.post(path,content=(b" " * 2048 for _ in range(3)),
+                       headers={"content-type":"application/json"}).status_code == 413
+
+
+@pytest.mark.parametrize("checkout", [True, False])
+@pytest.mark.parametrize("native", [True, False])
+@pytest.mark.parametrize("saved", [True, False])
+def test_android_release_gate(monkeypatch, checkout, native, saved):
+    monkeypatch.setattr(settings, "mercado_pago_enabled", checkout)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", native)
+    monkeypatch.setattr(settings, "mercado_pago_saved_cards_enabled", saved)
+    monkeypatch.setattr(settings, "mercado_pago_public_key", "synthetic-public-key")
+    assert capabilities(object()).model_dump() == {
+        "checkout_pro": checkout,
+        "pagos_nativos": False,
+        "tarjetas_guardadas": False,
+        "marcas": [],
+        "autenticacion_adicional": "NO_DISPONIBLE",
+        "public_key": None,
+    }
+
+
+def export_openapi_profile(enabled):
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import json\n"
+        "from app.main import app\n"
+        "print(json.dumps(app.openapi(), ensure_ascii=False))\n"
+    )
+    env = os.environ.copy()
+    env.update({
+        "APP_ENV": "test",
+        "DATABASE_URL": "postgresql+psycopg://test:test@127.0.0.1:55432/disabled",
+        "JWT_SECRET_KEY": "test-only-key-not-for-deployment-0123456789abcdef",
+        "DOCS_ENABLED": "true",
+        "ADMINISTRACION_HABILITADA": "true" if enabled else "false",
+    })
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def test_openapi_contract_compatibility_profiles_and_previous_routes():
+    disabled = export_openapi_profile(False)
+    enabled = export_openapi_profile(True)
+
+    http_methods = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
+
+    def operations(spec):
+        return {
+            (path, method)
+            for path, path_item in spec["paths"].items()
+            for method in path_item
+            if method in http_methods
+        }
+
+    assert len(disabled["paths"]) == 129
+    assert len(enabled["paths"]) == 137
+    assert len(operations(disabled)) == 168
+    assert len(operations(enabled)) == 178
+
+    root = Path(__file__).resolve().parents[1]
+    with (root / "docs" / "DulceGestion-Backend-V3.5.1-OpenAPI.json").open(
+        "r", encoding="utf-8"
+    ) as source:
+        previous = json.load(source)
+
+    previous_operations = operations(previous)
+    enabled_operations = operations(enabled)
+    assert previous_operations <= enabled_operations
+
+    previous_schemas = set(previous.get("components", {}).get("schemas", {}))
+    enabled_schemas = set(enabled.get("components", {}).get("schemas", {}))
+    assert previous_schemas <= enabled_schemas
