@@ -85,7 +85,8 @@ def start(oid: PositiveID, db: DbSession, actor: ClientUser, idempotency_key: Ke
 def latest(oid: PositiveID, db: DbSession, actor: ClientUser, pago_id: PositiveID | None = None):
     stmt = (select(mp_attempt.c.pago_id).join(Payment, Payment.id == mp_attempt.c.pago_id)
             .join(Sale, Sale.id == Payment.venta_id).join(Order, Order.id == Sale.pedido_id)
-            .where(Order.id == oid, Order.cliente_id == own_customer(db, actor).id))
+            .where(Order.id == oid, Order.cliente_id == own_customer(db, actor).id,
+                   mp_attempt.c.producto == "CHECKOUT_PRO"))
     if pago_id is not None:
         stmt = stmt.where(Payment.id == pago_id)
     pid = db.scalar(stmt.order_by(Payment.id.desc()).limit(1))
@@ -112,7 +113,7 @@ def webhook(db: DbSession, resource: Annotated[str, Query(alias="data.id", max_l
     mercado_pago.verify_signature(resource, x_request_id, x_signature)
     path = "/v1/orders/" if resource.startswith("ORD") else "/v1/payments/"
     data = mercado_pago.request("GET", path + resource)
-    checkout.apply_payment(db, resource, data)
+    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_PRO")
     return {"recibido": True}
 
 

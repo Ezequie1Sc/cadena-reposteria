@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
+        route = request.scope.get("route")
+        if route and ("pagos-nativos" in route.path or route.path.startswith("/movil/cartera/")
+                      or route.path in {"/movil/pagos/capacidades", "/webhooks/mercado-pago/checkout-api"}):
+            return JSONResponse(status_code=422, content={"detail": "Solicitud financiera inválida"})
         # input/ctx may contain passwords, nested payloads or arbitrary objects.
         errors = [
             {"type": item["type"], "loc": item["loc"], "msg": item["msg"]}

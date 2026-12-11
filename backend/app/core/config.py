@@ -8,20 +8,42 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Solo una revisión de código posterior a la homologación puede levantar este bloqueo.
+ANDROID_ORDERS_VALIDATED = False
+CUSTOMERS_CARDS_VALIDATED = False
+
+
 class Settings(BaseSettings):
     refresh_token_days: int = Field(30, ge=1, le=180)
     google_client_ids: list[str] = Field(default_factory=list)
     google_presenter_ids: list[str] = Field(default_factory=list)
     google_require_nonce: bool = True
     mercado_pago_enabled: bool = False
+    mercado_pago_native_payments_enabled: bool = False
+    mercado_pago_saved_cards_enabled: bool = False
+    mercado_pago_public_key: str | None = Field(None, repr=False)
     mercado_pago_access_token: str | None = Field(None, repr=False)
     mercado_pago_webhook_secret: str | None = Field(None, repr=False)
+    mercado_pago_native_webhook_secret: str | None = Field(None, repr=False)
     mercado_pago_collector_id: int | None = Field(None, gt=0)
     mercado_pago_application_id: int | None = Field(None, gt=0)
     mercado_pago_notification_url: str | None = None
     mercado_pago_success_url: str | None = None
     mercado_pago_failure_url: str | None = None
     mercado_pago_pending_url: str | None = None
+
+    @property
+    def native_payments_available(self) -> bool:
+        return bool(ANDROID_ORDERS_VALIDATED and self.mercado_pago_native_payments_enabled
+                    and self.mercado_pago_public_key and self.mercado_pago_access_token
+                    and self.mercado_pago_collector_id and self.mercado_pago_application_id
+                    and self.mercado_pago_native_webhook_secret)
+
+    @property
+    def saved_cards_available(self) -> bool:
+        return bool(CUSTOMERS_CARDS_VALIDATED and self.mercado_pago_saved_cards_enabled
+                    and self.mercado_pago_public_key and self.mercado_pago_access_token
+                    and self.mercado_pago_collector_id and self.mercado_pago_application_id)
 
     @model_validator(mode="after")
     def checkout_configuration(self):

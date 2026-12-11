@@ -63,6 +63,7 @@ from app.modules.users.model import User
 
 mp_attempt = Table(
     "intentos_mp", meta,
+    Column("producto", String(20), nullable=False, server_default="CHECKOUT_PRO"),
     ref("pago_id", Payment.id, primary_key=True),
     Column("referencia", String(64), nullable=False, unique=True),
     Column("preferencia", String(160), unique=True),
