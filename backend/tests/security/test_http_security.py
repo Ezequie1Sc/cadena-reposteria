@@ -76,7 +76,7 @@ def test_every_private_operation_rejects_invalid_identity(
         json={} if method in {"POST", "PATCH"} else None,
     )
     assert r.status_code == 401, (method, path, r.text)
-    challenge = "APIKey" if path == "/webhooks/mercado-pago" else "Bearer"
+    challenge = "APIKey" if path in {"/webhooks/mercado-pago", "/webhooks/mercado-pago/checkout-api"} else "Bearer"
     assert r.headers["www-authenticate"] == challenge
 
 
