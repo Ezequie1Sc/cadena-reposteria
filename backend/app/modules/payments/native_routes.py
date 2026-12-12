@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from app.core.auth import DbSession
 from app.core.config import settings
+from app.core.payment_profiles import PaymentProfileRegistry
 from app.modules.orders.customer_routes import ClientUser
 from app.shared.commerce import PositiveID, StrictModel, atomic, own_customer
 from app.shared.commerce_models import IdempotencyRecord
@@ -47,12 +48,12 @@ router = APIRouter(tags=["Pagos móviles"], responses={
 
 
 def wallet_enabled(actor: ClientUser):
-    if not settings.saved_cards_available:
+    if not settings.saved_cards_available_for(getattr(actor, "id", None)):
         raise HTTPException(503, "Cartera digital pendiente de habilitación")
 
 
 def native_enabled(actor: ClientUser):
-    if not settings.native_payments_available:
+    if not settings.native_payments_available_for(getattr(actor, "id", None)):
         raise HTTPException(503, "Pagos nativos pendientes de habilitación")
 
 
@@ -61,15 +62,15 @@ def native_notification(db: DbSession, resource: Annotated[str, Query(alias="dat
                         signature: Annotated[str, Security(signature_header)],
                         request_id: Annotated[str, Header(alias="x-request-id", max_length=160)]):
     # La conciliación debe seguir disponible para intentos existentes aunque se suspendan las altas.
-    if (not settings.mercado_pago_native_webhook_secret or not settings.mercado_pago_access_token
-            or settings.mercado_pago_native_webhook_secret == settings.mercado_pago_webhook_secret):
-        raise HTTPException(503, "Integración sin configurar")
-    mercado_pago.verify_signature(resource, request_id, signature, secret=settings.mercado_pago_native_webhook_secret)
-    data = mercado_pago.request("GET", "/v1/orders/" + resource)
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    mercado_pago.verify_signature(
+        resource, request_id, signature, secret=profile.webhook_secret.get_secret_value()
+    )
+    data = mercado_pago.request("GET", "/v1/orders/" + resource, profile=profile)
     snapshot = mp_orders.parse(data)
-    if not snapshot.native_merchant_matches() or snapshot.id != resource:
+    if not snapshot.native_merchant_matches(profile) or snapshot.id != resource:
         raise HTTPException(409, "Order incompatible")
-    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_API")
+    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_API", profile=profile)
     return NotificationResult(recibido=True)
 
 
@@ -179,10 +180,13 @@ def require_owned_attempt(db, actor, oid, pid):
                mp_attempt.c.producto == "CHECKOUT_API", Payment.id == pid))
     if found is None:
         raise HTTPException(404, "Intento no encontrado")
-    context = checkout.attempt(db, pid)["solicitud_orden"].get("contexto")
+    context = (checkout.attempt(db, pid)["solicitud_orden"] or {}).get("contexto")
     if context is None:
         raise HTTPException(409, "Contexto histórico pendiente de revisión")
-    if context != settings.financial_context:
+    profile, _ = PaymentProfileRegistry.diagnose(settings, "CHECKOUT_API")
+    if profile is None:
+        raise HTTPException(409, "Contexto financiero pendiente de revisión")
+    if not profile.matches_context(context):
         raise HTTPException(404, "Intento no encontrado")
 
 
@@ -191,6 +195,7 @@ def require_owned_attempt(db, actor, oid, pid):
              dependencies=[Depends(native_enabled)])
 def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
         key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=True)
     limit = rate_limit_repository.record_attempt(db, key=f"checkout_api:{actor.id}", limit=12, window_seconds=60)
     if not limit.allowed:
         raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(limit.retry_after)})
@@ -200,14 +205,14 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
         IdempotencyRecord.usuario_id == actor.id, IdempotencyRecord.operacion == "checkout_api",
         IdempotencyRecord.clave == str(key)))
     if prior is not None:
-        pid, _ = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint)
+        pid, _ = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile)
         return native_status(db, pid)
     if not actor.email:
         raise HTTPException(409, "Se requiere correo del cliente")
     payer = {"email": actor.email}
     if data.tarjeta_id is not None:
         wallet_enabled(actor)
-        wallet = wallet_for(db, actor, lock=True)
+        wallet = wallet_for(db, actor, profile=profile, lock=True)
         card = db.execute(text("""SELECT c.cliente_externo,t.tarjeta_externa FROM gestion_interna.tarjetas_mp t
             JOIN gestion_interna.carteras_mp c ON c.id=t.cartera_id
             WHERE t.id=:card AND c.id=:wallet AND t.estado='ACTIVA' AND t.marca=:marca
@@ -217,18 +222,18 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
             raise HTTPException(404, "Tarjeta activa no encontrada")
         customer = external_id(card.cliente_externo)
         reference = external_id(card.tarjeta_externa)
-        remote = mercado_pago.request("GET", f"/v1/customers/{customer}/cards/{reference}")
-        verify_card_owner(remote, reference, customer)
+        remote = mercado_pago.request("GET", f"/v1/customers/{customer}/cards/{reference}", profile=profile)
+        verify_card_owner(remote, reference, customer, profile=profile)
         if not isinstance(remote.get("payment_method"),dict) or remote["payment_method"].get("id") != data.marca:
             raise HTTPException(409, "Método de tarjeta sin confirmar")
         payer["customer_id"] = customer
-    pid, first = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint)
+    pid, first = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile)
     if first:
         row = checkout.attempt(db, pid)
         total = row["solicitud_orden"]["total_amount"]
         db.commit()
         try:
-            response = mercado_pago.request("POST", "/v1/orders", idempotency_key=row["clave_orden"],
+            response = mercado_pago.request("POST", "/v1/orders", idempotency_key=row["clave_orden"], profile=profile,
                 json={"type": "online", "processing_mode": "automatic", "external_reference": row["referencia"],
                       "total_amount": total, "payer": payer, "transactions": {"payments": [{"amount": total,
                       "payment_method": {"id": data.marca, "type": data.tipo,
@@ -236,9 +241,9 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
                       "config": {"online": {"transaction_security": {
                           "validation": "on_fraud_risk", "liability_shift": "required"}}}})
             order = mp_orders.parse(response)
-            if order.external_reference != row["referencia"] or not order.native_merchant_matches():
+            if order.external_reference != row["referencia"] or not order.native_merchant_matches(profile):
                 raise HTTPException(503, "Identidad externa sin confirmar")
-            checkout.apply_payment(db, order.id, response)
+            checkout.apply_payment(db, order.id, response, profile=profile)
         except HTTPException:
             db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
                        mp_attempt.c.actualizado.is_(None)).values(estado="CONCILIACION"))
@@ -266,10 +271,12 @@ class EnrollmentRecovery(StrictModel):
 @router.get("/movil/cartera/tarjetas/recuperacion", response_model=EnrollmentRecovery)
 def recover_enrollment(db: DbSession, actor: ClientUser,
                        key: Annotated[UUID, Header(alias="Idempotency-Key")]):
-    wallet = wallet_for(db, actor)
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    wallet = wallet_for(db, actor, profile=profile)
     if wallet is None and db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
-        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente AND estado='CREANDO'"""),
-        {"cid": own_customer(db, actor).id, **settings.financial_context}):
+        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente
+        AND aplicacion=:aplicacion AND estado='CREANDO'"""),
+        {"cid": own_customer(db, actor).id, **profile.financial_context}):
         raise HTTPException(409, "Asociación de cartera pendiente de conciliación")
     row = db.execute(text("""SELECT t.id,t.tarjeta_externa AS tarjeta_sdk,t.marca,t.ultimos_cuatro,
         t.mes,t.anio,t.predeterminada,t.estado FROM gestion_interna.altas_tarjeta_mp a
@@ -285,15 +292,22 @@ def recover_enrollment(db: DbSession, actor: ClientUser,
     return EnrollmentRecovery(accion="REVISION", estado="INCIERTA", tarjeta=None)
 
 
-def wallet_for(db, actor, *, lock=False):
+def wallet_for(db, actor, *, profile, lock=False):
+    """Resuelve la cartera del usuario validando procedencia estricta de aplicación nativa."""
     suffix = " FOR UPDATE" if lock else ""
-    return db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
-        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente
-        AND estado='ACTIVA'""" + suffix), {
+    row = db.execute(text("""SELECT id, estado, aplicacion FROM gestion_interna.carteras_mp
+        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente""" + suffix), {
         "cid": own_customer(db, actor).id,
-        "comercio": settings.mercado_pago_collector_id,
-        "ambiente": settings.financial_context["ambiente"],
-    })
+        "comercio": profile.collector_id,
+        "ambiente": profile.environment,
+    }).mappings().first()
+    if row is None:
+        return None
+    if row.aplicacion is None or row.aplicacion != profile.application_id:
+        raise HTTPException(409, "Cartera histórica de aplicación incompatible pendiente de revisión")
+    if row.estado != "ACTIVA":
+        return None
+    return row.id
 
 
 def external_id(value):
@@ -302,42 +316,42 @@ def external_id(value):
     return str(value)
 
 
-def verify_card_owner(data, card, customer):
+def verify_card_owner(data, card, customer, *, profile):
     if (external_id(data.get("id")) != card or external_id(data.get("customer_id")) != customer
-            or external_id(data.get("user_id")) != str(settings.mercado_pago_collector_id)
-            or data.get("live_mode") is not (settings.app_env == "production")):
+            or external_id(data.get("user_id")) != str(profile.collector_id)
+            or data.get("live_mode") is not (profile.environment == "production")):
         raise HTTPException(503, "Identidad de tarjeta sin confirmar")
 
 
-def confirmed_cards(customer):
-    result = mercado_pago.request("GET", f"/v1/customers/{customer}/cards", expected_type=list)
+def confirmed_cards(customer, *, profile):
+    result = mercado_pago.request("GET", f"/v1/customers/{customer}/cards", expected_type=list, profile=profile)
     confirmed = set()
     for remote in result:
         if not isinstance(remote, dict):
             raise HTTPException(503, "Listado de tarjetas sin confirmar")
         reference = external_id(remote.get("id"))
-        verify_card_owner(remote, reference, customer)
+        verify_card_owner(remote, reference, customer, profile=profile)
         confirmed.add(reference)
     return confirmed
 
 
-def ensure_wallet(db, actor):
-    existing = wallet_for(db, actor)
+def ensure_wallet(db, actor, *, profile):
+    existing = wallet_for(db, actor, profile=profile)
     if existing:
         return existing
     cid = own_customer(db, actor).id
     email = actor.email
     if not email:
         raise HTTPException(409, "Se requiere correo del cliente")
-    wallet = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id, comercio, ambiente, estado)
-        VALUES (:cid,:seller,:env,'CREANDO') ON CONFLICT DO NOTHING RETURNING id"""),
-        {"cid": cid, "seller": settings.mercado_pago_collector_id,
-         "env": settings.financial_context["ambiente"]})
+    wallet = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id, comercio, ambiente, aplicacion, estado)
+        VALUES (:cid,:seller,:env,:app,'CREANDO') ON CONFLICT DO NOTHING RETURNING id"""),
+        {"cid": cid, "seller": profile.collector_id,
+         "env": profile.environment, "app": profile.application_id})
     db.commit()
     if wallet is None:
         raise HTTPException(409, "Asociación de cliente pendiente de conciliación")
     # Únicamente la respuesta directa de la creación permite asociar esta identidad.
-    remote = mercado_pago.request("POST", "/v1/customers", json={"email": email})
+    remote = mercado_pago.request("POST", "/v1/customers", json={"email": email}, profile=profile)
     customer = external_id(remote.get("id"))
     if remote.get("email") != email:
         raise HTTPException(503, "Asociación de cliente pendiente de conciliación")
@@ -351,10 +365,11 @@ def ensure_wallet(db, actor):
              responses={413:{"model":FinancialError},415:{"model":FinancialError}})
 def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
            key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
     quota = rate_limit_repository.record_attempt(db, key=f"wallet_enroll:{actor.id}", limit=12, window_seconds=60)
     if not quota.allowed:
         raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(quota.retry_after)})
-    wallet = ensure_wallet(db, actor)
+    wallet = ensure_wallet(db, actor, profile=profile)
     params = {"wallet": wallet, "key": key}
     customer = db.scalar(text("""SELECT cliente_externo FROM gestion_interna.carteras_mp
         WHERE id=:wallet FOR UPDATE"""), params)
@@ -374,13 +389,13 @@ def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
             raise HTTPException(409, "Alta de tarjeta pendiente de conciliación")
     else:
         db.commit()
-        result = mercado_pago.request("POST", path, json={"token": data.token.get_secret_value()})
+        result = mercado_pago.request("POST", path, json={"token": data.token.get_secret_value()}, profile=profile)
         card = external_id(result.get("id"))
         db.execute(text("""UPDATE gestion_interna.altas_tarjeta_mp SET referencia_confirmar=:card
             WHERE cartera_id=:wallet AND clave=:key"""), {**params, "card": card})
         db.commit()
-    verified = mercado_pago.request("GET", path + "/" + card)
-    verify_card_owner(verified, card, customer)
+    verified = mercado_pago.request("GET", path + "/" + card, profile=profile)
+    verify_card_owner(verified, card, customer, profile=profile)
     metadata = verified.get("payment_method")
     if (external_id(verified.get("id")) != card or not isinstance(metadata, dict)
             or not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", str(metadata.get("id", "")))
@@ -406,7 +421,8 @@ def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
 
 @router.delete("/movil/cartera/tarjetas/{card_id}", status_code=204, dependencies=[Depends(wallet_enabled)])
 def delete_card(card_id: UUID, db: DbSession, actor: ClientUser):
-    params = {"wallet": wallet_for(db, actor, lock=True), "card": card_id}
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    params = {"wallet": wallet_for(db, actor, profile=profile, lock=True), "card": card_id}
     row = db.execute(text("""SELECT t.estado,t.tarjeta_externa,c.cliente_externo FROM gestion_interna.tarjetas_mp t
         JOIN gestion_interna.carteras_mp c ON c.id=t.cartera_id
         WHERE c.id=:wallet AND t.id=:card FOR UPDATE OF t"""), params).mappings().first()
@@ -419,15 +435,15 @@ def delete_card(card_id: UUID, db: DbSession, actor: ClientUser):
         db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET estado='ELIMINACION_INCIERTA',
             predeterminada=false,actualizada=now() WHERE id=:card AND cartera_id=:wallet"""), params)
         db.commit()
-        result = mercado_pago.request("DELETE", path)
-        verify_card_owner(result, row.tarjeta_externa, row.cliente_externo)
+        result = mercado_pago.request("DELETE", path, profile=profile)
+        verify_card_owner(result, row.tarjeta_externa, row.cliente_externo, profile=profile)
     else:
         db.commit()
         # Confirma primero que el cliente remoto sigue accesible con esta cuenta.
-        customer = mercado_pago.request("GET", f"/v1/customers/{external_id(row.cliente_externo)}")
+        customer = mercado_pago.request("GET", f"/v1/customers/{external_id(row.cliente_externo)}", profile=profile)
         if external_id(customer.get("id")) != row.cliente_externo:
             raise HTTPException(503, "Cliente externo pendiente de conciliación")
-        if row.tarjeta_externa in confirmed_cards(external_id(row.cliente_externo)):
+        if row.tarjeta_externa in confirmed_cards(external_id(row.cliente_externo), profile=profile):
             raise HTTPException(409, "Eliminación pendiente de conciliación")
     db.execute(text("""UPDATE gestion_interna.tarjetas_mp SET estado='ELIMINADA',actualizada=now()
         WHERE id=:card AND cartera_id=:wallet"""), params)
@@ -437,7 +453,8 @@ def delete_card(card_id: UUID, db: DbSession, actor: ClientUser):
 @router.get("/movil/cartera/tarjetas", response_model=list[SavedCard],
             dependencies=[Depends(wallet_enabled)])
 def cards(db: DbSession, actor: ClientUser):
-    wallet = wallet_for(db, actor)
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    wallet = wallet_for(db, actor, profile=profile)
     rows = db.execute(text("""SELECT id, tarjeta_externa AS tarjeta_sdk, marca, ultimos_cuatro, mes, anio, predeterminada, estado
         FROM gestion_interna.tarjetas_mp WHERE cartera_id=:wallet AND estado <> 'ELIMINADA'
         ORDER BY predeterminada DESC, creada, id"""), {"wallet": wallet}).mappings().all()
@@ -446,7 +463,7 @@ def cards(db: DbSession, actor: ClientUser):
     customer = external_id(db.scalar(text("SELECT cliente_externo FROM gestion_interna.carteras_mp WHERE id=:wallet"),
                                      {"wallet":wallet}))
     db.commit()
-    confirmed = confirmed_cards(customer)
+    confirmed = confirmed_cards(customer, profile=profile)
     return [row for row in rows if row.tarjeta_sdk in confirmed or row.estado == "ELIMINACION_INCIERTA"]
 
 
@@ -458,7 +475,8 @@ def default_card(card_id: UUID, db: DbSession, actor: ClientUser):
 
 @atomic
 def set_default(db, actor, card_id):
-    params = {"wallet": wallet_for(db, actor, lock=True), "card": card_id}
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    params = {"wallet": wallet_for(db, actor, profile=profile, lock=True), "card": card_id}
     eligible = db.scalar(text("""SELECT id FROM gestion_interna.tarjetas_mp
         WHERE cartera_id=:wallet AND id=:card AND estado='ACTIVA'
         AND (anio, mes) >= (extract(year FROM current_date), extract(month FROM current_date))
@@ -476,11 +494,15 @@ def set_default(db, actor, card_id):
 def capabilities(actor: ClientUser) -> PaymentCapabilities:
     # La presentación del challenge en Android sigue pendiente de homologación.
     # Cambiar la configuración por sí solo no habilita captura ni tokenización.
+    actor_id = getattr(actor, "id", None)
+    native_ok = settings.native_payments_available_for(actor_id)
+    saved_ok = settings.saved_cards_available_for(actor_id)
+    native_profile, _ = PaymentProfileRegistry.diagnose(settings, "CHECKOUT_API")
     return PaymentCapabilities(
         checkout_pro=settings.mercado_pago_enabled,
-        pagos_nativos=settings.native_payments_available,
-        tarjetas_guardadas=settings.saved_cards_available,
-        marcas=["visa", "master"] if settings.native_payments_available else [],
+        pagos_nativos=native_ok,
+        tarjetas_guardadas=saved_ok,
+        marcas=["visa", "master"] if native_ok else [],
         autenticacion_adicional="NO_DISPONIBLE",
-        public_key=settings.mercado_pago_public_key if settings.native_payments_available or settings.saved_cards_available else None,
+        public_key=native_profile.public_key if (native_ok or saved_ok) and native_profile is not None else None,
     )
