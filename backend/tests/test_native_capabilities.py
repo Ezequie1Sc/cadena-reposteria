@@ -82,13 +82,13 @@ def test_openapi_contract_compatibility_profiles_and_previous_routes():
             if method in http_methods
         }
 
-    assert len(disabled["paths"]) == 129
-    assert len(enabled["paths"]) == 137
-    assert len(operations(disabled)) == 168
-    assert len(operations(enabled)) == 178
+    assert len(disabled["paths"]) == 131
+    assert len(enabled["paths"]) == 139
+    assert len(operations(disabled)) == 170
+    assert len(operations(enabled)) == 180
 
     root = Path(__file__).resolve().parents[1]
-    with (root / "docs" / "DulceGestion-Backend-V3.5.1-OpenAPI.json").open(
+    with (root / "docs" / "DulceGestion-Backend-V3.6.0-OpenAPI.json").open(
         "r", encoding="utf-8"
     ) as source:
         previous = json.load(source)
@@ -100,3 +100,34 @@ def test_openapi_contract_compatibility_profiles_and_previous_routes():
     previous_schemas = set(previous.get("components", {}).get("schemas", {}))
     enabled_schemas = set(enabled.get("components", {}).get("schemas", {}))
     assert previous_schemas <= enabled_schemas
+
+
+@pytest.mark.parametrize("native,saved", [(True, False), (False, True), (True, True)])
+def test_isolated_homologation(monkeypatch, native, saved):
+    for name, value in dict(environment="test", homologacion=True, public_key="fixture",
+                            access_token="fixture", collector_id=123, application_id=321,
+                            native_webhook_secret="native", native_payments_enabled=native,
+                            saved_cards_enabled=saved).items():
+        monkeypatch.setattr(settings, "mercado_pago_" + name, value)
+    assert settings.native_payments_available is native
+    assert settings.saved_cards_available is saved
+    monkeypatch.setattr(settings, "mercado_pago_native_webhook_secret", None)
+    assert not settings.native_payments_available
+    assert settings.saved_cards_available is saved
+    monkeypatch.setattr(settings, "mercado_pago_native_webhook_secret", "native")
+    monkeypatch.setattr(settings, "app_env", "production")
+    assert not settings.saved_cards_available
+    assert not settings.native_payments_available
+
+
+@pytest.mark.parametrize("missing", ["public_key", "access_token", "collector_id", "application_id"])
+def test_missing_account_disables_both_products(monkeypatch, missing):
+    for name, value in dict(environment="test", homologacion=True, public_key="fixture",
+                            access_token="fixture", collector_id=123, application_id=321,
+                            native_webhook_secret="native", native_payments_enabled=True,
+                            saved_cards_enabled=True).items():
+        monkeypatch.setattr(settings, "mercado_pago_" + name, value)
+    monkeypatch.setattr(settings, "mercado_pago_" + missing, None)
+    assert not settings.native_payments_available
+    assert not settings.saved_cards_available
+    assert capabilities(object()).public_key is None

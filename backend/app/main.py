@@ -66,7 +66,7 @@ app = FastAPI(
         "API para administrar ventas, inventario, "
         "sucursales y pagos de una cadena de repostería."
     ),
-    version="3.6.0",
+    version="3.6.1",
     debug=settings.debug,
     docs_url="/docs"
     if settings.docs_enabled and settings.app_env not in {"production", "staging"}

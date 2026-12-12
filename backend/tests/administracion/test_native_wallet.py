@@ -42,6 +42,7 @@ def test_rejected_enrollment_sanitizes_and_prevents_resend(factory, monkeypatch,
             assert error.value.status_code == status
             assert marker not in str(error.value)
         assert calls == ["POST"]
+        assert wallet.recover_enrollment(db, db.get(User,3), key).estado == "INCIERTA"
         assert marker not in caplog.text
 
 
@@ -81,6 +82,25 @@ def test_concurrent_default_and_expired_card(factory, monkeypatch):
         assert db.scalar(text("SELECT count(*) FROM gestion_interna.tarjetas_mp WHERE cartera_id=:wallet AND predeterminada"),
                          {"wallet":owner}) == 1
 
+    monkeypatch.setattr(wallet.mercado_pago, "request", lambda *a, **kw: {
+        "id": "1", "customer_id": "syntheticOwner", "user_id": 301, "live_mode": False})
+    def remove_or_choose(remove):
+        with factory() as db:
+            actor = db.get(User, 3)
+            barrier.wait(timeout=5)
+            if remove:
+                wallet.delete_card(ids[0], db, actor)
+            else:
+                try:
+                    wallet.set_default(db, actor, ids[0])
+                except HTTPException as exc:
+                    assert exc.status_code == 404
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(remove_or_choose, (True, False)))
+    with factory() as db:
+        assert db.execute(text("""SELECT estado,predeterminada FROM gestion_interna.tarjetas_mp
+            WHERE id=:id"""), {"id": ids[0]}).one() == ("ELIMINADA", False)
+
 
 @pytest.mark.parametrize("lost_delete", [False, True])
 def test_enrollment_default_delete_and_recovery(factory, monkeypatch, lost_delete):
@@ -110,6 +130,9 @@ def test_enrollment_default_delete_and_recovery(factory, monkeypatch, lost_delet
         key = uuid4()
         data = wallet.CardEnrollment(token="syntheticEnrollmentToken", consentimiento=True)
         first = wallet.enroll(data, db, actor, key)
+        assert wallet.recover_enrollment(db, actor, key).tarjeta.id == first.id
+        with pytest.raises(HTTPException, match="404"):
+            wallet.recover_enrollment(db, db.get(User, 2), key)
         assert first.id == wallet.enroll(data, db, actor, key).id
         assert len(calls) == 3
         assert wallet.set_default(db, actor, first.id).predeterminada

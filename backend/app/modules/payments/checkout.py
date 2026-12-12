@@ -86,6 +86,8 @@ def reserve(db, actor, oid, key, *, native_intent=None):
         fingerprint.update(native_intent)
     prior, digest = begin_idempotency(db, actor, scope, key, fingerprint)
     if prior:
+        if native and attempt(db, prior)["solicitud_orden"].get("contexto") != settings.financial_context:
+            raise HTTPException(409, "Contexto financiero pendiente de revisión")
         return prior, False
     if (mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
             or sale.estado != "PENDIENTE" or not sale.vence_at or expired(sale.vence_at)
@@ -110,7 +112,8 @@ def reserve(db, actor, oid, key, *, native_intent=None):
                           proveedor="MERCADO_PAGO", referencia=ref, fecha_vencimiento=sale.vence_at)
         db.add(payment)
         db.flush()
-        fields = ({"clave_orden": str(uuid4()), "solicitud_orden": {"total_amount": format(sale.total, ".2f")}}
+        fields = ({"clave_orden": str(uuid4()), "solicitud_orden": {"total_amount": format(sale.total, ".2f"),
+                                                                   "contexto": settings.financial_context}}
                   if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at))
         db.execute(insert(mp_attempt).values(pago_id=payment.id, referencia=ref, estado="CREANDO",
                    producto="CHECKOUT_API" if native else "CHECKOUT_PRO", **fields))
@@ -233,6 +236,8 @@ def reconcile_attempt(db, pid, *, close_expired=False):
     elif not (settings.mercado_pago_access_token and settings.mercado_pago_collector_id
               and settings.mercado_pago_application_id):
         raise HTTPException(503, "Conciliación nativa sin configurar")
+    elif row["solicitud_orden"].get("contexto") != settings.financial_context:
+        raise HTTPException(409, "Contexto financiero pendiente de revisión")
     pay = db.get(Payment, pid)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
     sale = db.get(Sale, pay.venta_id)
@@ -301,6 +306,8 @@ def apply_payment(db, resource, data, *, expected_product=None):
         pid = match.pago_id
         pay = db.get(Payment, pid, populate_existing=True)
         row = attempt(db, pid)
+        if row["producto"] == "CHECKOUT_API" and row["solicitud_orden"].get("contexto") != settings.financial_context:
+            raise HTTPException(409, "Contexto financiero pendiente de revisión")
         last = row["actualizado"]
         associated = (remote.collector_id == settings.mercado_pago_collector_id
                       and str((remote.metadata or {}).get("pedido_id", order.id)) == str(order.id)

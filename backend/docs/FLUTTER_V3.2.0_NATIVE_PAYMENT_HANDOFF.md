@@ -18,6 +18,8 @@ Un 401 requiere recuperar sesión, un 403 indica acceso denegado, un 404 recurso
 
 ## Recuperación cuando Flutter desconoce `pid`
 
+Desde Backend V3.6.1 use primero el GET de recuperación con la clave original. El procedimiento de repetición del POST que sigue corresponde a V3.6.0. [Handoff de Flutter V3.2.2](FLUTTER_V3.2.2_HANDOFF.md)
+
 Antes de enviar el POST, Flutter debe conservar la misma cabecera UUID `Idempotency-Key`. Si la respuesta HTTP de creación se pierde y Flutter no recibió `pago_id` ni `pid`, repita `POST /movil/pedidos/{oid}/pagos-nativos` con la misma clave, pedido, cuenta y datos compatibles. El backend encuentra el registro previo y no envía una segunda creación a Mercado Pago.
 
 No reutilice una clave con otro pedido, usuario, método o importe. Si la solicitud inicial quedó incierta, conserve la clave y consulte el resultado mediante la operación repetida. El identificador `pid` solo se necesita para `GET /movil/pedidos/{oid}/pagos-nativos/{pid}` después de haberlo recibido o recuperado en una respuesta posterior.

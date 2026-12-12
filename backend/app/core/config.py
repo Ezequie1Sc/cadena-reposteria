@@ -14,6 +14,21 @@ CUSTOMERS_CARDS_VALIDATED = False
 
 
 class Settings(BaseSettings):
+    mercado_pago_environment: Literal["test", "production"] | None = None
+    mercado_pago_homologacion: bool = False
+
+    @property
+    def homologacion_aislada(self) -> bool:
+        return (self.mercado_pago_homologacion and self.mercado_pago_environment == "test"
+                and self.app_env in {"test", "staging"})
+
+    @property
+    def financial_context(self) -> dict:
+        return {"comercio": self.mercado_pago_collector_id,
+                "aplicacion": self.mercado_pago_application_id,
+                "ambiente": self.mercado_pago_environment or (
+                    "production" if self.app_env == "production" else "test")}
+
     refresh_token_days: int = Field(30, ge=1, le=180)
     google_client_ids: list[str] = Field(default_factory=list)
     google_presenter_ids: list[str] = Field(default_factory=list)
@@ -34,19 +49,24 @@ class Settings(BaseSettings):
 
     @property
     def native_payments_available(self) -> bool:
-        return bool(ANDROID_ORDERS_VALIDATED and self.mercado_pago_native_payments_enabled
+        return bool((ANDROID_ORDERS_VALIDATED or self.homologacion_aislada) and self.mercado_pago_native_payments_enabled
                     and self.mercado_pago_public_key and self.mercado_pago_access_token
                     and self.mercado_pago_collector_id and self.mercado_pago_application_id
-                    and self.mercado_pago_native_webhook_secret)
+                    and self.mercado_pago_native_webhook_secret
+                    and self.mercado_pago_native_webhook_secret != self.mercado_pago_webhook_secret)
 
     @property
     def saved_cards_available(self) -> bool:
-        return bool(CUSTOMERS_CARDS_VALIDATED and self.mercado_pago_saved_cards_enabled
+        return bool((CUSTOMERS_CARDS_VALIDATED or self.homologacion_aislada) and self.mercado_pago_saved_cards_enabled
                     and self.mercado_pago_public_key and self.mercado_pago_access_token
                     and self.mercado_pago_collector_id and self.mercado_pago_application_id)
 
     @model_validator(mode="after")
     def checkout_configuration(self):
+        if self.mercado_pago_environment and (
+            (self.app_env == "production") != (self.mercado_pago_environment == "production")
+        ):
+            raise ValueError("El ambiente financiero debe corresponder al entorno de la aplicación")
         if self.mercado_pago_enabled:
             if not all((self.mercado_pago_access_token, self.mercado_pago_webhook_secret,
                         self.mercado_pago_collector_id, self.mercado_pago_application_id)):

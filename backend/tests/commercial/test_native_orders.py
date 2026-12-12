@@ -40,15 +40,29 @@ def test_native_attempt_keeps_single_charge(order, commerce, security_db, monkey
     path = f"/movil/pedidos/{oid}/pagos-nativos"
     key = str(uuid4())
     body = {"token": token, "marca": "visa", "tipo": "credit_card"}
+    assert commerce("GET", path + "/recuperacion", key=key).status_code == 404
     first = commerce("POST", path, body=body, key=key)
     assert first.status_code == 200, first.text
     assert first.json()["accion"] == ("REVISION" if lost else "FINALIZAR")
     assert commerce("POST", path, body=body, key=key).json() == first.json()
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered.pop("operacion_incierta") is lost
+    assert recovered.pop("estado_intento") == ("CONCILIACION" if lost else "APROBADO")
+    assert recovered == first.json()
+    assert commerce("GET", path + "/recuperacion", key=str(uuid4())).status_code == 409
+    with monkeypatch.context() as changed:
+        changed.setattr(settings, "mercado_pago_collector_id", 800)
+        assert commerce("GET", path + "/recuperacion", key=key).status_code == 404
+    with monkeypatch.context() as changed:
+        changed.setattr(settings, "mercado_pago_environment", "production")
+        assert commerce("GET", path + "/recuperacion", key=key).status_code == 404
+    assert commerce("GET", path + "/recuperacion", uid=2, key=key).status_code in {403, 404}
     assert commerce("POST", hosted, key="hosted-after-native").status_code == 409
     assert commerce("GET", hosted).status_code == 404
     assert requests == ["/v1/orders"]
     journal = security_db.scalar(select(mp_attempt.c.solicitud_orden))
-    assert set(journal) == {"total_amount"}
+    assert set(journal) == {"total_amount", "contexto"}
+    assert journal["contexto"] == settings.financial_context
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == int(not lost)
 
 
