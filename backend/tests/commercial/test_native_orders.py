@@ -16,20 +16,41 @@ from .test_checkout_pro import order, order_response
 from .test_mobile import commerce
 
 
+@pytest.fixture(autouse=True)
+def native_profile_fixture(monkeypatch):
+    from pydantic import SecretStr
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_homologacion", True)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", True)
+    monkeypatch.setattr(settings, "mp_native_public_key", "TEST-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("TEST-native-access"))
+    monkeypatch.setattr(settings, "mp_native_collector_id", 777)
+    monkeypatch.setattr(settings, "mp_native_application_id", 999)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("native-synthetic-key"))
+
+
+def native_order_response(body):
+    res = order_response(body)
+    res["user_id"] = settings.mp_native_collector_id
+    res["integration_data"] = {"application_id": str(settings.mp_native_application_id)}
+    return res
+
+
 @pytest.mark.parametrize("lost", [False, True])
 def test_native_attempt_keeps_single_charge(order, commerce, security_db, monkeypatch, lost):
     oid, hosted = order
     monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
     requests = []
     token = "syntheticUniqueCardToken123"
-    def request(method, path, *, json, idempotency_key):
+    def request(method, path, *, json, idempotency_key, profile=None):
         from fastapi import HTTPException
         requests.append(path)
         assert method == "POST" and path == "/v1/orders"
+        assert profile is not None and profile.product == "CHECKOUT_API"
         assert json["transactions"]["payments"][0]["payment_method"]["token"] == token
         if lost:
             raise HTTPException(503)
-        result = order_response(json)
+        result = native_order_response(json)
         amount = json["total_amount"]
         result.update(processing_mode="automatic", total_paid_amount=amount, status="processed",
                       status_detail="accredited", transactions={"payments": [{
@@ -51,7 +72,7 @@ def test_native_attempt_keeps_single_charge(order, commerce, security_db, monkey
     assert recovered == first.json()
     assert commerce("GET", path + "/recuperacion", key=str(uuid4())).status_code == 409
     with monkeypatch.context() as changed:
-        changed.setattr(settings, "mercado_pago_collector_id", 800)
+        changed.setattr(settings, "mp_native_collector_id", 800)
         assert commerce("GET", path + "/recuperacion", key=key).status_code == 404
     with monkeypatch.context() as changed:
         changed.setattr(settings, "mercado_pago_environment", "production")
@@ -83,8 +104,8 @@ def test_financial_validation_does_not_echo_input(order, commerce, monkeypatch):
 ])
 def test_native_outcomes(order, commerce, monkeypatch, caplog, status, detail, expected, action):
     monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
-    def provider(method, path, *, json, idempotency_key):
-        return {**order_response(json), "processing_mode":"automatic","status":status,"status_detail":detail}
+    def provider(method, path, *, json, idempotency_key, profile=None):
+        return {**native_order_response(json), "processing_mode":"automatic","status":status,"status_detail":detail}
     monkeypatch.setattr(mercado_pago,"request",provider)
     token = "syntheticSensitiveTokenForLogs"
     result = commerce("POST",f"/movil/pedidos/{order[0]}/pagos-nativos",key=str(uuid4()),
@@ -99,14 +120,12 @@ def test_signed_native_webhook_recovers_unidentified_order(order, commerce, secu
     from fastapi import HTTPException
     path = f"/movil/pedidos/{order[0]}/pagos-nativos"
     monkeypatch.setitem(app.dependency_overrides,native_enabled,lambda: None)
-    monkeypatch.setattr(settings,"mercado_pago_native_webhook_secret","native-synthetic-key")
-    monkeypatch.setattr(settings,"mercado_pago_access_token","synthetic-access")
     snapshot = {}
     calls = []
     def provider(method, path, **kwargs):
         calls.append(method)
         if method == "POST":
-            snapshot.update(order_response(kwargs["json"]))
+            snapshot.update(native_order_response(kwargs["json"]))
             total = snapshot["total_amount"]
             snapshot.update(processing_mode="automatic",status="processed",status_detail="accredited",total_paid_amount=total,
                             transactions={"payments":[dict(id="PAY001",amount=total,paid_amount=total,

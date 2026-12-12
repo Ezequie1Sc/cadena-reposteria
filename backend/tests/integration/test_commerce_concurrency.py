@@ -116,10 +116,25 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
     from app.modules.payments.checkout import reserve, apply_payment
     from app.modules.tickets.model import Ticket
 
+    from pydantic import SecretStr
     factory, ids, _ = commerce_pg
     monkeypatch.setattr(settings, "mercado_pago_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_access_token", "synthetic-pro-access")
+    monkeypatch.setattr(settings, "mercado_pago_webhook_secret", "synthetic-pro-secret")
     monkeypatch.setattr(settings, "mercado_pago_collector_id", 42)
     monkeypatch.setattr(settings, "mercado_pago_application_id", 99)
+    monkeypatch.setattr(settings, "mercado_pago_notification_url", "https://api.example.test/webhooks/mercado-pago")
+    monkeypatch.setattr(settings, "mercado_pago_success_url", "https://app.example.test/ok")
+    monkeypatch.setattr(settings, "mercado_pago_failure_url", "https://app.example.test/fail")
+    monkeypatch.setattr(settings, "mercado_pago_pending_url", "https://app.example.test/pending")
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_homologacion", True)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", True)
+    monkeypatch.setattr(settings, "mp_native_public_key", "TEST-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("TEST-native-access"))
+    monkeypatch.setattr(settings, "mp_native_collector_id", 42)
+    monkeypatch.setattr(settings, "mp_native_application_id", 199)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("synthetic-native-secret"))
     with factory() as db:
         db.execute(text("INSERT INTO roles(id) VALUES(3)"))
         actor = User(rol_id=3, nombre="Cliente", apellido="Test", email="mp@example.org",
@@ -165,6 +180,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
     resource = verified["id"]
     if scenario == "native_late":
         verified["processing_mode"] = "automatic"
+        verified["integration_data"] = {"application_id": 199}
     if scenario != "active":
         from datetime import timedelta
         from sqlalchemy import update
