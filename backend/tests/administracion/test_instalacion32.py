@@ -28,7 +28,7 @@ def test_instalacion_y_venta_completa(factory, monkeypatch):
         with sessions.begin() as db:
             assert (
                 db.scalar(text("SELECT version_num FROM alembic_version"))
-                == "d36000100001"
+                == "d36000200001"
             )
             assert not db.scalar(
                 text(

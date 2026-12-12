@@ -23,6 +23,14 @@ Los resultados de rendimiento corresponden a los casos y tamaños medidos. Las d
 - La habilitación de pagos nativos y cartera se evalúa por capacidades independientes.
 - Los intentos financieros y tarjetas históricas requieren contexto inequívoco; los contextos ambiguos se derivan a revisión.
 - Se añadió la capacidad de conciliar operaciones existentes aunque se suspendan nuevas altas o cobros.
+
+# V3.6.2 — Arquitectura financiera multiaplicación
+
+- Se incorporaron perfiles financieros tipados e inmutables (`PaymentProfile`) y un registro centralizado sin estado global mutable (`PaymentProfileRegistry`) para aislar **Checkout Pro (`MP_PRO_*`)** y **Checkout API (`MP_NATIVE_*`)**.
+- Se eliminó toda herencia implícita de credenciales históricas hacia Checkout API; Checkout Pro conserva compatibilidad temporal con `MERCADO_PAGO_*` cuando no hay mezcla parcial con `MP_PRO_*`.
+- Se eliminó el fallback implícito de firma HMAC en `verify_signature()` y se separó la conciliación (webhooks y recuperación) de los flags de creación en ambos productos.
+- Se persistió `solicitud_orden.contexto` en todos los nuevos intentos de Checkout Pro y Checkout API, y se añadió la QA Allowlist controlada por servidor (`MERCADO_PAGO_NATIVE_QA_RESTRICTED`, `MERCADO_PAGO_NATIVE_QA_ALLOWLIST`).
+- Se conservó el esquema PostgreSQL (`d36000100001`), las 139 rutas y 180 operaciones OpenAPI, y los bloqueos de homologación externa (`ANDROID_ORDERS_VALIDATED = False`, `CUSTOMERS_CARDS_VALIDATED = False`).
 - OpenAPI y documentación técnica fueron exportados y conciliados para el perfil local V3.6.1.
 - El despliegue automático de pagos reales permanece deshabilitado; la homologación requiere un ambiente aislado y credenciales de prueba.
 - Validación final sobre PostgreSQL 18.6 aislado: 1,883 pruebas aprobadas, cero omisiones.

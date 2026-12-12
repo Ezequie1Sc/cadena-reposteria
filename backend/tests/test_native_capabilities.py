@@ -104,30 +104,40 @@ def test_openapi_contract_compatibility_profiles_and_previous_routes():
 
 @pytest.mark.parametrize("native,saved", [(True, False), (False, True), (True, True)])
 def test_isolated_homologation(monkeypatch, native, saved):
-    for name, value in dict(environment="test", homologacion=True, public_key="fixture",
-                            access_token="fixture", collector_id=123, application_id=321,
-                            native_webhook_secret="native", native_payments_enabled=native,
-                            saved_cards_enabled=saved).items():
-        monkeypatch.setattr(settings, "mercado_pago_" + name, value)
+    from pydantic import SecretStr
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_homologacion", True)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", native)
+    monkeypatch.setattr(settings, "mercado_pago_saved_cards_enabled", saved)
+    monkeypatch.setattr(settings, "mp_native_public_key", "fixture-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("fixture-native-token"))
+    monkeypatch.setattr(settings, "mp_native_collector_id", 123)
+    monkeypatch.setattr(settings, "mp_native_application_id", 321)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("native-secret"))
     assert settings.native_payments_available is native
     assert settings.saved_cards_available is saved
-    monkeypatch.setattr(settings, "mercado_pago_native_webhook_secret", None)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", None)
     assert not settings.native_payments_available
-    assert settings.saved_cards_available is saved
-    monkeypatch.setattr(settings, "mercado_pago_native_webhook_secret", "native")
+    assert not settings.saved_cards_available
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("native-secret"))
     monkeypatch.setattr(settings, "app_env", "production")
     assert not settings.saved_cards_available
     assert not settings.native_payments_available
 
 
-@pytest.mark.parametrize("missing", ["public_key", "access_token", "collector_id", "application_id"])
+@pytest.mark.parametrize("missing", ["public_key", "access_token", "collector_id", "application_id", "webhook_secret"])
 def test_missing_account_disables_both_products(monkeypatch, missing):
-    for name, value in dict(environment="test", homologacion=True, public_key="fixture",
-                            access_token="fixture", collector_id=123, application_id=321,
-                            native_webhook_secret="native", native_payments_enabled=True,
-                            saved_cards_enabled=True).items():
-        monkeypatch.setattr(settings, "mercado_pago_" + name, value)
-    monkeypatch.setattr(settings, "mercado_pago_" + missing, None)
+    from pydantic import SecretStr
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_homologacion", True)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_saved_cards_enabled", True)
+    monkeypatch.setattr(settings, "mp_native_public_key", "fixture-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("fixture-native-token"))
+    monkeypatch.setattr(settings, "mp_native_collector_id", 123)
+    monkeypatch.setattr(settings, "mp_native_application_id", 321)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("native-secret"))
+    monkeypatch.setattr(settings, "mp_native_" + missing, None)
     assert not settings.native_payments_available
     assert not settings.saved_cards_available
     assert capabilities(object()).public_key is None

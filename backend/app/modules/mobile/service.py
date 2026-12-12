@@ -212,8 +212,10 @@ def offer(db, branch, data, addr, previous=None, lock_stock=True):
     )
 
 
-def method_available(db, method):
-    if method == "MERCADO_PAGO" and not (settings.mercado_pago_enabled or settings.native_payments_available):
+def method_available(db, method, actor_id=None):
+    if method == "MERCADO_PAGO" and not (
+        settings.mercado_pago_enabled or settings.native_payments_available_for(actor_id)
+    ):
         raise HTTPException(409, "Mercado Pago deshabilitado")
     code = "EFECTIVO" if method == "CONTRA_ENTREGA" else method
     if not db.scalar(
@@ -227,7 +229,7 @@ def method_available(db, method):
 @atomic
 def estimate(db, actor, data, provider):
     cid = own_customer(db, actor).id
-    method_available(db, data.metodo)
+    method_available(db, data.metodo, getattr(actor, "id", None))
     addr = owned(db, cid, data.domicilio_id)["datos"] if data.domicilio_id else None
     stmt = select(Branch).where(Branch.activo)
     if data.sucursal_id:

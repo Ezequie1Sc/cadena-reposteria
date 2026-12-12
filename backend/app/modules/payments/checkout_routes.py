@@ -109,11 +109,15 @@ signature_header = APIKeyHeader(name="x-signature", scheme_name="MercadoPagoHMAC
 def webhook(db: DbSession, resource: Annotated[str, Query(alias="data.id", max_length=64)],
             x_signature: Annotated[str, Security(signature_header)],
             x_request_id: Annotated[str, Header(max_length=160)]):
-    checkout.enabled()
-    mercado_pago.verify_signature(resource, x_request_id, x_signature)
+    from app.core.config import settings
+    from app.core.payment_profiles import PaymentProfileRegistry
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_PRO", for_creation=False)
+    mercado_pago.verify_signature(
+        resource, x_request_id, x_signature, secret=profile.webhook_secret.get_secret_value()
+    )
     path = "/v1/orders/" if resource.startswith("ORD") else "/v1/payments/"
-    data = mercado_pago.request("GET", path + resource)
-    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_PRO")
+    data = mercado_pago.request("GET", path + resource, profile=profile)
+    checkout.apply_payment(db, resource, data, expected_product="CHECKOUT_PRO", profile=profile)
     return {"recibido": True}
 
 

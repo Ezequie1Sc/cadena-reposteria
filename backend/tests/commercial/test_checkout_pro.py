@@ -23,9 +23,14 @@ from .test_mobile import commerce, expect, make_quote
 @pytest.fixture
 def order(commerce, security_db, monkeypatch):
     monkeypatch.setattr(settings, "mercado_pago_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_access_token", "synthetic-pro-access")
     monkeypatch.setattr(settings, "mercado_pago_webhook_secret", "synthetic-secret")
     monkeypatch.setattr(settings, "mercado_pago_collector_id", 10)
     monkeypatch.setattr(settings, "mercado_pago_application_id", 99)
+    monkeypatch.setattr(settings, "mercado_pago_notification_url", "https://api.example.test/webhooks/mercado-pago")
+    monkeypatch.setattr(settings, "mercado_pago_success_url", "https://app.example.test/ok")
+    monkeypatch.setattr(settings, "mercado_pago_failure_url", "https://app.example.test/fail")
+    monkeypatch.setattr(settings, "mercado_pago_pending_url", "https://app.example.test/pending")
     security_db.add(PaymentMethod(codigo="MERCADO_PAGO", nombre="MP"))
     security_db.commit()
     q = expect(make_quote(commerce, metodo="MERCADO_PAGO", sucursal_id=1), 201)
@@ -247,12 +252,18 @@ def test_unusable_checkout_url(url):
 def test_independent_purchase_amounts(commerce, security_db, monkeypatch):
     from app.modules.products.model import Product
     monkeypatch.setattr(settings, "mercado_pago_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_access_token", "synthetic-pro-access")
+    monkeypatch.setattr(settings, "mercado_pago_webhook_secret", "synthetic-secret")
     monkeypatch.setattr(settings, "mercado_pago_collector_id", 10)
     monkeypatch.setattr(settings, "mercado_pago_application_id", 99)
+    monkeypatch.setattr(settings, "mercado_pago_notification_url", "https://api.example.test/webhooks/mercado-pago")
+    monkeypatch.setattr(settings, "mercado_pago_success_url", "https://app.example.test/ok")
+    monkeypatch.setattr(settings, "mercado_pago_failure_url", "https://app.example.test/fail")
+    monkeypatch.setattr(settings, "mercado_pago_pending_url", "https://app.example.test/pending")
     security_db.add(PaymentMethod(codigo="MERCADO_PAGO", nombre="MP"))
     previous = []
     identities = set()
-    def create(method, path, *, json, idempotency_key):
+    def create(method, path, *, json, idempotency_key, profile=None):
         assert method == "POST" and path == "/v1/orders"
         identity = (idempotency_key, json["external_reference"])
         assert all(identity[0] != k and identity[1] != ref for k, ref in identities)
@@ -310,7 +321,7 @@ def test_numeric_webhook_isolates_historical_attempts(order, commerce, security_
     response = dict(id=987, status="approved", date_last_updated=utcnow().isoformat(),
                     collector_id=10, currency_id="MXN", transaction_amount=network[1]["total_amount"],
                     external_reference=network[1]["external_reference"])
-    def get(method, path):
+    def get(method, path, **kwargs):
         assert (method, path) == ("GET","/v1/payments/987")
         return response
     monkeypatch.setattr(mercado_pago, "request", get)

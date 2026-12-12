@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, insert, select, update
 
 from app.core.config import settings
+from app.core.payment_profiles import PaymentProfileRegistry
 from app.modules.mobile.model import dispatch, mp_attempt, mp_event
 from app.modules.mobile.operations import event, load, ticket
 from app.modules.orders.model import Order, OrderDetail
@@ -19,8 +20,7 @@ from . import mp_orders
 
 
 def enabled():
-    if not settings.mercado_pago_enabled:
-        raise HTTPException(503, "Checkout Pro deshabilitado")
+    return PaymentProfileRegistry.resolve(settings, "CHECKOUT_PRO", for_creation=True)
 
 
 def attempt(db, pid):
@@ -74,19 +74,25 @@ def overview(db, pid):
 
 
 @atomic
-def reserve(db, actor, oid, key, *, native_intent=None):
+def reserve(db, actor, oid, key, *, native_intent=None, profile=None):
     cid = own_customer(db, actor).id
     order, sale, mobile = load(db, oid)
     if cid != order.cliente_id:
         raise HTTPException(404, "Pedido no encontrado")
     native = native_intent is not None
+    product = "CHECKOUT_API" if native else "CHECKOUT_PRO"
+    active_profile = profile or PaymentProfileRegistry.resolve(settings, product, for_creation=True)
     scope = "checkout_api" if native else "checkout_mp"
     fingerprint = {"pedido": oid}
     if native:
         fingerprint.update(native_intent)
     prior, digest = begin_idempotency(db, actor, scope, key, fingerprint)
     if prior:
-        if native and attempt(db, prior)["solicitud_orden"].get("contexto") != settings.financial_context:
+        prior_row = attempt(db, prior)
+        prior_ctx = (prior_row["solicitud_orden"] or {}).get("contexto") if isinstance(prior_row["solicitud_orden"], dict) else None
+        if native and not active_profile.matches_context(prior_ctx):
+            raise HTTPException(409, "Contexto financiero pendiente de revisión")
+        if not native and prior_ctx is not None and not active_profile.matches_context(prior_ctx):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
         return prior, False
     if (mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
@@ -113,10 +119,10 @@ def reserve(db, actor, oid, key, *, native_intent=None):
         db.add(payment)
         db.flush()
         fields = ({"clave_orden": str(uuid4()), "solicitud_orden": {"total_amount": format(sale.total, ".2f"),
-                                                                   "contexto": settings.financial_context}}
-                  if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at))
+                                                                   "contexto": active_profile.financial_context}}
+                  if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at, profile=active_profile))
         db.execute(insert(mp_attempt).values(pago_id=payment.id, referencia=ref, estado="CREANDO",
-                   producto="CHECKOUT_API" if native else "CHECKOUT_PRO", **fields))
+                   producto=product, **fields))
         record(db, "PAGO", payment, actor)
     elif (payment.proveedor != "MERCADO_PAGO" or native
           or attempt(db, payment.id)["producto"] != "CHECKOUT_PRO"):
@@ -126,8 +132,8 @@ def reserve(db, actor, oid, key, *, native_intent=None):
 
 
 def start(db, actor, oid, key):
-    enabled()
-    pid, first_send = reserve(db, actor, oid, key)
+    profile = enabled()
+    pid, first_send = reserve(db, actor, oid, key, profile=profile)
     row = attempt(db, pid)
     pay = db.get(Payment, pid)
     sale = db.get(Sale, pay.venta_id)
@@ -143,7 +149,7 @@ def start(db, actor, oid, key):
         provider.logger.info("event=checkout_order_request pedido_id=%s pago_id=%s known_order=%s",
                              oid, pid, bool(row["orden_externa"]))
         try:
-            order, data = mp_orders.obtain(row, first_send=first_send, created_at=created_at)
+            order, data = mp_orders.obtain(row, first_send=first_send, created_at=created_at, profile=profile)
         except HTTPException:
             if not first_send and not row["orden_externa"]:
                 db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
@@ -158,7 +164,7 @@ def start(db, actor, oid, key):
             raise HTTPException(503, "Identidad de order inconsistente")
         db.commit()
         if order.status != "created" or order.total_paid_amount or order.transactions.payments:
-            apply_payment(db, order.id, data)
+            apply_payment(db, order.id, data, profile=profile)
             return overview(db, pid)
         link = provider.checkout_link(data.get("checkout_url"))
         provider.logger.info("event=checkout_url_validation pedido_id=%s pago_id=%s result=valid", oid, pid)
@@ -167,15 +173,15 @@ def start(db, actor, oid, key):
                    mp_attempt.c.estado.in_(["CREANDO", "PENDIENTE", "CONCILIACION"])).values(checkout_url=link))
     else:
         matches = provider.request("GET", "/checkout/preferences/search",
-                                   params={"external_reference": ref}).get("elements", [])
+                                   params={"external_reference": ref}, profile=profile).get("elements", [])
         if (not isinstance(matches, list) or len(matches) != 1 or not isinstance(matches[0], dict)
                 or matches[0].get("external_reference") != ref
                 or not isinstance(matches[0].get("id"), str) or not 0 < len(matches[0]["id"]) <= 160):
             raise HTTPException(503, "Preferencia pendiente de conciliación", headers={"Retry-After": "15"})
         from urllib.parse import quote
-        data = provider.request("GET", "/checkout/preferences/" + quote(str(matches[0]["id"]), safe=""))
+        data = provider.request("GET", "/checkout/preferences/" + quote(str(matches[0]["id"]), safe=""), profile=profile)
         if (data.get("id") != matches[0]["id"] or data.get("external_reference") != ref
-                or str(data.get("collector_id")) != str(settings.mercado_pago_collector_id)
+                or str(data.get("collector_id")) != str(profile.collector_id)
                 or not isinstance(data.get("id"), str) or not 0 < len(data["id"]) <= 160):
             raise HTTPException(503, "Preferencia no verificable")
         db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
@@ -231,32 +237,26 @@ def recoverable_reservation(db, order, sale, mobile, pay):
 def reconcile_attempt(db, pid, *, close_expired=False):
     """Consulta por identidad persistida, sin crear un checkout."""
     row = attempt(db, pid)
-    if row["producto"] == "CHECKOUT_PRO":
-        enabled()
-    elif not (settings.mercado_pago_access_token and settings.mercado_pago_collector_id
-              and settings.mercado_pago_application_id):
-        raise HTTPException(503, "Conciliación nativa sin configurar")
-    elif row["solicitud_orden"].get("contexto") != settings.financial_context:
-        raise HTTPException(409, "Contexto financiero pendiente de revisión")
+    profile = PaymentProfileRegistry.resolve_for_attempt(settings, row)
     pay = db.get(Payment, pid)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
     sale = db.get(Sale, pay.venta_id)
     close = close_expired and sale.estado == "PENDIENTE" and expired(sale.vence_at)
     db.commit()
     if row["clave_orden"]:
-        order, data = mp_orders.obtain(row, first_send=False, created_at=created_at)
+        order, data = mp_orders.obtain(row, first_send=False, created_at=created_at, profile=profile)
         if (close and row["producto"] == "CHECKOUT_PRO" and order.status == "created" and not order.total_paid_amount
                 and not order.transactions.payments):
             key = str(uuid5(NAMESPACE_URL, "mercadopago/order/cancel/" + order.id))
-            provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key)
-            data = provider.request("GET", "/v1/orders/" + order.id)
+            provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key, profile=profile)
+            data = provider.request("GET", "/v1/orders/" + order.id, profile=profile)
         if data.get("external_reference") != row["referencia"]:
             raise HTTPException(503, "Referencia de order no verificable")
-        apply_payment(db, order.id, data)
+        apply_payment(db, order.id, data, profile=profile)
     else:
         if not payment_id:
             result = provider.request("GET", "/v1/payments/search",
-                                      params={"external_reference": row["referencia"], "limit": 2})
+                                      params={"external_reference": row["referencia"], "limit": 2}, profile=profile)
             items = result.get("results")
             if (not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict)
                     or items[0].get("external_reference") != row["referencia"]
@@ -267,14 +267,14 @@ def reconcile_attempt(db, pid, *, close_expired=False):
         resource = str(payment_id)
         if not resource.isascii() or not resource.isdigit() or len(resource) > 32:
             raise HTTPException(503, "Identidad de pago no verificable")
-        data = provider.request("GET", "/v1/payments/" + resource)
+        data = provider.request("GET", "/v1/payments/" + resource, profile=profile)
         if data.get("external_reference") != row["referencia"]:
             raise HTTPException(503, "Referencia de pago no verificable")
-        apply_payment(db, resource, data)
+        apply_payment(db, resource, data, profile=profile)
 
 
 @atomic
-def apply_payment(db, resource, data, *, expected_product=None):
+def apply_payment(db, resource, data, *, expected_product=None, profile=None):
     order_data = mp_orders.parse(data) if resource.startswith("ORD") else None
     if order_data:
         remote = provider.PaymentSnapshot(id=order_data.id, date_last_updated=order_data.last_updated_date,
@@ -306,10 +306,17 @@ def apply_payment(db, resource, data, *, expected_product=None):
         pid = match.pago_id
         pay = db.get(Payment, pid, populate_existing=True)
         row = attempt(db, pid)
-        if row["producto"] == "CHECKOUT_API" and row["solicitud_orden"].get("contexto") != settings.financial_context:
+        active_profile = profile or PaymentProfileRegistry.resolve_for_attempt(settings, row)
+        if active_profile.product != row["producto"]:
+            raise HTTPException(409, "Producto financiero incompatible")
+        solicitud = row["solicitud_orden"] or {}
+        row_ctx = solicitud.get("contexto") if isinstance(solicitud, dict) else None
+        if row["producto"] == "CHECKOUT_API" and not active_profile.matches_context(row_ctx):
+            raise HTTPException(409, "Contexto financiero pendiente de revisión")
+        if row["producto"] == "CHECKOUT_PRO" and row_ctx is not None and not active_profile.matches_context(row_ctx):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
         last = row["actualizado"]
-        associated = (remote.collector_id == settings.mercado_pago_collector_id
+        associated = (remote.collector_id == active_profile.collector_id
                       and str((remote.metadata or {}).get("pedido_id", order.id)) == str(order.id)
                       and remote.currency_id == pay.moneda == "MXN"
                       and remote.transaction_amount == pay.monto == sale.total == order.total)
@@ -317,8 +324,8 @@ def apply_payment(db, resource, data, *, expected_product=None):
         if order_data:
             payments = order_data.transactions.payments
             external_payment = payments[0].id if len(payments) == 1 else None
-            merchant_ok = (order_data.native_merchant_matches() if row["producto"] == "CHECKOUT_API"
-                           else order_data.merchant_matches())
+            merchant_ok = (order_data.native_merchant_matches(active_profile) if row["producto"] == "CHECKOUT_API"
+                           else order_data.merchant_matches(active_profile))
             associated = (associated and bool(row["clave_orden"]) and merchant_ok
                           and row["orden_externa"] in (None, resource))
             if associated and not row["orden_externa"]:

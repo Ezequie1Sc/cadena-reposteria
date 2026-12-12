@@ -16,7 +16,7 @@ from . import mercado_pago as api
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 
-def creation_fields(ref, oid, amount, due):
+def creation_fields(ref, oid, amount, due, *, profile):
     remaining = int((due.replace(tzinfo=due.tzinfo or timezone.utc) - utcnow()).total_seconds())
     if remaining < 1:
         raise HTTPException(409, "Reserva vencida")
@@ -26,11 +26,12 @@ def creation_fields(ref, oid, amount, due):
         "total_amount": total, "expiration_time": f"PT{remaining}S",
         "items": [{"title": f"Pedido {oid}", "unit_price": total, "quantity": 1}],
         "config": {"online": {
-            "success_url": settings.mercado_pago_success_url,
-            "pending_url": settings.mercado_pago_pending_url,
-            "failure_url": settings.mercado_pago_failure_url,
+            "success_url": profile.success_url,
+            "pending_url": profile.pending_url,
+            "failure_url": profile.failure_url,
             "auto_return": "approved",
         }},
+        "contexto": profile.financial_context,
     }
     return {"clave_orden": str(uuid4()), "solicitud_orden": payload}
 
@@ -72,16 +73,16 @@ class OrderSnapshot(BaseModel):
     last_updated_date: AwareDatetime
     transactions: Transactions = Field(default_factory=Transactions)
 
-    def merchant_matches(self):
-        return self.processing_mode == "manual" and self._merchant_identity()
+    def merchant_matches(self, profile):
+        return self.processing_mode == "manual" and self._merchant_identity(profile)
 
-    def native_merchant_matches(self):
-        return self.processing_mode == "automatic" and self._merchant_identity()
+    def native_merchant_matches(self, profile):
+        return self.processing_mode == "automatic" and self._merchant_identity(profile)
 
-    def _merchant_identity(self):
+    def _merchant_identity(self, profile):
         return (self.type == "online" and self.country_code == "MEX" and self.currency == "MXN"
-                and self.user_id == settings.mercado_pago_collector_id
-                and str(self.integration_data.get("application_id")) == str(settings.mercado_pago_application_id))
+                and self.user_id == profile.collector_id
+                and str(self.integration_data.get("application_id")) == str(profile.application_id))
 
     def payment_state(self):
         payments = self.transactions.payments
@@ -127,7 +128,7 @@ def parse(data):
         raise HTTPException(503, "Respuesta de Orders incompleta") from None
 
 
-def obtain(row, *, first_send, created_at):
+def obtain(row, *, first_send, created_at, profile):
     native = row.get("producto") == "CHECKOUT_API"
     if native and first_send:
         raise HTTPException(409, "El diario nativo solo permite consultas")
@@ -138,7 +139,7 @@ def obtain(row, *, first_send, created_at):
         result = api.request("GET", "/v1/orders", params={
             "external_reference": row["referencia"], "begin_date": start.isoformat(),
             "end_date": end.isoformat(), "limit": 2,
-        })
+        }, profile=profile)
         items = result.get("data")
         paging = result.get("paging")
         if (not isinstance(items, list) or len(items) != 1 or not isinstance(paging, dict)
@@ -148,11 +149,12 @@ def obtain(row, *, first_send, created_at):
             raise HTTPException(503, "Order pendiente de conciliación")
         known = items[0]["id"]
     if known:
-        data = api.request("GET", "/v1/orders/" + known)
+        data = api.request("GET", "/v1/orders/" + known, profile=profile)
     else:
-        data = api.request("POST", "/v1/orders", json=row["solicitud_orden"], idempotency_key=row["clave_orden"])
+        order_payload = {k: v for k, v in row["solicitud_orden"].items() if k != "contexto"}
+        data = api.request("POST", "/v1/orders", json=order_payload, idempotency_key=row["clave_orden"], profile=profile)
     order = parse(data)
-    merchant_ok = order.native_merchant_matches() if native else order.merchant_matches()
+    merchant_ok = order.native_merchant_matches(profile) if native else order.merchant_matches(profile)
     if ((known and order.id != known) or not merchant_ok or order.external_reference != row["referencia"]
             or order.total_amount != Decimal(row["solicitud_orden"]["total_amount"])):
         raise HTTPException(503, "Order no verificable")

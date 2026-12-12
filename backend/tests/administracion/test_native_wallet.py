@@ -15,7 +15,16 @@ from sqlalchemy import delete
 
 
 @pytest.fixture(autouse=True)
-def independent_rate_window(factory):
+def independent_rate_window(factory, monkeypatch):
+    from pydantic import SecretStr
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_homologacion", True)
+    monkeypatch.setattr(settings, "mercado_pago_saved_cards_enabled", True)
+    monkeypatch.setattr(settings, "mp_native_public_key", "TEST-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("TEST-native-access"))
+    monkeypatch.setattr(settings, "mp_native_collector_id", 200)
+    monkeypatch.setattr(settings, "mp_native_application_id", 999)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("native-wallet-secret"))
     with factory.begin() as db:
         db.execute(delete(AuthRateLimit).where(AuthRateLimit.key == "wallet_enroll:3"))
 
@@ -23,7 +32,7 @@ def independent_rate_window(factory):
 @pytest.mark.parametrize("reason", ["token_expired","invalid_token","token_already_used"])
 def test_rejected_enrollment_sanitizes_and_prevents_resend(factory, monkeypatch, reason, caplog):
     seller = {"token_expired":201,"invalid_token":202,"token_already_used":203}[reason]
-    monkeypatch.setattr(settings, "mercado_pago_collector_id", seller)
+    monkeypatch.setattr(settings, "mp_native_collector_id", seller)
     marker = "syntheticSensitiveEnrollmentToken"
     calls = []
     def send(request):
@@ -31,8 +40,8 @@ def test_rejected_enrollment_sanitizes_and_prevents_resend(factory, monkeypatch,
         return httpx.Response(400,json={"reason":reason,"input":marker})
     with factory.begin() as db:
         db.execute(text("INSERT INTO clientes(nombre,usuario_id) VALUES ('Cliente',3) ON CONFLICT (usuario_id) DO NOTHING"))
-        db.execute(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,cliente_externo,estado)
-            SELECT id,:seller,'test','syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3"""),{"seller":seller})
+        db.execute(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,aplicacion,cliente_externo,estado)
+            SELECT id,:seller,'test',:app,'syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3"""),{"seller":seller,"app":settings.mp_native_application_id})
     with httpx.Client(base_url="https://example.invalid",transport=httpx.MockTransport(send)) as client, factory() as db:
         monkeypatch.setattr(wallet.mercado_pago,"client",client)
         key = uuid4()
@@ -58,12 +67,12 @@ def test_wallet_private_schema(factory):
 
 
 def test_concurrent_default_and_expired_card(factory, monkeypatch):
-    monkeypatch.setattr(settings,"mercado_pago_collector_id",301)
+    monkeypatch.setattr(settings,"mp_native_collector_id",301)
     ids = [uuid4() for _ in range(3)]
     with factory.begin() as db:
         db.execute(text("INSERT INTO clientes(nombre,usuario_id) VALUES ('Cliente',3) ON CONFLICT (usuario_id) DO NOTHING"))
-        owner = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,cliente_externo,estado)
-            SELECT id,301,'test','syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3 RETURNING id"""))
+        owner = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,aplicacion,cliente_externo,estado)
+            SELECT id,301,'test',:app,'syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3 RETURNING id"""), {"app": settings.mp_native_application_id})
         for i, card_id in enumerate(ids):
             db.execute(text("""INSERT INTO gestion_interna.tarjetas_mp(id,cartera_id,tarjeta_externa,marca,ultimos_cuatro,mes,anio,estado)
                 VALUES (:id,:wallet,:ref,'visa','1234',12,:year,'ACTIVA')"""),
@@ -104,10 +113,10 @@ def test_concurrent_default_and_expired_card(factory, monkeypatch):
 
 @pytest.mark.parametrize("lost_delete", [False, True])
 def test_enrollment_default_delete_and_recovery(factory, monkeypatch, lost_delete):
-    monkeypatch.setattr(settings, "mercado_pago_collector_id", 103 if lost_delete else 101)
+    monkeypatch.setattr(settings, "mp_native_collector_id", 103 if lost_delete else 101)
     card = {"id": "syntheticCard", "last_four_digits": "1234", "payment_method": {"id": "visa"},
             "expiration_month": 12, "expiration_year": 2090, "customer_id":"syntheticCustomer",
-            "user_id":settings.mercado_pago_collector_id, "live_mode":False}
+            "user_id":settings.mp_native_collector_id, "live_mode":False}
     calls = []
     def provider(method, path, **kwargs):
         calls.append((method, path))
@@ -149,7 +158,7 @@ def test_enrollment_default_delete_and_recovery(factory, monkeypatch, lost_delet
 
 
 def test_concurrent_uncertain_customer_creation(factory, monkeypatch):
-    monkeypatch.setattr(settings, "mercado_pago_collector_id", 102)
+    monkeypatch.setattr(settings, "mp_native_collector_id", 102)
     with factory.begin() as db:
         db.execute(text("INSERT INTO clientes(nombre,usuario_id) VALUES ('Cliente',3) ON CONFLICT (usuario_id) DO NOTHING"))
     calls = []
@@ -159,11 +168,13 @@ def test_concurrent_uncertain_customer_creation(factory, monkeypatch):
     monkeypatch.setattr(wallet.mercado_pago, "request", lost)
     barrier = Barrier(2)
     def create():
+        from app.core.payment_profiles import PaymentProfileRegistry
+        profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
         with factory() as db:
             actor = db.get(User, 3)
             barrier.wait(timeout=5)
             with pytest.raises(HTTPException) as error:
-                wallet.ensure_wallet(db, actor)
+                wallet.ensure_wallet(db, actor, profile=profile)
             return error.value.status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: create(), range(2)))
@@ -172,21 +183,25 @@ def test_concurrent_uncertain_customer_creation(factory, monkeypatch):
 
 
 def test_saved_card_charge_and_independent_enrollment_failure(factory, monkeypatch):
+    from pydantic import SecretStr
     from app.core import config
     from app.modules.mobile import service
     from app.modules.mobile.schemas import Confirm, QuoteRequest
     from app.shared.commerce import utcnow
     monkeypatch.setattr(config, "ANDROID_ORDERS_VALIDATED", True)
     monkeypatch.setattr(config, "CUSTOMERS_CARDS_VALIDATED", True)
-    for name, value in {"application_id":99, "collector_id":104, "native_webhook_secret":"synthetic",
-                        "public_key":"synthetic", "access_token":"synthetic",
-                        "native_payments_enabled":True, "saved_cards_enabled":True}.items():
-        monkeypatch.setattr(settings, "mercado_pago_" + name, value)
+    monkeypatch.setattr(settings, "mercado_pago_native_payments_enabled", True)
+    monkeypatch.setattr(settings, "mercado_pago_saved_cards_enabled", True)
+    monkeypatch.setattr(settings, "mp_native_application_id", 99)
+    monkeypatch.setattr(settings, "mp_native_collector_id", 104)
+    monkeypatch.setattr(settings, "mp_native_webhook_secret", SecretStr("synthetic-native-secret"))
+    monkeypatch.setattr(settings, "mp_native_public_key", "synthetic-native-pk")
+    monkeypatch.setattr(settings, "mp_native_access_token", SecretStr("synthetic-native-token"))
     card_id = uuid4()
     with factory.begin() as db:
         db.execute(text("INSERT INTO clientes(nombre,usuario_id) VALUES ('Cliente',3),('Otro',2) ON CONFLICT (usuario_id) DO NOTHING"))
-        wallet_id = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,cliente_externo,estado)
-            SELECT id,104,'test','syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3 RETURNING id"""))
+        wallet_id = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id,comercio,ambiente,aplicacion,cliente_externo,estado)
+            SELECT id,104,'test',99,'syntheticOwner','ACTIVA' FROM clientes WHERE usuario_id=3 RETURNING id"""))
         db.execute(text("""INSERT INTO gestion_interna.tarjetas_mp(id,cartera_id,tarjeta_externa,marca,ultimos_cuatro,mes,anio,estado)
             VALUES (:id,:wallet,'syntheticRef','visa','1234',12,2090,'ACTIVA')"""), {"id":card_id,"wallet":wallet_id})
         product = db.scalar(text("INSERT INTO productos(categoria_id,nombre,sku,precio) VALUES (1,'Test','NATIVE',20) RETURNING id"))
