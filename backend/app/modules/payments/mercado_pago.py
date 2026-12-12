@@ -39,12 +39,14 @@ def snapshot(data):
         raise HTTPException(503, "Respuesta de pago incompleta") from None
 
 
-def request(method, path, *, idempotency_key=None, expected_type=dict, **kwargs):
+def request(method, path, *, idempotency_key=None, expected_type=dict, profile=None, **kwargs):
+    if profile is None:
+        raise HTTPException(503, "Perfil financiero sin configurar")
     started = time.monotonic()
     status = None
     try:
         response = client.request(method, path, headers={
-            "Authorization": f"Bearer {settings.mercado_pago_access_token}",
+            "Authorization": f"Bearer {profile.access_token.get_secret_value()}",
             "Content-Type": "application/json",
             **({"X-Idempotency-Key": idempotency_key} if idempotency_key else {}),
         }, **kwargs)
@@ -57,8 +59,9 @@ def request(method, path, *, idempotency_key=None, expected_type=dict, **kwargs)
     except (httpx.HTTPError, ValueError):
         raise HTTPException(503, "Mercado Pago no confirmó la operación") from None
     finally:
-        logger.info("event=provider_request product=%s method=%s http=%s duration_ms=%d",
+        logger.info("event=provider_request product=%s integration=%s method=%s http=%s duration_ms=%d",
                     "orders" if path.startswith("/v1/orders") else "preferences_or_payments",
+                    profile.product,
                     method, status, (time.monotonic() - started) * 1000)
 
 
@@ -83,7 +86,9 @@ def checkout_link(url):
     return url
 
 
-def verify_signature(resource, request_id, signature, *, secret=None):
+def verify_signature(resource, request_id, signature, *, secret):
+    if not secret or not isinstance(secret, str):
+        raise HTTPException(401, "Firma inválida")
     if len(signature) > 512:
         raise HTTPException(401, "Firma inválida")
     if not (re.fullmatch(r"(?:[0-9]{1,32}|ORD[A-Z0-9]{1,61})", resource) and re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", request_id)):
@@ -96,6 +101,6 @@ def verify_signature(resource, request_id, signature, *, secret=None):
         raise HTTPException(401, "Firma inválida")
     seconds = int(ts) / (1000 if len(ts) == 13 else 1)
     manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
-    expected = hmac.new((secret or settings.mercado_pago_webhook_secret).encode(), manifest.encode(), hashlib.sha256)
+    expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256)
     if abs(time.time() - seconds) > 300 or not hmac.compare_digest(expected.hexdigest(), digest):
         raise HTTPException(401, "Firma inválida")
