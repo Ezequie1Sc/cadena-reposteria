@@ -4,8 +4,11 @@ import os
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.payment_profiles import PaymentProfileRegistry
 
 
 # Solo una revisión de código posterior a la homologación puede levantar este bloqueo.
@@ -14,8 +17,28 @@ CUSTOMERS_CARDS_VALIDATED = False
 
 
 class Settings(BaseSettings):
+    def __init__(self, **values):
+        try:
+            super().__init__(**values)
+        except ValidationError as exc:
+            sanitized = [
+                InitErrorDetails(
+                    type=PydanticCustomError("settings_validation_error", err["msg"]),
+                    loc=err["loc"],
+                    input="<redacted>",
+                )
+                for err in exc.errors(include_input=False)
+            ]
+            raise ValidationError.from_exception_data(
+                title=self.__class__.__name__,
+                line_errors=sanitized,
+                hide_input=True,
+            ) from None
+
     mercado_pago_environment: Literal["test", "production"] | None = None
     mercado_pago_homologacion: bool = False
+    mercado_pago_native_qa_restricted: bool = False
+    mercado_pago_native_qa_allowlist: list[int] = Field(default_factory=list)
 
     @property
     def homologacion_aislada(self) -> bool:
@@ -24,8 +47,14 @@ class Settings(BaseSettings):
 
     @property
     def financial_context(self) -> dict:
-        return {"comercio": self.mercado_pago_collector_id,
-                "aplicacion": self.mercado_pago_application_id,
+        profile, _ = PaymentProfileRegistry.diagnose(self, "CHECKOUT_API")
+        if profile is not None:
+            return profile.financial_context
+        pro_profile, _ = PaymentProfileRegistry.diagnose(self, "CHECKOUT_PRO")
+        if pro_profile is not None:
+            return pro_profile.financial_context
+        return {"comercio": self.mp_native_collector_id or self.mp_pro_collector_id or self.mercado_pago_collector_id,
+                "aplicacion": self.mp_native_application_id or self.mp_pro_application_id or self.mercado_pago_application_id,
                 "ambiente": self.mercado_pago_environment or (
                     "production" if self.app_env == "production" else "test")}
 
@@ -33,13 +62,31 @@ class Settings(BaseSettings):
     google_client_ids: list[str] = Field(default_factory=list)
     google_presenter_ids: list[str] = Field(default_factory=list)
     google_require_nonce: bool = True
+
+    # Flags de habilitación independientes
     mercado_pago_enabled: bool = False
     mercado_pago_native_payments_enabled: bool = False
     mercado_pago_saved_cards_enabled: bool = False
+
+    # Perfil Checkout Pro explícito (V3.6.2)
+    mp_pro_access_token: SecretStr | None = Field(None, repr=False)
+    mp_pro_public_key: str | None = Field(None, repr=False)
+    mp_pro_application_id: int | None = Field(None, gt=0)
+    mp_pro_collector_id: int | None = Field(None, gt=0)
+    mp_pro_webhook_secret: SecretStr | None = Field(None, repr=False)
+
+    # Perfil Checkout API nativo exclusivo (V3.6.2 — sin herencia de variables históricas)
+    mp_native_access_token: SecretStr | None = Field(None, repr=False)
+    mp_native_public_key: str | None = Field(None, repr=False)
+    mp_native_application_id: int | None = Field(None, gt=0)
+    mp_native_collector_id: int | None = Field(None, gt=0)
+    mp_native_webhook_secret: SecretStr | None = Field(None, repr=False)
+
+    # Variables históricas compatibles únicamente con Checkout Pro durante la transición
     mercado_pago_public_key: str | None = Field(None, repr=False)
-    mercado_pago_access_token: str | None = Field(None, repr=False)
-    mercado_pago_webhook_secret: str | None = Field(None, repr=False)
-    mercado_pago_native_webhook_secret: str | None = Field(None, repr=False)
+    mercado_pago_access_token: SecretStr | None = Field(None, repr=False)
+    mercado_pago_webhook_secret: SecretStr | None = Field(None, repr=False)
+    mercado_pago_native_webhook_secret: SecretStr | None = Field(None, repr=False)
     mercado_pago_collector_id: int | None = Field(None, gt=0)
     mercado_pago_application_id: int | None = Field(None, gt=0)
     mercado_pago_notification_url: str | None = None
@@ -49,17 +96,29 @@ class Settings(BaseSettings):
 
     @property
     def native_payments_available(self) -> bool:
-        return bool((ANDROID_ORDERS_VALIDATED or self.homologacion_aislada) and self.mercado_pago_native_payments_enabled
-                    and self.mercado_pago_public_key and self.mercado_pago_access_token
-                    and self.mercado_pago_collector_id and self.mercado_pago_application_id
-                    and self.mercado_pago_native_webhook_secret
-                    and self.mercado_pago_native_webhook_secret != self.mercado_pago_webhook_secret)
+        profile, diag = PaymentProfileRegistry.diagnose(self, "CHECKOUT_API")
+        return bool(
+            (ANDROID_ORDERS_VALIDATED or self.homologacion_aislada)
+            and self.mercado_pago_native_payments_enabled
+            and profile is not None
+            and diag.status == "VALIDO"
+        )
 
     @property
     def saved_cards_available(self) -> bool:
-        return bool((CUSTOMERS_CARDS_VALIDATED or self.homologacion_aislada) and self.mercado_pago_saved_cards_enabled
-                    and self.mercado_pago_public_key and self.mercado_pago_access_token
-                    and self.mercado_pago_collector_id and self.mercado_pago_application_id)
+        profile, diag = PaymentProfileRegistry.diagnose(self, "CHECKOUT_API")
+        return bool(
+            (CUSTOMERS_CARDS_VALIDATED or self.homologacion_aislada)
+            and self.mercado_pago_saved_cards_enabled
+            and profile is not None
+            and diag.status == "VALIDO"
+        )
+
+    def native_payments_available_for(self, actor_id: int | None) -> bool:
+        return self.native_payments_available and PaymentProfileRegistry.qa_access_allowed(self, actor_id)
+
+    def saved_cards_available_for(self, actor_id: int | None) -> bool:
+        return self.saved_cards_available and PaymentProfileRegistry.qa_access_allowed(self, actor_id)
 
     @model_validator(mode="after")
     def checkout_configuration(self):
@@ -67,9 +126,14 @@ class Settings(BaseSettings):
             (self.app_env == "production") != (self.mercado_pago_environment == "production")
         ):
             raise ValueError("El ambiente financiero debe corresponder al entorno de la aplicación")
+        pro_profile, pro_diag = PaymentProfileRegistry.diagnose(self, "CHECKOUT_PRO")
+        native_profile, native_diag = PaymentProfileRegistry.diagnose(self, "CHECKOUT_API")
+        if pro_diag.status == "INCOMPATIBLE":
+            raise ValueError(pro_diag.reason or "Configuración de Checkout Pro incompatible")
+        if native_diag.status == "INCOMPATIBLE":
+            raise ValueError(native_diag.reason or "Configuración de Checkout API incompatible")
         if self.mercado_pago_enabled:
-            if not all((self.mercado_pago_access_token, self.mercado_pago_webhook_secret,
-                        self.mercado_pago_collector_id, self.mercado_pago_application_id)):
+            if pro_profile is None:
                 raise ValueError("Configuración de Mercado Pago incompleta")
             for url in (self.mercado_pago_notification_url, self.mercado_pago_success_url,
                         self.mercado_pago_failure_url, self.mercado_pago_pending_url):
