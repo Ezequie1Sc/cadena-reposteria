@@ -1,33 +1,23 @@
-# Recuperación desde Flutter V3.2.2
+# Handoff Flutter V3.2.2 — Contrato Backend V3.6.2
 
-Persista oid, tipo de operación y clave UUID asociados a la sesión antes de enviar. Tras reinicio, use el GET correspondiente sin token de tarjeta ni pid. Lea [el contrato de pagos](NATIVE_PAYMENT_RECOVERY_V3.6.1.md) y [el contrato de altas](CARD_ENROLLMENT_RECOVERY_V3.6.1.md).
+## Endpoints públicos (sin cambios de ruta ni breaking changes)
 
-Ejemplos ficticios de respuestas:
+| Método | Ruta | Headers | Descripción |
+|---|---|---|---|
+| `GET` | `/movil/pagos/capacidades` | `Authorization: Bearer <jwt>` | Devuelve capacidades efectivas para el usuario autenticado y `public_key` exclusivamente de `MP_NATIVE_PUBLIC_KEY` cuando `pagos_nativos` o `tarjetas_guardadas` estén activos. |
+| `POST` | `/movil/pedidos/{oid}/pagos-nativos` | `Authorization`, `Idempotency-Key` (UUID), `Content-Type: application/json` (≤ 4096 B) | Crea pago nativo con tarjeta nueva o guardada (`token`, `marca`, `tipo`, `tarjeta_id?`). |
+| `GET` | `/movil/pedidos/{oid}/pagos-nativos/{pid}` | `Authorization` | Consulta estado financiero y comercial del intento. |
+| `GET` | `/movil/pedidos/{oid}/pagos-nativos/recuperacion` | `Authorization`, `Idempotency-Key` (UUID original) | Recupera operación tras cierre de app, pérdida de red o timeout **sin reenviar token temporal**. |
+| `GET` | `/movil/cartera/tarjetas` | `Authorization` | Lista tarjetas activas verificadas del usuario. |
+| `POST` | `/movil/cartera/tarjetas` | `Authorization`, `Idempotency-Key` (UUID), `Content-Type: application/json` (≤ 4096 B) | Registra tarjeta (`token`, `consentimiento: true`) como operación independiente del pago. |
+| `GET` | `/movil/cartera/tarjetas/recuperacion` | `Authorization`, `Idempotency-Key` (UUID original) | Recupera alta de tarjeta interrumpida. |
+| `PUT` | `/movil/cartera/tarjetas/{card_id}/predeterminada` | `Authorization` | Marca tarjeta activa vigente como predeterminada. |
+| `DELETE` | `/movil/cartera/tarjetas/{card_id}` | `Authorization` | Elimina tarjeta de la cartera. |
 
-```json
-{"estado_intento":"APROBADO","operacion_incierta":false,"pago_id":51,"estado":"APROBADO","estado_pedido":"CONFIRMADO","estado_reserva":"APLICADA","accion":"FINALIZAR","moneda":"MXN","importe":"125.00","puede_reintentar":false,"registro_tarjeta":"OPERACION_INDEPENDIENTE"}
-```
-```json
-{"estado_intento":"EN_PROCESO","operacion_incierta":false,"pago_id":52,"estado":"EN_PROCESO","estado_pedido":"PENDIENTE","estado_reserva":"ACTIVA","accion":"CONSULTAR","moneda":"MXN","importe":"125.00","puede_reintentar":false,"registro_tarjeta":"OPERACION_INDEPENDIENTE"}
-```
-```json
-{"estado_intento":"CONCILIACION","operacion_incierta":true,"pago_id":53,"estado":"PENDIENTE","estado_pedido":"PENDIENTE","estado_reserva":"ACTIVA","accion":"REVISION","moneda":"MXN","importe":"125.00","puede_reintentar":false,"registro_tarjeta":"OPERACION_INDEPENDIENTE"}
-```
-```json
-{"detail":"Intento no encontrado"}
-```
-```json
-{"detail":"No se pudo validar la autenticación"}
-```
-```json
-{"accion":"FINALIZAR","estado":"CONFIRMADA","tarjeta":{"id":"10000000-0000-4000-8000-000000000001","tarjeta_sdk":"syntheticCard","marca":"visa","ultimos_cuatro":"1234","mes":12,"anio":2090,"predeterminada":false,"estado":"ACTIVA"}}
-```
-```json
-{"accion":"REVISION","estado":"INCIERTA","tarjeta":null}
-```
-
-CONSULTAR permite sondeo con espera progresiva. FINALIZAR detiene el sondeo y presenta el estado del pedido. REVISION conserva el identificador y abre seguimiento. Un nuevo pago requiere puede_reintentar=true, acción expresa del usuario, token nuevo y UUID nuevo. Un 404 tras una desconexión mantiene el seguimiento con la clave original. Un challenge deriva a revisión. La inscripción fallida tiene seguimiento independiente de la confirmación comercial.
-
-La implementación y la recuperación fueron validadas en PostgreSQL 18.6 aislado:
-1,883 pruebas aprobadas, cero omisiones. Estos resultados no sustituyen la homologación
-Android 3DS ni los ensayos externos con tarjetas de prueba y webhook real.
+## Reglas obligatorias para Flutter V3.2.2
+- Inicializar el SDK Android únicamente con la `public_key` entregada por `GET /movil/pagos/capacidades`.
+- Nunca enviar PAN ni CVV al backend; nunca almacenar tokens temporales en disco ni en logs.
+- Conservar el `Idempotency-Key` (UUID) mientras una operación esté en vuelo para invocar `/recuperacion` en caso de timeout o cierre de app.
+- Distinguir `estado` financiero (`PENDIENTE`, `EN_PROCESO`, `APROBADO`, `RECHAZADO`, `CANCELADO`, `VENCIDO`) de `estado_pedido`, `estado_reserva` y `accion` (`CONSULTAR`, `FINALIZAR`, `REVISION`). No mostrar compra exitosa cuando `accion == "REVISION"` u `operacion_incierta == true`.
+- `autenticacion_adicional` devuelve `"NO_DISPONIBLE"` hasta completar homologación 3DS 2.0 en Android.
+- **Códigos HTTP relevantes:** `401/403` (sesión/permisos), `404` (recurso no encontrado), `409` (operación incompatible/contexto en revisión), `413` (>4096 B), `415` (no JSON), `422` (esquema inválido), `429` (rate limit), `503` (capacidad deshabilitada, fuera de QA allowlist o proveedor incierto).
