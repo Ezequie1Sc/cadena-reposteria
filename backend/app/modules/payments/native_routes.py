@@ -61,7 +61,8 @@ def native_notification(db: DbSession, resource: Annotated[str, Query(alias="dat
                         signature: Annotated[str, Security(signature_header)],
                         request_id: Annotated[str, Header(alias="x-request-id", max_length=160)]):
     # La conciliación debe seguir disponible para intentos existentes aunque se suspendan las altas.
-    if not settings.mercado_pago_native_webhook_secret or not settings.mercado_pago_access_token:
+    if (not settings.mercado_pago_native_webhook_secret or not settings.mercado_pago_access_token
+            or settings.mercado_pago_native_webhook_secret == settings.mercado_pago_webhook_secret):
         raise HTTPException(503, "Integración sin configurar")
     mercado_pago.verify_signature(resource, request_id, signature, secret=settings.mercado_pago_native_webhook_secret)
     data = mercado_pago.request("GET", "/v1/orders/" + resource)
@@ -113,11 +114,16 @@ class NativePayment(StrictModel):
     registro_tarjeta: Literal["OPERACION_INDEPENDIENTE"] = "OPERACION_INDEPENDIENTE"
 
 
-def native_status(db, pid):
+class RecoveredPayment(NativePayment):
+    estado_intento: str
+    operacion_incierta: bool
+
+
+def native_status(db, pid, *, recovery=False):
     overview = checkout.overview(db, pid)
     payment = db.get(Payment, pid)
     action = overview["accion"]
-    if overview["estado_checkout"] == "CHALLENGE_PENDIENTE":
+    if overview["estado_checkout"] in {"CHALLENGE_PENDIENTE", "CREANDO"}:
         action = "REVISION"
     retry = (action == "FINALIZAR" and payment.estado in {"RECHAZADO","CANCELADO"}
              and overview["estado_reserva"] == "ACTIVA" and overview["estado_pedido"] == "PENDIENTE")
@@ -125,24 +131,59 @@ def native_status(db, pid):
         retry = db.scalar(select(Payment.id).where(
             Payment.venta_id == payment.venta_id, Payment.estado.in_(["PENDIENTE","EN_PROCESO","APROBADO"])
         ).limit(1)) is None
-    return NativePayment(
+    result = NativePayment(
         pago_id=pid, estado=payment.estado, estado_pedido=overview["estado_pedido"],
         estado_reserva=overview["estado_reserva"], moneda=payment.moneda,
         importe=format(payment.monto, ".2f"),
         puede_reintentar=retry,
         accion=action if action in {"FINALIZAR", "REVISION"} else "CONSULTAR",
     )
+    if recovery:
+        state = overview["estado_checkout"]
+        return RecoveredPayment(**result.model_dump(), estado_intento=state,
+                                operacion_incierta=state in {"CREANDO", "CONCILIACION"}
+                                or (action == "REVISION" and payment.estado in {"PENDIENTE", "EN_PROCESO"}
+                                    and state != "CHALLENGE_PENDIENTE"))
+    return result
+
+
+@router.get("/movil/pedidos/{oid}/pagos-nativos/recuperacion", response_model=RecoveredPayment)
+def recover_payment(oid: PositiveID, db: DbSession, actor: ClientUser,
+                    key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    pid = db.scalar(select(IdempotencyRecord.recurso_id).where(
+        IdempotencyRecord.usuario_id == actor.id, IdempotencyRecord.operacion == "checkout_api",
+        IdempotencyRecord.clave == str(key)))
+    if pid is None:
+        sale_id = db.scalar(select(Sale.id).join(Order, Order.id == Sale.pedido_id).where(
+            Order.id == oid, Order.cliente_id == own_customer(db, actor).id))
+        if sale_id is not None and (checkout.needs_review(db, sale_id) or db.scalar(
+            select(Payment.id).where(Payment.venta_id == sale_id,
+                Payment.estado.in_(["PENDIENTE", "EN_PROCESO", "APROBADO"])).limit(1)
+        ) is not None):
+            raise HTTPException(409, "El pedido tiene otra operación financiera")
+        raise HTTPException(404, "Intento no encontrado")
+    require_owned_attempt(db, actor, oid, pid)
+    return native_status(db, pid, recovery=True)
 
 
 @router.get("/movil/pedidos/{oid}/pagos-nativos/{pid}", response_model=NativePayment)
 def read_payment(oid: PositiveID, pid: PositiveID, db: DbSession, actor: ClientUser):
+    require_owned_attempt(db, actor, oid, pid)
+    return native_status(db, pid)
+
+
+def require_owned_attempt(db, actor, oid, pid):
     found = db.scalar(select(mp_attempt.c.pago_id).join(Payment, Payment.id == mp_attempt.c.pago_id)
         .join(Sale, Sale.id == Payment.venta_id).join(Order, Order.id == Sale.pedido_id)
         .where(Order.id == oid, Order.cliente_id == own_customer(db, actor).id,
                mp_attempt.c.producto == "CHECKOUT_API", Payment.id == pid))
     if found is None:
         raise HTTPException(404, "Intento no encontrado")
-    return native_status(db, pid)
+    context = checkout.attempt(db, pid)["solicitud_orden"].get("contexto")
+    if context is None:
+        raise HTTPException(409, "Contexto histórico pendiente de revisión")
+    if context != settings.financial_context:
+        raise HTTPException(404, "Intento no encontrado")
 
 
 @router.post("/movil/pedidos/{oid}/pagos-nativos", response_model=NativePayment,
@@ -216,6 +257,34 @@ class SavedCard(StrictModel):
     estado: Literal["ACTIVA", "ELIMINACION_INCIERTA"]
 
 
+class EnrollmentRecovery(StrictModel):
+    accion: Literal["FINALIZAR", "REVISION"]
+    estado: Literal["CONFIRMADA", "ELIMINADA", "INCIERTA"]
+    tarjeta: SavedCard | None
+
+
+@router.get("/movil/cartera/tarjetas/recuperacion", response_model=EnrollmentRecovery)
+def recover_enrollment(db: DbSession, actor: ClientUser,
+                       key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    wallet = wallet_for(db, actor)
+    if wallet is None and db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
+        WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente AND estado='CREANDO'"""),
+        {"cid": own_customer(db, actor).id, **settings.financial_context}):
+        raise HTTPException(409, "Asociación de cartera pendiente de conciliación")
+    row = db.execute(text("""SELECT t.id,t.tarjeta_externa AS tarjeta_sdk,t.marca,t.ultimos_cuatro,
+        t.mes,t.anio,t.predeterminada,t.estado FROM gestion_interna.altas_tarjeta_mp a
+        LEFT JOIN gestion_interna.tarjetas_mp t ON t.id=a.tarjeta_id AND t.cartera_id=a.cartera_id
+        WHERE a.cartera_id=:wallet AND a.clave=:key"""),
+        {"wallet": wallet, "key": key}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Alta no encontrada")
+    if row.estado == "ACTIVA":
+        return EnrollmentRecovery(accion="FINALIZAR", estado="CONFIRMADA", tarjeta=SavedCard(**row))
+    if row.estado == "ELIMINADA":
+        return EnrollmentRecovery(accion="FINALIZAR", estado="ELIMINADA", tarjeta=None)
+    return EnrollmentRecovery(accion="REVISION", estado="INCIERTA", tarjeta=None)
+
+
 def wallet_for(db, actor, *, lock=False):
     suffix = " FOR UPDATE" if lock else ""
     return db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
@@ -223,7 +292,7 @@ def wallet_for(db, actor, *, lock=False):
         AND estado='ACTIVA'""" + suffix), {
         "cid": own_customer(db, actor).id,
         "comercio": settings.mercado_pago_collector_id,
-        "ambiente": "production" if settings.app_env == "production" else "test",
+        "ambiente": settings.financial_context["ambiente"],
     })
 
 
@@ -263,7 +332,7 @@ def ensure_wallet(db, actor):
     wallet = db.scalar(text("""INSERT INTO gestion_interna.carteras_mp(cliente_id, comercio, ambiente, estado)
         VALUES (:cid,:seller,:env,'CREANDO') ON CONFLICT DO NOTHING RETURNING id"""),
         {"cid": cid, "seller": settings.mercado_pago_collector_id,
-         "env": "production" if settings.app_env == "production" else "test"})
+         "env": settings.financial_context["ambiente"]})
     db.commit()
     if wallet is None:
         raise HTTPException(409, "Asociación de cliente pendiente de conciliación")
@@ -411,7 +480,7 @@ def capabilities(actor: ClientUser) -> PaymentCapabilities:
         checkout_pro=settings.mercado_pago_enabled,
         pagos_nativos=settings.native_payments_available,
         tarjetas_guardadas=settings.saved_cards_available,
-        marcas=[],
+        marcas=["visa", "master"] if settings.native_payments_available else [],
         autenticacion_adicional="NO_DISPONIBLE",
         public_key=settings.mercado_pago_public_key if settings.native_payments_available or settings.saved_cards_available else None,
     )
