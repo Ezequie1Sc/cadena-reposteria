@@ -153,6 +153,11 @@ def _build_pro_profile(cfg) -> tuple[PaymentProfile | None, ProfileStatus, str |
     return profile, "VALIDO", None
 
 
+SANDBOX_SELLER = 3901701453
+SANDBOX_APP = 1207026765573677
+LEGACY_APP = 2493782390437208
+
+
 def _build_native_profile(cfg) -> tuple[PaymentProfile | None, ProfileStatus, str | None]:
     fields = _native_raw_fields(cfg)
     if not any(v is not None for v in fields.values()):
@@ -160,6 +165,12 @@ def _build_native_profile(cfg) -> tuple[PaymentProfile | None, ProfileStatus, st
     required = ("access_token", "public_key", "application_id", "collector_id", "webhook_secret")
     if not all(fields[k] is not None for k in required):
         return None, "INCOMPLETO", "Perfil Checkout API nativo incompleto"
+    if cfg.app_env == "staging" and (
+        fields["collector_id"] == SANDBOX_SELLER or fields["application_id"] in (LEGACY_APP, SANDBOX_APP)
+    ) and (fields["collector_id"], fields["application_id"], _environment_for(cfg)) != (
+        SANDBOX_SELLER, SANDBOX_APP, "test"
+    ):
+        return None, "INCOMPATIBLE", "Identidad Sandbox no verificada"
     profile = PaymentProfile(
         product="CHECKOUT_API",
         channel="MOBILE_NATIVE",
