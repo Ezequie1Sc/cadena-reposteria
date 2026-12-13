@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 import re
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Security
+from fastapi import Response, APIRouter, Depends, Header, HTTPException, Query, Security
 from pydantic import Field, SecretStr, field_validator
 from sqlalchemy import select, update
 from sqlalchemy import text
@@ -20,7 +20,7 @@ from app.modules.payments.model import Payment
 from app.modules.sales.model import Sale
 from app.modules.orders.model import Order
 from app.modules.auth.rate_limit_repository import rate_limit_repository
-from . import financial_keys, checkout, mercado_pago, mp_orders
+from . import financial_keys, checkout, mercado_pago, mp_orders, profile_recovery, three_ds
 from .checkout_routes import NotificationResult, signature_header
 
 
@@ -29,7 +29,7 @@ class PaymentCapabilities(StrictModel):
     pagos_nativos: bool
     tarjetas_guardadas: bool
     marcas: list[str]
-    autenticacion_adicional: Literal["NO_DISPONIBLE"]
+    autenticacion_adicional: Literal["NO_DISPONIBLE", "3DS_2_0"]
     public_key: str | None
 
 
@@ -193,8 +193,61 @@ def require_owned_attempt(db, actor, oid, pid):
     profile, _ = PaymentProfileRegistry.diagnose(settings, "CHECKOUT_API")
     if profile is None:
         raise HTTPException(409, "Contexto financiero pendiente de revisión")
-    if not profile.matches_context(context):
+    if not profile_recovery.compatible(db, checkout.attempt(db, pid), profile):
         raise HTTPException(404, "Intento no encontrado")
+
+
+@router.post("/movil/pedidos/{oid}/pagos-nativos/{pid}/3ds", response_class=Response, response_model=None,
+             dependencies=[Depends(native_enabled)], responses={
+                 200: {"description": "Iframe efímero",
+                       "content": {"text/html": {"schema": {"type": "string"}}}, "headers": {
+                     "Cache-Control": {"schema": {"type": "string"}},
+                     "Content-Security-Policy": {"schema": {"type": "string"}},
+                     "Referrer-Policy": {"schema": {"type": "string"}},
+                     "X-Content-Type-Options": {"schema": {"type": "string"}},
+                     "X-3DS-Expires-At": {"schema": {"type": "string", "format": "date-time"}}}},
+                 204: {"description": "Consultar el pago actualizado"},
+                 409: {"description": "Desafío, contexto, concurrencia o reserva incompatible",
+                       "model": FinancialError},
+                 500: {"description": "Error interno", "model": FinancialError},
+                 503: {"description": "Autenticación no habilitada o no verificable", "model": FinancialError}})
+def authenticate_payment(oid: PositiveID, pid: PositiveID, db: DbSession, actor: ClientUser,
+                         key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    """Consulta la Order original. Nunca recibe un resultado del cliente."""
+    if not three_ds.MOBILE_VALIDATED:
+        raise HTTPException(503, "Autenticación adicional deshabilitada")
+    require_owned_attempt(db, actor, oid, pid)
+    if not db.scalar(select(IdempotencyRecord.id).where(
+            IdempotencyRecord.usuario_id == actor.id, IdempotencyRecord.operacion == "checkout_api",
+            IdempotencyRecord.clave == str(key), IdempotencyRecord.recurso_id == pid)):
+        raise HTTPException(404, "Intento no encontrado")
+    quota = rate_limit_repository.record_attempt(db, key=f"challenge:{actor.id}", limit=12, window_seconds=60)
+    if not quota.allowed:
+        raise HTTPException(429, "Demasiadas consultas")
+    row = checkout.attempt(db, pid)
+    if row["estado"] != "CHALLENGE_PENDIENTE" or not row["orden_externa"]:
+        raise HTTPException(409, "Consultar estado actual")
+    profile = checkout.attempt_profile(db, row)
+    created = db.get(Payment, pid).created_at
+    db.commit()
+    remote, data = mp_orders.obtain(row, first_send=False, created_at=created, profile=profile)
+    if remote.status_detail == "pending_challenge" and remote.status != "action_required":
+        raise HTTPException(409, "Estado de desafío incompatible")
+    checkout.apply_payment(db, remote.id, data, expected_product="CHECKOUT_API", profile=profile)
+    order, sale, mobile = load(db, oid)
+    require_owned_attempt(db, actor, oid, pid)
+    current = checkout.attempt(db, pid)
+    pay = db.get(Payment, pid, populate_existing=True)
+    if current["estado"] != "CHALLENGE_PENDIENTE":
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    if (pay.venta_id != sale.id or pay.estado != "PENDIENTE" or order.estado != "PENDIENTE"
+            or sale.estado != "PENDIENTE" or mobile["fase"] != "RECIBIDO"
+            or current["orden_externa"] != remote.id or checkout.needs_review(db, sale.id)
+            or current["actualizado"] != remote.last_updated_date):
+        raise HTTPException(409, "Consultar estado actual")
+    return three_ds.challenge(data, created=created, sale_due=sale.vence_at,
+                              payment_due=pay.fecha_vencimiento, transaction_id=pay.proveedor_payment_id,
+                              amount=pay.monto)
 
 
 @router.post("/movil/pedidos/{oid}/pagos-nativos", response_model=NativePayment,
@@ -273,7 +326,7 @@ class SavedCard(StrictModel):
 
 class EnrollmentRecovery(StrictModel):
     accion: Literal["FINALIZAR", "REVISION"]
-    estado: Literal["CONFIRMADA", "ELIMINADA", "INCIERTA"]
+    estado: Literal["CONFIRMADA", "ELIMINADA", "INCIERTA", "SIN_ENVIO_TARJETA"]
     tarjeta: SavedCard | None
 
 
@@ -281,6 +334,8 @@ class EnrollmentRecovery(StrictModel):
 def recover_enrollment(db: DbSession, actor: ClientUser,
                        key: Annotated[UUID, Header(alias="Idempotency-Key")]):
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    if profile_recovery.enrollment_not_sent(db, actor, key, profile):
+        return EnrollmentRecovery(accion="FINALIZAR", estado="SIN_ENVIO_TARJETA", tarjeta=None)
     wallet = wallet_for(db, actor, profile=profile)
     if wallet is None and db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp
         WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente
@@ -356,6 +411,12 @@ def ensure_wallet(db, actor, *, profile):
         VALUES (:cid,:seller,:env,:app,'CREANDO') ON CONFLICT DO NOTHING RETURNING id"""),
         {"cid": cid, "seller": profile.collector_id,
          "env": profile.environment, "app": profile.application_id})
+    if wallet is None and profile_recovery.sandbox(profile):
+        wid = db.scalar(text("""SELECT id FROM gestion_interna.carteras_mp WHERE cliente_id=:cid
+            AND comercio=:comercio AND ambiente=:ambiente AND aplicacion=:aplicacion
+            AND estado='INCIERTA' FOR UPDATE"""), dict(cid=cid, **profile.financial_context))
+        if wid:
+            wallet = profile_recovery.claim_restart(db, wid, cid, profile)
     db.commit()
     if wallet is None:
         raise HTTPException(409, "Asociación de cliente pendiente de conciliación")
@@ -364,8 +425,12 @@ def ensure_wallet(db, actor, *, profile):
     customer = external_id(remote.get("id"))
     if remote.get("email") != email:
         raise HTTPException(503, "Asociación de cliente pendiente de conciliación")
-    db.execute(text("""UPDATE gestion_interna.carteras_mp SET estado='ACTIVA',cliente_externo=:customer
-        WHERE id=:wallet AND estado='CREANDO'"""), {"wallet": wallet, "customer": customer})
+    activated = db.execute(text("""UPDATE gestion_interna.carteras_mp SET estado='ACTIVA',cliente_externo=:customer
+        WHERE id=:wallet AND estado='CREANDO' AND aplicacion=:app"""),
+        {"wallet": wallet, "customer": customer, "app": profile.application_id})
+    if activated.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Creación de cartera superada")
     db.commit()
     return wallet
 
@@ -527,7 +592,7 @@ def capabilities(actor: ClientUser) -> PaymentCapabilities:
         pagos_nativos=native_ok,
         tarjetas_guardadas=saved_ok,
         marcas=["visa", "master"] if native_ok else [],
-        autenticacion_adicional="NO_DISPONIBLE",
+        autenticacion_adicional="3DS_2_0" if native_ok and three_ds.MOBILE_VALIDATED else "NO_DISPONIBLE",
         public_key=native_profile.public_key if (native_ok or saved_ok) and native_profile is not None else None,
     )
 

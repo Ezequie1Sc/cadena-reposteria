@@ -3,7 +3,7 @@
   "info": {
     "title": "Sistema de Gestión de Repostería",
     "description": "API para administrar ventas, inventario, sucursales y pagos de una cadena de repostería.",
-    "version": "3.6.4"
+    "version": "3.6.5"
   },
   "paths": {
     "/health": {
@@ -770,6 +770,176 @@
           },
           "503": {
             "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/movil/pedidos/{oid}/pagos-nativos/{pid}/3ds": {
+      "post": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Authenticate Payment",
+        "description": "Consulta la Order original. Nunca recibe un resultado del cliente.",
+        "operationId": "authenticate_payment_movil_pedidos__oid__pagos_nativos__pid__3ds_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "oid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Oid"
+            }
+          },
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Pid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Iframe efímero",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Referrer-Policy": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-3DS-Expires-At": {
+                "schema": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Desafío, contexto, concurrencia o reserva incompatible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Autenticación no habilitada o no verificable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Consultar el pago actualizado"
+          },
+          "500": {
+            "description": "Error interno",
             "content": {
               "application/json": {
                 "schema": {
@@ -14591,7 +14761,8 @@
             "enum": [
               "CONFIRMADA",
               "ELIMINADA",
-              "INCIERTA"
+              "INCIERTA",
+              "SIN_ENVIO_TARJETA"
             ],
             "title": "Estado"
           },
@@ -16385,7 +16556,10 @@
           },
           "autenticacion_adicional": {
             "type": "string",
-            "const": "NO_DISPONIBLE",
+            "enum": [
+              "NO_DISPONIBLE",
+              "3DS_2_0"
+            ],
             "title": "Autenticacion Adicional"
           },
           "public_key": {

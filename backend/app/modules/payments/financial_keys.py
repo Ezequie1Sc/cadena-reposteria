@@ -17,6 +17,9 @@ def context(actor, profile):
 
 
 def verify_context(actor, profile, supplied):
+    from .profile_recovery import sandbox
+    if sandbox(profile) and supplied is None:
+        raise HTTPException(409, "Actualizar contexto financiero")
     if supplied is not None and supplied != context(actor, profile):
         raise HTTPException(409, "Contexto financiero incompatible")
 

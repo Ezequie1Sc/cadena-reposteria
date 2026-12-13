@@ -56,7 +56,27 @@ def request(method, path, *, idempotency_key=None, expected_type=dict, profile=N
         if not isinstance(data, expected_type):
             raise ValueError
         return data
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as exc:
+        family = ("cards" if path.startswith("/v1/customers/") and "/cards" in path
+                  else "customers" if path.startswith("/v1/customers")
+                  else "orders" if path.startswith("/v1/orders") else "other")
+        reason = ("timeout" if isinstance(exc, httpx.TimeoutException) else
+                  "transport" if status is None else "invalid_response")
+        if isinstance(exc, httpx.HTTPStatusError):
+            reason = "http_error"
+            try:
+                body = response.json()
+                for field in ("error", "reason", "code"):
+                    if isinstance(body, dict) and body.get(field) in (
+                        "invalid_token", "token_expired", "token_already_used", "unauthorized",
+                        "invalid_card_token", "customer_not_found", "invalid_access_token",
+                        "invalid_credentials", "invalid_application_id", "bad_request",
+                    ):
+                        reason = body[field]
+                        break
+            except ValueError:
+                pass
+        logger.warning("event=mp_failure api=%s http=%s reason=%s", family, status, reason)
         raise HTTPException(503, "Mercado Pago no confirmó la operación") from None
     finally:
         logger.info("event=provider_request product=%s integration=%s method=%s http=%s duration_ms=%d",

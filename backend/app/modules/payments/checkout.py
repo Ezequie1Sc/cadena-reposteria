@@ -17,7 +17,7 @@ from app.shared.commerce_models import IdempotencyRecord
 from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idempotency,
                                  own_customer, record, utcnow)
 from . import mercado_pago as provider
-from . import financial_keys, mp_orders
+from . import financial_keys, mp_orders, profile_recovery
 
 
 def enabled():
@@ -84,7 +84,7 @@ def check_native_history(db, sale, profile):
         if (pay.moneda != "MXN" or pay.monto != sale.total
                 or pay.estado not in {"RECHAZADO", "CANCELADO"} or state != pay.estado
                 or product != "CHECKOUT_API" or not isinstance(request, dict)
-                or not profile.matches_context(request.get("contexto"))):
+                or not profile_recovery.compatible(db, attempt(db, pay.id), profile)):
             raise HTTPException(409, "Historial financiero incompatible")
 
 
@@ -127,7 +127,7 @@ def reserve(db, actor, oid, key, *, native_intent=None, profile=None, token=None
     if prior:
         prior_row = attempt(db, prior)
         prior_ctx = (prior_row["solicitud_orden"] or {}).get("contexto") if isinstance(prior_row["solicitud_orden"], dict) else None
-        if native and not active_profile.matches_context(prior_ctx):
+        if native and not profile_recovery.compatible(db, prior_row, active_profile):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
         if not native and prior_ctx is not None and not active_profile.matches_context(prior_ctx):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
@@ -263,10 +263,18 @@ def recoverable_reservation(db, order, sale, mobile, pay):
     return True
 
 
+def attempt_profile(db, row):
+    if row["producto"] == "CHECKOUT_API":
+        profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API")
+        if profile_recovery.compatible(db, row, profile):
+            return profile
+    return PaymentProfileRegistry.resolve_for_attempt(settings, row)
+
+
 def reconcile_attempt(db, pid, *, close_expired=False):
     """Consulta por identidad persistida, sin crear un checkout."""
     row = attempt(db, pid)
-    profile = PaymentProfileRegistry.resolve_for_attempt(settings, row)
+    profile = attempt_profile(db, row)
     pay = db.get(Payment, pid)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
     sale = db.get(Sale, pay.venta_id)
@@ -335,13 +343,18 @@ def apply_payment(db, resource, data, *, expected_product=None, profile=None):
         pid = match.pago_id
         pay = db.get(Payment, pid, populate_existing=True)
         row = attempt(db, pid)
-        active_profile = profile or PaymentProfileRegistry.resolve_for_attempt(settings, row)
+        active_profile = profile or attempt_profile(db, row)
         if active_profile.product != row["producto"]:
             raise HTTPException(409, "Producto financiero incompatible")
         solicitud = row["solicitud_orden"] or {}
         row_ctx = solicitud.get("contexto") if isinstance(solicitud, dict) else None
-        if row["producto"] == "CHECKOUT_API" and not active_profile.matches_context(row_ctx):
+        if row["producto"] == "CHECKOUT_API" and not profile_recovery.compatible(db, row, active_profile):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
+        if row["producto"] == "CHECKOUT_API" and not active_profile.matches_context(row_ctx):
+            payments = order_data.transactions.payments if order_data else []
+            if (resource != row["orden_externa"] or len(payments) != 1
+                    or payments[0].id != pay.proveedor_payment_id or payments[0].amount != pay.monto):
+                raise HTTPException(409, "Transacción histórica incompatible")
         if row["producto"] == "CHECKOUT_PRO" and row_ctx is not None and not active_profile.matches_context(row_ctx):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
         last = row["actualizado"]
