@@ -1,3 +1,5 @@
+> Para la candidata 3.6.3 consultar [la guía vigente](FINANCIAL_RECOVERY_CONTRACT_V3.6.3.md). El contenido anterior se conserva como referencia histórica.
+
 # Cartera del cliente autenticado
 
 | Método | Ruta | Resultado |

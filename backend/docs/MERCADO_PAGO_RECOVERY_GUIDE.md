@@ -1,3 +1,5 @@
+> Para la candidata 3.6.3 consultar [la guía vigente](FINANCIAL_RECOVERY_RUNBOOK_V3.6.3.md). El contenido anterior se conserva como referencia histórica.
+
 # Recuperar una sesión de Checkout Pro
 
 El GET móvil devuelve solo datos locales. Para una reserva vigente con intento incompleto, el cliente usa el POST de checkout del mismo pedido. Cuando se conoce el ID de Orders, el backend consulta ese recurso, comprueba identidad e importe y evalúa su estado. Una respuesta creada y sin dinero acreditado puede aportar el enlace. Si el recurso ya cambió de estado, se utiliza la conciliación financiera existente. La respuesta de un webhook firmado también requiere consultar al proveedor.
