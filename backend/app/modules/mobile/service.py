@@ -212,7 +212,7 @@ def offer(db, branch, data, addr, previous=None, lock_stock=True):
     )
 
 
-def method_available(db, method, actor_id=None):
+def method_available(db, method, *, actor_id):
     if method == "MERCADO_PAGO" and not (
         settings.mercado_pago_enabled or settings.native_payments_available_for(actor_id)
     ):
@@ -229,7 +229,7 @@ def method_available(db, method, actor_id=None):
 @atomic
 def estimate(db, actor, data, provider):
     cid = own_customer(db, actor).id
-    method_available(db, data.metodo, getattr(actor, "id", None))
+    method_available(db, data.metodo, actor_id=actor.id)
     addr = owned(db, cid, data.domicilio_id)["datos"] if data.domicilio_id else None
     stmt = select(Branch).where(Branch.activo)
     if data.sucursal_id:
@@ -301,7 +301,7 @@ def estimate(db, actor, data, provider):
             or owned(db, cid, data.domicilio_id)["datos"] != addr
         ):
             raise HTTPException(409, "Cambió la dirección de entrega")
-        method_available(db, data.metodo)
+        method_available(db, data.metodo, actor_id=actor_id)
         for branch in db.scalars(
             stmt.where(Branch.id.in_(distances)).order_by(Branch.id)
         ):
@@ -361,7 +361,7 @@ def checkout(db, actor, data, key):
     ):
         raise HTTPException(409, "Cotización vencida o utilizada")
     request = QuoteRequest.model_validate(q.solicitud)
-    method_available(db, request.metodo)
+    method_available(db, request.metodo, actor_id=actor.id)
     branch = db.scalar(
         select(Branch)
         .where(Branch.id == q.oferta["sucursal_id"], Branch.activo)

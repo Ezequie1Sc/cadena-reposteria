@@ -145,11 +145,11 @@ def test_missing_account_disables_both_products(monkeypatch, missing):
 
 def test_current_openapi_artifacts_match_full_application():
     spec = export_openapi_profile(True)
-    assert spec["info"]["version"] == "3.6.3"
+    assert spec["info"]["version"] == "3.6.4"
     docs = Path(__file__).resolve().parents[1] / "docs"
-    for name in ("openapi.json", "DulceGestion-Backend-V3.6.3-OpenAPI.json"):
+    for name in ("openapi.json", "DulceGestion-Backend-V3.6.4-OpenAPI.json"):
         assert json.loads((docs / name).read_bytes()) == spec
-    old = json.loads((docs / "DulceGestion-Backend-V3.6.2-OpenAPI.json").read_bytes())
+    old = json.loads((docs / "DulceGestion-Backend-V3.6.3-OpenAPI.json").read_bytes())
     for path, methods in old["paths"].items():
         assert methods.keys() <= spec["paths"][path].keys()
     for path in ("/movil/cartera/tarjetas/resolucion", "/movil/pedidos/{oid}/pagos-nativos/resolucion"):

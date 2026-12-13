@@ -3,7 +3,7 @@
   "info": {
     "title": "Sistema de Gestión de Repostería",
     "description": "API para administrar ventas, inventario, sucursales y pagos de una cadena de repostería.",
-    "version": "3.6.3"
+    "version": "3.6.4"
   },
   "paths": {
     "/health": {
