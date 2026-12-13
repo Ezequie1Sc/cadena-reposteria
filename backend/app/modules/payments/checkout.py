@@ -13,10 +13,11 @@ from app.modules.mobile.operations import event, load, ticket
 from app.modules.orders.model import Order, OrderDetail
 from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.sales.model import Sale
+from app.shared.commerce_models import IdempotencyRecord
 from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idempotency,
                                  own_customer, record, utcnow)
 from . import mercado_pago as provider
-from . import mp_orders
+from . import financial_keys, mp_orders
 
 
 def enabled():
@@ -73,8 +74,44 @@ def overview(db, pid):
                 estado_pedido=order.estado, estado_reserva=reservation)
 
 
+def check_native_history(db, sale, profile):
+    # Un intento histórico incierto o de otro perfil impide autorizar un pago nuevo.
+    rows = db.execute(select(Payment, mp_attempt.c.producto, mp_attempt.c.solicitud_orden,
+                             mp_attempt.c.estado.label("intento"))
+                      .outerjoin(mp_attempt, mp_attempt.c.pago_id == Payment.id)
+                      .where(Payment.venta_id == sale.id))
+    for pay, product, request, state in rows:
+        if (pay.moneda != "MXN" or pay.monto != sale.total
+                or pay.estado not in {"RECHAZADO", "CANCELADO"} or state != pay.estado
+                or product != "CHECKOUT_API" or not isinstance(request, dict)
+                or not profile.matches_context(request.get("contexto"))):
+            raise HTTPException(409, "Historial financiero incompatible")
+
+
+def payable(db, order, sale, mobile):
+    oid = order.id
+    if (mobile["fase"] != "RECIBIDO" or sale.cliente_id != order.cliente_id
+            or sale.sucursal_id != order.sucursal_id or mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
+            or sale.estado != "PENDIENTE" or not sale.vence_at or expired(sale.vence_at)
+            or sale.total != order.total or sale.total != Decimal(mobile["oferta"]["total"])):
+        raise HTTPException(409, "Pedido sin reserva pagable")
+    subtotal = db.scalar(select(func.sum(OrderDetail.precio_unitario * OrderDetail.cantidad
+                                         - OrderDetail.descuento)).where(OrderDetail.pedido_id == oid))
+    if subtotal is None or subtotal - order.descuento + Decimal(mobile["oferta"]["envio"]) != sale.total:
+        raise HTTPException(409, "Los detalles del pedido no coinciden con la reserva")
+    method = db.scalar(select(PaymentMethod.id).where(PaymentMethod.codigo == "MERCADO_PAGO",
+                                                      PaymentMethod.activo))
+    if not method:
+        raise HTTPException(409, "Método no disponible")
+    if needs_review(db, sale.id):
+        raise HTTPException(409, "El pedido tiene un pago en conciliación")
+    payment = db.scalar(select(Payment).where(Payment.venta_id == sale.id,
+                         Payment.estado.in_(["PENDIENTE", "EN_PROCESO", "APROBADO"])))
+    return method, payment
+
+
 @atomic
-def reserve(db, actor, oid, key, *, native_intent=None, profile=None):
+def reserve(db, actor, oid, key, *, native_intent=None, profile=None, token=None):
     cid = own_customer(db, actor).id
     order, sale, mobile = load(db, oid)
     if cid != order.cliente_id:
@@ -95,22 +132,14 @@ def reserve(db, actor, oid, key, *, native_intent=None, profile=None):
         if not native and prior_ctx is not None and not active_profile.matches_context(prior_ctx):
             raise HTTPException(409, "Contexto financiero pendiente de revisión")
         return prior, False
-    if (mobile["oferta"]["metodo"] != "MERCADO_PAGO" or order.estado != "PENDIENTE"
-            or sale.estado != "PENDIENTE" or not sale.vence_at or expired(sale.vence_at)
-            or sale.total != order.total or sale.total != Decimal(mobile["oferta"]["total"])):
-        raise HTTPException(409, "Pedido sin reserva pagable")
-    subtotal = db.scalar(select(func.sum(OrderDetail.precio_unitario * OrderDetail.cantidad
-                                         - OrderDetail.descuento)).where(OrderDetail.pedido_id == oid))
-    if subtotal is None or subtotal - order.descuento + Decimal(mobile["oferta"]["envio"]) != sale.total:
-        raise HTTPException(409, "Los detalles del pedido no coinciden con la reserva")
-    method = db.scalar(select(PaymentMethod.id).where(PaymentMethod.codigo == "MERCADO_PAGO",
-                                                      PaymentMethod.activo))
-    if not method:
-        raise HTTPException(409, "Método no disponible")
-    if needs_review(db, sale.id):
-        raise HTTPException(409, "El pedido tiene un pago en conciliación")
-    payment = db.scalar(select(Payment).where(Payment.venta_id == sale.id,
-                         Payment.estado.in_(["PENDIENTE", "EN_PROCESO", "APROBADO"])))
+    method, payment = payable(db, order, sale, mobile)
+    if native:
+        check_native_history(db, sale, active_profile)
+        if db.scalar(select(IdempotencyRecord.id).where(
+                IdempotencyRecord.operacion == scope, IdempotencyRecord.clave == key).limit(1)):
+            raise HTTPException(409, "Referencia financiera incompatible")
+    if native and not financial_keys.decide(db, actor, active_profile, key, oid, token=token):
+        raise HTTPException(409, "Intento sin correspondencia verificable")
     new = payment is None
     if new:
         ref = "dg-" + uuid4().hex
@@ -349,7 +378,9 @@ def apply_payment(db, resource, data, *, expected_product=None, profile=None):
         elif state == "APROBADO" and pay.estado != "APROBADO" and needs_review(db, sale.id):
             reason = "APROBACION_NO_APLICABLE"
         elif state == "APROBADO" and (pay.estado not in {"PENDIENTE", "EN_PROCESO","APROBADO"}
-                or (pay.estado != "APROBADO" and (order.estado != "PENDIENTE" or sale.estado != "PENDIENTE"
+                or (pay.estado != "APROBADO" and (mobile["fase"] != "RECIBIDO"
+                    or sale.sucursal_id != order.sucursal_id or sale.cliente_id != order.cliente_id
+                    or order.estado != "PENDIENTE" or sale.estado != "PENDIENTE"
                     or not sale.vence_at or expired(sale.vence_at))
                     and not recoverable_reservation(db, order, sale, mobile, pay))):
             reason = "APROBACION_NO_APLICABLE"

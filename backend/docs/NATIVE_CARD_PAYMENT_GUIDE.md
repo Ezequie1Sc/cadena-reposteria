@@ -1,3 +1,5 @@
+> Para la candidata 3.6.3 consultar [la guía vigente](MOBILE_INTEGRATION_V3.6.3.md). El contenido anterior se conserva como referencia histórica.
+
 # Pago nativo de un pedido
 
 Consultar las capacidades utilizando la sesión del cliente. Con pagos_nativos=false mantener el flujo alojado disponible. El contrato local de POST /movil/pedidos/{oid}/pagos-nativos recibe Authorization Bearer e Idempotency-Key UUID. El servidor obtiene el precio, moneda, reserva y cliente. Los campos de precio enviados en el cuerpo producen 422.

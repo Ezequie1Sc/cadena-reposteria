@@ -106,7 +106,7 @@ def simultaneous(fn):
 
 @pytest.mark.parametrize("scenario", ["active", "expired", "sold_out", "delivery", "race",
                                       "cancel_confirmed", "legacy", "pending", "ambiguous",
-                                      "manual", "legacy_lookup", "mixed_products", "native_distinct", "native_late"])
+                                      "manual", "legacy_lookup", "mixed_products", "native_distinct", "native_late", "native_resolution", "native_reconcile"])
 def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch, scenario):
     from app.core.config import settings
     from app.modules.customers.model import Customer
@@ -152,7 +152,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         with factory() as db:
             if scenario == "native_distinct":
                 return reserve(db, db.get(User, uid), oid, f"native-{i}", native_intent={"tipo":"credit_card"})
-            if scenario == "native_late" or (scenario == "mixed_products" and i):
+            if scenario in {"native_late", "native_resolution", "native_reconcile"} or (scenario == "mixed_products" and i):
                 return reserve(db, db.get(User, uid), oid, "native-key", native_intent={"tipo":"credit_card"})
             return reserve(db, db.get(User, uid), oid, f"checkout-key-{i}")
     a, b = simultaneous(start)
@@ -166,6 +166,10 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         # Simula el reinicio tras confirmar reserve y antes de guardar la respuesta.
         from app.modules.payments.checkout_routes import latest
         for _ in range(0 if scenario == "native_late" else 2):
+            if scenario in {"native_resolution", "native_reconcile"}:
+                from app.modules.payments.native_routes import read_payment
+                assert read_payment(oid, a[0], db, db.get(User, uid)).accion == "REVISION"
+                continue
             interrupted = latest(oid, db, db.get(User, uid), a[0])
             assert interrupted["estado"] == "PENDIENTE"
             assert interrupted["estado_checkout"] == "CREANDO"
@@ -178,10 +182,33 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                                                    status_detail="accredited")]},
                     user_id=42, external_reference=ref, last_updated_date=datetime.now(timezone.utc).isoformat())
     resource = verified["id"]
-    if scenario == "native_late":
+    if scenario in {"native_late", "native_resolution", "native_reconcile"}:
         verified["processing_mode"] = "automatic"
         verified["integration_data"] = {"application_id": 199}
-    if scenario != "active":
+    if scenario in {"native_resolution", "native_reconcile"}:
+        from uuid import uuid4
+        from app.modules.payments import checkout, native_routes, mercado_pago
+
+        def lookup(method, path, **kwargs):
+            assert method == "GET"
+            return {"data": [verified], "paging": {"total": 1}} if path == "/v1/orders" else verified
+
+        monkeypatch.setattr(mercado_pago, "request", lookup)
+
+        def compete(i):
+            with factory() as db:
+                if i:
+                    apply_payment(db, resource, verified, expected_product="CHECKOUT_API")
+                elif scenario == "native_reconcile":
+                    checkout.reconcile_attempt(db, a[0])
+                else:
+                    user = db.get(User, uid)
+                    ctx = native_routes.financial_context(user).contexto
+                    native_routes.resolve_payment(oid, db, user, uuid4(), ctx)
+                return 200
+
+        assert simultaneous(compete) == ([409, 200] if scenario == "native_resolution" else [200, 200])
+    elif scenario != "active":
         from datetime import timedelta
         from sqlalchemy import update
         from app.modules.mobile.model import mp_attempt, quote as quotes, dispatch
@@ -292,7 +319,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         moves = list(db.scalars(select(InventoryMovement).where(
             InventoryMovement.inventario_id == ids["inventory"]).order_by(InventoryMovement.id)))
         assert all(m.cantidad_nueva >= 0 for m in moves)
-        assert len(moves) in ({1, 3} if scenario == "race" else {1 if scenario == "active" else 3})
+        assert len(moves) in ({1, 3} if scenario == "race" else {1 if scenario in {"active", "native_resolution", "native_reconcile"} else 3})
 
 
 @pytest.mark.parametrize("same_key", [False, True])

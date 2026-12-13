@@ -5,6 +5,7 @@ from sqlalchemy import (
     String,
     Boolean,
     DateTime,
+    func,
     ForeignKey,
     Index,
     text,
@@ -95,4 +96,15 @@ spei_evidence = Table(
     meta,
     Column("referencia", String(255), primary_key=True),
     ref("pago_id", Payment.id, unique=True),
+)
+
+mp_keys = Table(
+    "claves_mp", meta,
+    Column("clave", String(100), primary_key=True),
+    Column("usuario_id", number, ForeignKey(User.id), nullable=False),
+    Column("pedido_id", number, ForeignKey(Order.id)),
+    Column("contexto", String(64), nullable=False),
+    Column("cerrada", Boolean, nullable=False),
+    Column("huella", String(64), unique=True),
+    Column("creada", DateTime(timezone=True), nullable=False, server_default=func.now()),
 )
