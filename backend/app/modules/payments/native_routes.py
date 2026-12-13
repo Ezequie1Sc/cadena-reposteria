@@ -15,11 +15,12 @@ from app.modules.orders.customer_routes import ClientUser
 from app.shared.commerce import PositiveID, StrictModel, atomic, own_customer
 from app.shared.commerce_models import IdempotencyRecord
 from app.modules.mobile.model import mp_attempt
+from app.modules.mobile.operations import info, load
 from app.modules.payments.model import Payment
 from app.modules.sales.model import Sale
 from app.modules.orders.model import Order
 from app.modules.auth.rate_limit_repository import rate_limit_repository
-from . import checkout, mercado_pago, mp_orders
+from . import financial_keys, checkout, mercado_pago, mp_orders
 from .checkout_routes import NotificationResult, signature_header
 
 
@@ -120,7 +121,7 @@ class RecoveredPayment(NativePayment):
     operacion_incierta: bool
 
 
-def native_status(db, pid, *, recovery=False):
+def native_status(db, pid, *, actor, recovery=False):
     overview = checkout.overview(db, pid)
     payment = db.get(Payment, pid)
     action = overview["accion"]
@@ -129,9 +130,15 @@ def native_status(db, pid, *, recovery=False):
     retry = (action == "FINALIZAR" and payment.estado in {"RECHAZADO","CANCELADO"}
              and overview["estado_reserva"] == "ACTIVA" and overview["estado_pedido"] == "PENDIENTE")
     if retry:
-        retry = db.scalar(select(Payment.id).where(
-            Payment.venta_id == payment.venta_id, Payment.estado.in_(["PENDIENTE","EN_PROCESO","APROBADO"])
-        ).limit(1)) is None
+        try:
+            native_enabled(actor)
+            profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=True)
+            sale = db.get(Sale, payment.venta_id)
+            order = db.get(Order, sale.pedido_id)
+            checkout.payable(db, order, sale, info(db, order.id))
+            checkout.check_native_history(db, sale, profile)
+        except HTTPException:
+            retry = False
     result = NativePayment(
         pago_id=pid, estado=payment.estado, estado_pedido=overview["estado_pedido"],
         estado_reserva=overview["estado_reserva"], moneda=payment.moneda,
@@ -164,13 +171,13 @@ def recover_payment(oid: PositiveID, db: DbSession, actor: ClientUser,
             raise HTTPException(409, "El pedido tiene otra operación financiera")
         raise HTTPException(404, "Intento no encontrado")
     require_owned_attempt(db, actor, oid, pid)
-    return native_status(db, pid, recovery=True)
+    return native_status(db, pid, actor=actor, recovery=True)
 
 
 @router.get("/movil/pedidos/{oid}/pagos-nativos/{pid}", response_model=NativePayment)
 def read_payment(oid: PositiveID, pid: PositiveID, db: DbSession, actor: ClientUser):
     require_owned_attempt(db, actor, oid, pid)
-    return native_status(db, pid)
+    return native_status(db, pid, actor=actor)
 
 
 def require_owned_attempt(db, actor, oid, pid):
@@ -194,8 +201,10 @@ def require_owned_attempt(db, actor, oid, pid):
              responses={413:{"model":FinancialError},415:{"model":FinancialError}},
              dependencies=[Depends(native_enabled)])
 def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
-        key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+        key: Annotated[UUID, Header(alias="Idempotency-Key")],
+        context: Annotated[str | None, Header(alias="X-Financial-Context", pattern="^[a-f0-9]{64}$")] = None):
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=True)
+    financial_keys.verify_context(actor, profile, context)
     limit = rate_limit_repository.record_attempt(db, key=f"checkout_api:{actor.id}", limit=12, window_seconds=60)
     if not limit.allowed:
         raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(limit.retry_after)})
@@ -205,8 +214,8 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
         IdempotencyRecord.usuario_id == actor.id, IdempotencyRecord.operacion == "checkout_api",
         IdempotencyRecord.clave == str(key)))
     if prior is not None:
-        pid, _ = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile)
-        return native_status(db, pid)
+        pid, _ = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile, token=data.token)
+        return native_status(db, pid, actor=actor)
     if not actor.email:
         raise HTTPException(409, "Se requiere correo del cliente")
     payer = {"email": actor.email}
@@ -227,7 +236,7 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
         if not isinstance(remote.get("payment_method"),dict) or remote["payment_method"].get("id") != data.marca:
             raise HTTPException(409, "Método de tarjeta sin confirmar")
         payer["customer_id"] = customer
-    pid, first = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile)
+    pid, first = checkout.reserve(db, actor, oid, str(key), native_intent=fingerprint, profile=profile, token=data.token)
     if first:
         row = checkout.attempt(db, pid)
         total = row["solicitud_orden"]["total_amount"]
@@ -248,7 +257,7 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
             db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
                        mp_attempt.c.actualizado.is_(None)).values(estado="CONCILIACION"))
             db.commit()
-    return native_status(db, pid)
+    return native_status(db, pid, actor=actor)
 
 
 class SavedCard(StrictModel):
@@ -364,11 +373,25 @@ def ensure_wallet(db, actor, *, profile):
 @router.post("/movil/cartera/tarjetas", response_model=SavedCard, dependencies=[Depends(wallet_enabled)],
              responses={413:{"model":FinancialError},415:{"model":FinancialError}})
 def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
-           key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+           key: Annotated[UUID, Header(alias="Idempotency-Key")],
+           context: Annotated[str | None, Header(alias="X-Financial-Context", pattern="^[a-f0-9]{64}$")] = None):
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
+    financial_keys.verify_context(actor, profile, context)
     quota = rate_limit_repository.record_attempt(db, key=f"wallet_enroll:{actor.id}", limit=12, window_seconds=60)
     if not quota.allowed:
         raise HTTPException(429, "Demasiados intentos", headers={"Retry-After": str(quota.retry_after)})
+    cid = own_customer(db, actor).id
+    fresh = financial_keys.decide(db, actor, profile, key, None, token=data.token)
+    if fresh and db.scalar(text("""SELECT 1 FROM gestion_interna.altas_tarjeta_mp a
+            JOIN gestion_interna.carteras_mp c ON c.id=a.cartera_id
+            WHERE a.clave=:key AND (c.cliente_id<>:cid OR c.comercio<>:comercio
+                OR c.ambiente<>:ambiente OR c.aplicacion IS DISTINCT FROM :aplicacion) LIMIT 1"""),
+            {"key": key, "cid": cid, **profile.financial_context}):
+        raise HTTPException(409, "Alta en otro contexto")
+    if not fresh and not db.scalar(text("""SELECT 1 FROM gestion_interna.altas_tarjeta_mp
+            WHERE clave=:key AND cartera_id=:wallet"""),
+            {"key": key, "wallet": wallet_for(db, actor, profile=profile)}):
+        raise HTTPException(409, "Alta sin correspondencia verificable")
     wallet = ensure_wallet(db, actor, profile=profile)
     params = {"wallet": wallet, "key": key}
     customer = db.scalar(text("""SELECT cliente_externo FROM gestion_interna.carteras_mp
@@ -384,9 +407,10 @@ def enroll(data: CardEnrollment, db: DbSession, actor: ClientUser,
     if inserted is None:
         card = db.scalar(text("""SELECT referencia_confirmar FROM gestion_interna.altas_tarjeta_mp
             WHERE cartera_id=:wallet AND clave=:key AND tarjeta_id IS NULL"""), params)
-        db.commit()
         if not card:
+            db.rollback()
             raise HTTPException(409, "Alta de tarjeta pendiente de conciliación")
+        db.commit()
     else:
         db.commit()
         result = mercado_pago.request("POST", path, json={"token": data.token.get_secret_value()}, profile=profile)
@@ -506,3 +530,85 @@ def capabilities(actor: ClientUser) -> PaymentCapabilities:
         autenticacion_adicional="NO_DISPONIBLE",
         public_key=native_profile.public_key if (native_ok or saved_ok) and native_profile is not None else None,
     )
+
+
+class FinancialContext(StrictModel):
+    contexto: str
+
+
+class Resolution(FinancialContext):
+    clave: UUID
+    pedido_id: int | None
+    estado: Literal["CERRADA_SIN_ENVIO"] = "CERRADA_SIN_ENVIO"
+    accion: Literal["SOLICITAR_CONSENTIMIENTO"] = "SOLICITAR_CONSENTIMIENTO"
+    puede_reintentar: Literal[True] = True
+    importe: str | None
+    moneda: Literal["MXN"] | None
+
+
+ContextHeader = Annotated[str, Header(alias="X-Financial-Context", pattern="^[a-f0-9]{64}$")]
+OriginalKey = Annotated[UUID, Header(alias="Idempotency-Key")]
+
+
+@router.get("/movil/pagos/contexto", response_model=FinancialContext)
+def financial_context(actor: ClientUser):
+    if not settings.native_payments_available_for(actor.id):
+        wallet_enabled(actor)
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API")
+    return FinancialContext(contexto=financial_keys.context(actor, profile))
+
+
+def resolution_profile(db, actor, context):
+    profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API")
+    financial_keys.verify_context(actor, profile, context)
+    limit = rate_limit_repository.record_attempt(
+        db, key=f"resolve_mp:{actor.id}", limit=12, window_seconds=60)
+    if not limit.allowed:
+        raise HTTPException(429, "Demasiadas solicitudes", headers={"Retry-After": str(limit.retry_after)})
+    return profile
+
+
+@router.post("/movil/pedidos/{oid}/pagos-nativos/resolucion", response_model=Resolution,
+             dependencies=[Depends(native_enabled)])
+def resolve_payment(oid: PositiveID, db: DbSession, actor: ClientUser, key: OriginalKey, context: ContextHeader):
+    profile = resolution_profile(db, actor, context)
+    return close_payment(db, actor, profile, key, oid)
+
+
+@atomic
+def close_payment(db, actor, profile, key, oid):
+    cid = own_customer(db, actor).id
+    order, sale, mobile = load(db, oid)
+    if order.cliente_id != cid:
+        raise HTTPException(404, "Pedido no encontrado")
+    if db.scalar(select(IdempotencyRecord.id).where(
+            IdempotencyRecord.operacion == "checkout_api", IdempotencyRecord.clave == str(key)).limit(1)):
+        raise HTTPException(409, "Consultar el intento original")
+    checkout.payable(db, order, sale, mobile)
+    checkout.check_native_history(db, sale, profile)
+    financial_keys.decide(db, actor, profile, key, oid, close=True)
+    return Resolution(contexto=financial_keys.context(actor, profile), clave=key, pedido_id=oid,
+                      importe=format(sale.total, ".2f"), moneda="MXN")
+
+
+@router.post("/movil/cartera/tarjetas/resolucion", response_model=Resolution,
+             dependencies=[Depends(wallet_enabled)])
+def resolve_enrollment(db: DbSession, actor: ClientUser, key: OriginalKey, context: ContextHeader):
+    profile = resolution_profile(db, actor, context)
+    return close_enrollment(db, actor, profile, key)
+
+
+@atomic
+def close_enrollment(db, actor, profile, key):
+    cid = own_customer(db, actor).id
+    financial_keys.decide(db, actor, profile, key, None, close=True)
+    wallet = wallet_for(db, actor, profile=profile, lock=True)
+    if db.scalar(text("""SELECT 1 FROM gestion_interna.carteras_mp
+            WHERE cliente_id=:cid AND comercio=:comercio AND ambiente=:ambiente AND estado<>'ACTIVA'
+            UNION ALL SELECT 1 FROM gestion_interna.altas_tarjeta_mp
+            WHERE clave=:key OR (cartera_id=:wallet AND tarjeta_id IS NULL) LIMIT 1"""),
+            {"cid": cid, "comercio": profile.collector_id, "ambiente": profile.environment,
+             "wallet": wallet, "key": key}):
+        raise HTTPException(409, "Consultar la cartera y el alta original")
+    return Resolution(contexto=financial_keys.context(actor, profile), clave=key, pedido_id=None,
+                      importe=None, moneda=None)

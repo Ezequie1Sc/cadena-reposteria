@@ -3,7 +3,7 @@
   "info": {
     "title": "Sistema de Gestión de Repostería",
     "description": "API para administrar ventas, inventario, sucursales y pagos de una cadena de repostería.",
-    "version": "3.6.0"
+    "version": "3.6.3"
   },
   "paths": {
     "/health": {
@@ -559,6 +559,117 @@
         }
       }
     },
+    "/movil/pedidos/{oid}/pagos-nativos/recuperacion": {
+      "get": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Recover Payment",
+        "operationId": "recover_payment_movil_pedidos__oid__pagos_nativos_recuperacion_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "oid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Oid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveredPayment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operación incompatible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/movil/pedidos/{oid}/pagos-nativos/{pid}": {
       "get": {
         "tags": [
@@ -702,6 +813,23 @@
               "format": "uuid",
               "title": "Idempotency-Key"
             }
+          },
+          {
+            "name": "X-Financial-Context",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Financial-Context"
+            }
           }
         ],
         "requestBody": {
@@ -811,6 +939,107 @@
         }
       }
     },
+    "/movil/cartera/tarjetas/recuperacion": {
+      "get": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Recover Enrollment",
+        "operationId": "recover_enrollment_movil_cartera_tarjetas_recuperacion_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentRecovery"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operación incompatible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/movil/cartera/tarjetas": {
       "post": {
         "tags": [
@@ -832,6 +1061,23 @@
               "type": "string",
               "format": "uuid",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-Financial-Context",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Financial-Context"
             }
           }
         ],
@@ -1315,6 +1561,327 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/movil/pagos/contexto": {
+      "get": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Financial Context",
+        "operationId": "financial_context_movil_pagos_contexto_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialContext"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operación incompatible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/movil/pedidos/{oid}/pagos-nativos/resolucion": {
+      "post": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Resolve Payment",
+        "operationId": "resolve_payment_movil_pedidos__oid__pagos_nativos_resolucion_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "oid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Oid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-Financial-Context",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "X-Financial-Context"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resolution"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operación incompatible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/movil/cartera/tarjetas/resolucion": {
+      "post": {
+        "tags": [
+          "Pagos móviles"
+        ],
+        "summary": "Resolve Enrollment",
+        "operationId": "resolve_enrollment_movil_cartera_tarjetas_resolucion_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-Financial-Context",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "X-Financial-Context"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resolution"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere autenticación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso insuficiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso inaccesible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Operación incompatible o pendiente de conciliación"
+          },
+          "422": {
+            "description": "Solicitud financiera inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Capacidad deshabilitada o resultado incierto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/roles": {
@@ -14009,6 +14576,45 @@
         "type": "object",
         "title": "EmployeePatch"
       },
+      "EnrollmentRecovery": {
+        "properties": {
+          "accion": {
+            "type": "string",
+            "enum": [
+              "FINALIZAR",
+              "REVISION"
+            ],
+            "title": "Accion"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "CONFIRMADA",
+              "ELIMINADA",
+              "INCIERTA"
+            ],
+            "title": "Estado"
+          },
+          "tarjeta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "accion",
+          "estado",
+          "tarjeta"
+        ],
+        "title": "EnrollmentRecovery"
+      },
       "Entry": {
         "properties": {
           "cantidad": {
@@ -14136,6 +14742,20 @@
           "ventas_canceladas"
         ],
         "title": "ExpirationResponse"
+      },
+      "FinancialContext": {
+        "properties": {
+          "contexto": {
+            "type": "string",
+            "title": "Contexto"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contexto"
+        ],
+        "title": "FinancialContext"
       },
       "FinancialError": {
         "properties": {
@@ -16952,6 +17572,77 @@
         ],
         "title": "Reconciliation"
       },
+      "RecoveredPayment": {
+        "properties": {
+          "pago_id": {
+            "type": "integer",
+            "title": "Pago Id"
+          },
+          "estado": {
+            "type": "string",
+            "title": "Estado"
+          },
+          "estado_pedido": {
+            "type": "string",
+            "title": "Estado Pedido"
+          },
+          "estado_reserva": {
+            "type": "string",
+            "title": "Estado Reserva"
+          },
+          "accion": {
+            "type": "string",
+            "enum": [
+              "CONSULTAR",
+              "FINALIZAR",
+              "REVISION"
+            ],
+            "title": "Accion"
+          },
+          "moneda": {
+            "type": "string",
+            "const": "MXN",
+            "title": "Moneda"
+          },
+          "importe": {
+            "type": "string",
+            "title": "Importe"
+          },
+          "puede_reintentar": {
+            "type": "boolean",
+            "title": "Puede Reintentar"
+          },
+          "registro_tarjeta": {
+            "type": "string",
+            "const": "OPERACION_INDEPENDIENTE",
+            "title": "Registro Tarjeta",
+            "default": "OPERACION_INDEPENDIENTE"
+          },
+          "estado_intento": {
+            "type": "string",
+            "title": "Estado Intento"
+          },
+          "operacion_incierta": {
+            "type": "boolean",
+            "title": "Operacion Incierta"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pago_id",
+          "estado",
+          "estado_pedido",
+          "estado_reserva",
+          "accion",
+          "moneda",
+          "importe",
+          "puede_reintentar",
+          "estado_intento",
+          "operacion_incierta"
+        ],
+        "title": "RecoveredPayment"
+      },
       "Recovery": {
         "properties": {
           "usuario_id": {
@@ -17276,6 +17967,81 @@
           "inventarios"
         ],
         "title": "RegisteredProduct"
+      },
+      "Resolution": {
+        "properties": {
+          "contexto": {
+            "type": "string",
+            "title": "Contexto"
+          },
+          "clave": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Clave"
+          },
+          "pedido_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pedido Id"
+          },
+          "estado": {
+            "type": "string",
+            "const": "CERRADA_SIN_ENVIO",
+            "title": "Estado",
+            "default": "CERRADA_SIN_ENVIO"
+          },
+          "accion": {
+            "type": "string",
+            "const": "SOLICITAR_CONSENTIMIENTO",
+            "title": "Accion",
+            "default": "SOLICITAR_CONSENTIMIENTO"
+          },
+          "puede_reintentar": {
+            "type": "boolean",
+            "const": true,
+            "title": "Puede Reintentar",
+            "default": true
+          },
+          "importe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importe"
+          },
+          "moneda": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "MXN"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moneda"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contexto",
+          "clave",
+          "pedido_id",
+          "importe",
+          "moneda"
+        ],
+        "title": "Resolution"
       },
       "Review": {
         "properties": {
