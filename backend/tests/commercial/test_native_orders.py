@@ -145,3 +145,66 @@ def test_signed_native_webhook_recovers_unidentified_order(order, commerce, secu
     assert calls == ["POST","GET","GET"]
     assert commerce("GET",path+"/"+str(result["pago_id"])).json()["estado"] == "APROBADO"
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
+
+
+def test_resolution_http_and_late_request(order, commerce, security_client, headers, monkeypatch):
+    from fastapi import HTTPException
+
+    calls = []
+
+    def lost(method, path, **kwargs):
+        calls.append(path)
+        raise HTTPException(503)
+
+    monkeypatch.setattr(mercado_pago, "request", lost)
+    oid, _ = order
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    resolve = path + "/resolucion"
+    ctx = commerce("GET", "/movil/pagos/contexto").json()["contexto"]
+    key = str(uuid4())
+    h = {**headers(3), "X-Financial-Context": ctx, "Idempotency-Key": key}
+    assert security_client.post(resolve).status_code in {401, 403}
+    assert commerce("POST", resolve, key=key).status_code == 422
+    assert security_client.post(resolve, headers={**h, **headers(2)}).status_code == 403
+    assert commerce("GET", path + "/recuperacion", key=key).status_code == 404
+    for attr, changed in [("mp_native_application_id", 111), ("mp_native_collector_id", 222),
+                          ("mercado_pago_environment", "production"), ("mercado_pago_native_qa_restricted", True)]:
+        with monkeypatch.context() as m:
+            m.setattr(settings, attr, changed)
+            assert security_client.post(resolve, headers=h).status_code in {409, 503}
+    result = security_client.post(resolve, headers=h)
+    assert result.status_code == 200, result.text
+    assert result.json()["clave"] == key and result.json()["pedido_id"] == oid
+    assert result.json()["estado"] == "CERRADA_SIN_ENVIO"
+    assert security_client.post(resolve, headers=h).json() == result.json()
+    body = {"token": "syntheticNewConsentToken", "marca": "visa", "tipo": "credit_card"}
+    assert commerce("POST", path, key=key, body=body).status_code == 409
+    assert calls == []
+    new = {**h, "Idempotency-Key": str(uuid4())}
+    assert security_client.post(path, headers=new, json=body).json()["accion"] == "REVISION"
+    assert security_client.post(resolve, headers=new).status_code == 409
+    assert security_client.post(resolve, headers=h).status_code == 409
+    assert commerce("POST", path, key=str(uuid4()), body=body).status_code == 409
+    assert calls == ["/v1/orders"]
+
+
+def test_rejection_requires_new_key_and_token(order, commerce, monkeypatch):
+    calls = []
+
+    def rejected(method, path, *, json, **kwargs):
+        calls.append(path)
+        return {**native_order_response(json), "processing_mode": "automatic", "id": f"ORDTEST{len(calls)}",
+                "status": "failed", "status_detail": "failed"}
+
+    monkeypatch.setattr(mercado_pago, "request", rejected)
+    path = f"/movil/pedidos/{order[0]}/pagos-nativos"
+    key = str(uuid4())
+    body = {"marca": "visa", "tipo": "credit_card", "token": "syntheticRejectedToken"}
+    assert commerce("POST", path, key=key, body=body).json()["puede_reintentar"]
+    assert commerce("GET", path + "/recuperacion", key=key).json()["estado"] == "RECHAZADO"
+    assert commerce("POST", path, key=str(uuid4()), body=body).status_code == 409
+    body["token"] = "syntheticSecondToken"
+    assert commerce("POST", path, key=key, body=body).json()["estado"] == "RECHAZADO"
+    assert len(calls) == 1
+    assert commerce("POST", path, key=str(uuid4()), body=body).json()["estado"] == "RECHAZADO"
+    assert len(calls) == 2
