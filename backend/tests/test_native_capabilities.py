@@ -82,10 +82,10 @@ def test_openapi_contract_compatibility_profiles_and_previous_routes():
             if method in http_methods
         }
 
-    assert len(disabled["paths"]) == 134
-    assert len(enabled["paths"]) == 142
-    assert len(operations(disabled)) == 173
-    assert len(operations(enabled)) == 183
+    assert len(disabled["paths"]) == 135
+    assert len(enabled["paths"]) == 143
+    assert len(operations(disabled)) == 174
+    assert len(operations(enabled)) == 184
 
     root = Path(__file__).resolve().parents[1]
     with (root / "docs" / "DulceGestion-Backend-V3.6.0-OpenAPI.json").open(
@@ -145,11 +145,16 @@ def test_missing_account_disables_both_products(monkeypatch, missing):
 
 def test_current_openapi_artifacts_match_full_application():
     spec = export_openapi_profile(True)
-    assert spec["info"]["version"] == "3.6.4"
+    assert spec["info"]["version"] == "3.6.5"
     docs = Path(__file__).resolve().parents[1] / "docs"
-    for name in ("openapi.json", "DulceGestion-Backend-V3.6.4-OpenAPI.json"):
+    for name in ("openapi.json", "DulceGestion-Backend-V3.6.5-OpenAPI.json"):
         assert json.loads((docs / name).read_bytes()) == spec
-    old = json.loads((docs / "DulceGestion-Backend-V3.6.3-OpenAPI.json").read_bytes())
+    responses = spec["paths"]["/movil/pedidos/{oid}/pagos-nativos/{pid}/3ds"]["post"]["responses"]
+    assert set(responses["200"]["content"]) == {"text/html"}
+    assert "content" not in responses["204"]
+    for code in ("401", "403", "404", "409", "422", "429", "500", "503"):
+        assert set(responses[code]["content"]) == {"application/json"}
+    old = json.loads((docs / "DulceGestion-Backend-V3.6.4-OpenAPI.json").read_bytes())
     for path, methods in old["paths"].items():
         assert methods.keys() <= spec["paths"][path].keys()
     for path in ("/movil/cartera/tarjetas/resolucion", "/movil/pedidos/{oid}/pagos-nativos/resolucion"):
