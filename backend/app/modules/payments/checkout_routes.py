@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Query, Security
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Security
 from fastapi.security import APIKeyHeader
 from sqlalchemy import select, update
 from pydantic import AwareDatetime, Field, field_validator
@@ -101,7 +101,16 @@ def events(db: DbSession, actor: AdminUser, limit: Limit = 50, offset: Offset = 
                       .limit(limit).offset(offset)).mappings().all()
 
 
-signature_header = APIKeyHeader(name="x-signature", scheme_name="MercadoPagoHMAC",
+class SignatureHeader(APIKeyHeader):
+    async def __call__(self, request: Request):
+        if not request.headers.get(self.model.name):
+            # Rechazo previo al validador: se registra antes de delegar la respuesta original.
+            profile = "CHECKOUT_API" if request.url.path.endswith("/checkout-api") else "CHECKOUT_PRO"
+            mercado_pago.log_hmac("signature_missing", profile)
+        return await super().__call__(request)
+
+
+signature_header = SignatureHeader(name="x-signature", scheme_name="MercadoPagoHMAC",
                                description="HMAC-SHA256 del manifiesto de Mercado Pago")
 
 
@@ -113,7 +122,8 @@ def webhook(db: DbSession, resource: Annotated[str, Query(alias="data.id", max_l
     from app.core.payment_profiles import PaymentProfileRegistry
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_PRO", for_creation=False)
     mercado_pago.verify_signature(
-        resource, x_request_id, x_signature, secret=profile.webhook_secret.get_secret_value()
+        resource, x_request_id, x_signature, secret=profile.webhook_secret.get_secret_value(),
+        log_profile="CHECKOUT_PRO",
     )
     path = "/v1/orders/" if resource.startswith("ORD") else "/v1/payments/"
     data = mercado_pago.request("GET", path + resource, profile=profile)

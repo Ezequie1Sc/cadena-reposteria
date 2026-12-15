@@ -65,7 +65,8 @@ def native_notification(db: DbSession, resource: Annotated[str, Query(alias="dat
     # La conciliación debe seguir disponible para intentos existentes aunque se suspendan las altas.
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
     mercado_pago.verify_signature(
-        resource, request_id, signature, secret=profile.webhook_secret.get_secret_value()
+        resource, request_id, signature, secret=profile.webhook_secret.get_secret_value(),
+        log_profile="CHECKOUT_API",
     )
     data = mercado_pago.request("GET", "/v1/orders/" + resource, profile=profile)
     snapshot = mp_orders.parse(data)

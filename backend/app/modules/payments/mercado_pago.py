@@ -106,21 +106,52 @@ def checkout_link(url):
     return url
 
 
-def verify_signature(resource, request_id, signature, *, secret):
+hmac_logger = logging.getLogger("dulcegestion.payments.webhook_hmac")
+if not hmac_logger.handlers:
+    # Uvicorn solo configura sus propios loggers: sin handler, INFO se perdería en Render.
+    _hmac_handler = logging.StreamHandler()
+    _hmac_handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+    hmac_logger.addHandler(_hmac_handler)
+    hmac_logger.setLevel(logging.INFO)
+    hmac_logger.propagate = False
+
+
+def log_hmac(category, profile, **fields):
+    """Registra solo metadatos no sensibles; nunca secreto, firma, manifiesto ni identificadores."""
+    extra = "".join(f" {k}={v}" for k, v in fields.items())
+    level = logging.INFO if category == "valid" else logging.WARNING
+    hmac_logger.log(level, "webhook_hmac category=%s profile=%s%s", category, profile or "unknown", extra)
+
+
+def verify_signature(resource, request_id, signature, *, secret, log_profile=None):
+    def reject(category, detail="Firma inválida", **fields):
+        log_hmac(category, log_profile, secret_configured=bool(secret and isinstance(secret, str)), **fields)
+        raise HTTPException(401, detail)
+
     if not secret or not isinstance(secret, str):
-        raise HTTPException(401, "Firma inválida")
+        reject("secret_missing")
     if len(signature) > 512:
-        raise HTTPException(401, "Firma inválida")
-    if not (re.fullmatch(r"(?:[0-9]{1,32}|ORD[A-Z0-9]{1,61})", resource) and re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", request_id)):
-        raise HTTPException(401, "Notificación inválida")
+        reject("signature_malformed")
+    resource_ok = re.fullmatch(r"(?:[0-9]{1,32}|ORD[A-Z0-9]{1,61})", resource)
+    request_ok = re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", request_id)
+    if not (resource_ok and request_ok):
+        reject("resource_invalid" if not resource_ok else "request_id_invalid", "Notificación inválida",
+               request_id_len=len(request_id))
     fields = [part.strip().partition("=") for part in signature.split(",")]
     values = {k: v for k, _, v in fields}
     ts, digest = values.get("ts", ""), values.get("v1", "")
-    if (len(fields) != len(values) or not re.fullmatch(r"[0-9]{10}|[0-9]{13}", ts)
-            or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-        raise HTTPException(401, "Firma inválida")
+    if len(fields) != len(values) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        reject("signature_malformed")
+    if not re.fullmatch(r"[0-9]{10}|[0-9]{13}", ts):
+        reject("timestamp_invalid")
     seconds = int(ts) / (1000 if len(ts) == 13 else 1)
+    delta = time.time() - seconds
+    skew = round(delta)
+    kind = "order" if resource.startswith("ORD") else "numeric"
+    if abs(delta) > 300:
+        reject("timestamp_expired", ts_format=len(ts), skew_s=skew, resource_kind=kind)
     manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256)
-    if abs(time.time() - seconds) > 300 or not hmac.compare_digest(expected.hexdigest(), digest):
-        raise HTTPException(401, "Firma inválida")
+    if not hmac.compare_digest(expected.hexdigest(), digest):
+        reject("hmac_mismatch", ts_format=len(ts), skew_s=skew, request_id_len=len(request_id), resource_kind=kind)
+    log_hmac("valid", log_profile, secret_configured=True, ts_format=len(ts), skew_s=skew, resource_kind=kind)
