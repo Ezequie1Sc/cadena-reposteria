@@ -1,7 +1,7 @@
 import hashlib
 import hmac
 import logging
-import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -14,6 +14,9 @@ from app.modules.payments import mercado_pago
 SECRET = "s" * 64
 RESOURCE = "ORDHMAC123"
 REQUEST_ID = "req-hmac-observability"
+# Reloj fijo: los vectores parametrizados se crean al recolectar y no deben caducar
+# si la suite tarda más que la ventana de 300 s antes de ejecutarlos.
+FIXED_NOW = 1700000000
 
 
 def sign(ts, secret=SECRET, resource=RESOURCE, request_id=REQUEST_ID):
@@ -28,6 +31,13 @@ class Capture(logging.Handler):
 
     def emit(self, record):
         self.records.append(record)
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    clock = {"now": FIXED_NOW}
+    monkeypatch.setattr(mercado_pago, "time", SimpleNamespace(time=lambda: clock["now"]))
+    return clock
 
 
 @pytest.fixture
@@ -47,7 +57,7 @@ def text(handler):
 
 
 def now_ts():
-    return str(int(time.time()))
+    return str(FIXED_NOW)
 
 
 def cases():
@@ -94,11 +104,30 @@ def test_valid_signature_logs_info_without_sensitive_data(captured):
 
 
 def test_expired_with_correct_hmac_is_not_reported_as_mismatch(captured):
-    ts = str(int(time.time()) - 400)
+    ts = str(FIXED_NOW - 400)
     with pytest.raises(HTTPException):
         mercado_pago.verify_signature(RESOURCE, REQUEST_ID, f"ts={ts},v1={sign(ts)}", secret=SECRET)
     out = text(captured)
     assert "timestamp_expired" in out and "hmac_mismatch" not in out and "profile=unknown" in out
+
+
+@pytest.mark.parametrize("elapsed", [0, 299, 301, 3600])
+def test_parametrized_vectors_do_not_depend_on_collection_time(captured, fixed_clock, elapsed):
+    # Regresión: simula una suite que tarda `elapsed` segundos entre la recolección y la ejecución.
+    real_collection = cases()
+    time_module_now = FIXED_NOW + elapsed
+    assert cases() == real_collection  # vectores deterministas, sin reloj real
+    mismatch = next(c for c in real_collection if c[0] == "hmac_mismatch")
+    with pytest.raises(HTTPException) as exc:
+        mercado_pago.verify_signature(RESOURCE, REQUEST_ID, mismatch[2], secret=SECRET)
+    assert exc.value.status_code == 401 and "category=hmac_mismatch " in text(captured)
+    # La ventana de 300 s sigue vigente frente al reloj controlado.
+    fixed_clock["now"] = time_module_now
+    captured.records.clear()
+    with pytest.raises(HTTPException):
+        mercado_pago.verify_signature(RESOURCE, REQUEST_ID, mismatch[2], secret=SECRET)
+    expected = "hmac_mismatch" if elapsed <= 300 else "timestamp_expired"
+    assert f"category={expected} " in text(captured)
 
 
 @pytest.mark.parametrize("path,profile", [
