@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     mercado_pago_success_url: str | None = None
     mercado_pago_failure_url: str | None = None
     mercado_pago_pending_url: str | None = None
+    # Diagnóstico HMAC temporal V3.6.7: solo Staging, desactivado por defecto, nunca autentica.
+    mp_webhook_hmac_diagnostics: bool = False
+    mp_webhook_hmac_diagnostics_cross_profile: bool = False
 
     @property
     def native_payments_available(self) -> bool:
@@ -213,6 +216,11 @@ class Settings(BaseSettings):
     def production_settings(self):
         if self.app_env in {"staging", "production"} and self.debug:
             raise ValueError("DEBUG debe ser false fuera de desarrollo")
+        diagnostics = self.mp_webhook_hmac_diagnostics or self.mp_webhook_hmac_diagnostics_cross_profile
+        if diagnostics and self.app_env != "staging":
+            raise ValueError("El diagnóstico HMAC solo puede activarse en Staging")
+        if self.mp_webhook_hmac_diagnostics_cross_profile and not self.mp_webhook_hmac_diagnostics:
+            raise ValueError("El diagnóstico entre perfiles requiere MP_WEBHOOK_HMAC_DIAGNOSTICS")
         return self
 
 

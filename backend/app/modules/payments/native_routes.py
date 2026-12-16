@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 import re
 
-from fastapi import Response, APIRouter, Depends, Header, HTTPException, Query, Security
+from fastapi import Response, APIRouter, Depends, Header, HTTPException, Query, Request, Security
 from pydantic import Field, SecretStr, field_validator
 from sqlalchemy import select, update
 from sqlalchemy import text
@@ -20,7 +20,7 @@ from app.modules.payments.model import Payment
 from app.modules.sales.model import Sale
 from app.modules.orders.model import Order
 from app.modules.auth.rate_limit_repository import rate_limit_repository
-from . import financial_keys, checkout, mercado_pago, mp_orders, profile_recovery, three_ds
+from . import financial_keys, checkout, hmac_diagnostics, mercado_pago, mp_orders, profile_recovery, three_ds
 from .checkout_routes import NotificationResult, signature_header
 
 
@@ -61,12 +61,13 @@ def native_enabled(actor: ClientUser):
 @router.post("/webhooks/mercado-pago/checkout-api", response_model=NotificationResult)
 def native_notification(db: DbSession, resource: Annotated[str, Query(alias="data.id", pattern=r"^ORD[A-Z0-9]{1,61}$")],
                         signature: Annotated[str, Security(signature_header)],
-                        request_id: Annotated[str, Header(alias="x-request-id", max_length=160)]):
+                        request_id: Annotated[str, Header(alias="x-request-id", max_length=160)],
+                        request: Request = None):
     # La conciliación debe seguir disponible para intentos existentes aunque se suspendan las altas.
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_API", for_creation=False)
     mercado_pago.verify_signature(
         resource, request_id, signature, secret=profile.webhook_secret.get_secret_value(),
-        log_profile="CHECKOUT_API",
+        log_profile="CHECKOUT_API", diagnose=hmac_diagnostics.build(request, profile, "CHECKOUT_API"),
     )
     data = mercado_pago.request("GET", "/v1/orders/" + resource, profile=profile)
     snapshot = mp_orders.parse(data)
