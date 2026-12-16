@@ -123,7 +123,7 @@ def log_hmac(category, profile, **fields):
     hmac_logger.log(level, "webhook_hmac category=%s profile=%s%s", category, profile or "unknown", extra)
 
 
-def verify_signature(resource, request_id, signature, *, secret, log_profile=None):
+def verify_signature(resource, request_id, signature, *, secret, log_profile=None, diagnose=None):
     def reject(category, detail="Firma inválida", **fields):
         log_hmac(category, log_profile, secret_configured=bool(secret and isinstance(secret, str)), **fields)
         raise HTTPException(401, detail)
@@ -153,5 +153,10 @@ def verify_signature(resource, request_id, signature, *, secret, log_profile=Non
     manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256)
     if not hmac.compare_digest(expected.hexdigest(), digest):
+        if diagnose is not None:  # V3.6.7 temporal: solo observa, el rechazo es incondicional.
+            try:
+                diagnose(resource=resource, request_id=request_id, ts=ts, digest=digest, secret=secret, log=log_hmac)
+            except Exception:
+                pass
         reject("hmac_mismatch", ts_format=len(ts), skew_s=skew, request_id_len=len(request_id), resource_kind=kind)
     log_hmac("valid", log_profile, secret_configured=True, ts_format=len(ts), skew_s=skew, resource_kind=kind)
