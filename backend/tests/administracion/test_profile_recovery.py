@@ -151,7 +151,16 @@ def test_historical_order_exact_binding_and_webhook(factory, monkeypatch, cutove
         assert current["estado"] == "CHALLENGE_PENDIENTE"
         assert current["solicitud_orden"] == row["solicitud_orden"]
         assert not recovery.compatible(db, dict(current, referencia="changed"), profile)
-        assert api.recover_payment(oid, db, actor, key).puede_reintentar is False
+        recovered = api.recover_payment(oid, db, actor, key)
+        assert recovered.estado_intento == "CHALLENGE_PENDIENTE"
+        assert recovered.estado == "PENDIENTE" and recovered.accion == "REVISION"
+        assert recovered.puede_reintentar is False and recovered.operacion_incierta is False
+        assert recovered.estado_reserva == "ACTIVA"
+        assert "estado_intento" not in api.read_payment(oid, pid, db, actor).model_dump()
+        def counts():
+            return tuple(db.scalar(text(query)) for query in (
+                "SELECT count(*) FROM ventas", "SELECT count(*) FROM movimientos_inventario"))
+        before = counts()
         recovery.recover_order(db, **args, transaction_id="PAY365")
         with pytest.raises(HTTPException) as error:
             api.authenticate_payment(oid, pid, db, actor, key)
@@ -176,5 +185,6 @@ def test_historical_order_exact_binding_and_webhook(factory, monkeypatch, cutove
         api.checkout.reconcile_attempt(db, pid)
         assert db.get(api.Payment, pid, populate_existing=True).estado == "APROBADO"
         assert db.scalar(text("SELECT count(*) FROM tickets")) == 1
+        assert counts() == before
         assert db.scalar(text("SELECT cantidad FROM inventarios WHERE producto_id=:p"), {"p":product}) == 2
         assert db.scalar(select(mp_keys.c.contexto).where(mp_keys.c.clave == str(key))) == ctx
