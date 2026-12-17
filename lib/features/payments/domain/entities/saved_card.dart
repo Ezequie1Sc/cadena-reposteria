@@ -392,6 +392,18 @@ class NativePaymentCapabilities extends Equatable {
   bool get isThreeDsAvailable =>
       additionalAuthentication.toUpperCase() != 'NO_DISPONIBLE';
 
+  /// Valor reservado exacto del contrato V3.6.5 (`Literal["NO_DISPONIBLE", "3DS_2_0"]`).
+  static const String threeDsWireValue = '3DS_2_0';
+
+  /// Solo el literal exacto `3DS_2_0` habilita la presentación del desafío.
+  bool get isThreeDsChallengeEnabled =>
+      additionalAuthentication == threeDsWireValue;
+
+  /// Un valor desconocido (fuera del contrato) bloquea el flujo nativo.
+  bool get hasKnownAdditionalAuthentication =>
+      additionalAuthentication == 'NO_DISPONIBLE' ||
+      additionalAuthentication == threeDsWireValue;
+
   bool get _hasPublicKey => publicKey != null && publicKey!.isNotEmpty;
 
   /// Autorización específica para pagar con tarjeta nativa (`pagos_nativos` + `public_key`).
@@ -474,6 +486,17 @@ class NativePaymentRecoveryResponse extends Equatable {
 
   NativePaymentAction? get action => NativePaymentAction.tryParse(actionRaw);
 
+  /// `estado_intento = CHALLENGE_PENDIENTE`: la Order espera la autenticación
+  /// bancaria 3DS. El backend responde `accion = REVISION` y
+  /// `operacion_incierta = false`. Nunca habilita un segundo cobro.
+  bool get isChallengePending =>
+      attemptStatus == 'CHALLENGE_PENDIENTE' &&
+      !isUncertainOperation &&
+      actionRaw == 'REVISION' &&
+      !canRetry &&
+      (paymentId ?? 0) > 0 &&
+      {'PENDIENTE', 'EN_PROCESO'}.contains(status);
+
   bool get isCommerciallyConfirmed =>
       !isUncertainOperation &&
       attemptStatus == 'APROBADO' &&
@@ -533,6 +556,15 @@ class CardEnrollmentRecoveryResponse extends Equatable {
       status.toUpperCase() == 'CONFIRMADA' &&
       card != null;
 
+  /// `SIN_ENVIO_TARJETA`: verificación supervisada de que Cards no se inició.
+  /// Finaliza la intención sin tarjeta. Nunca equivale a `CERRADA_SIN_ENVIO`.
+  bool get isNotSent =>
+      actionRaw == 'FINALIZAR' && status == 'SIN_ENVIO_TARJETA' && card == null;
+
+  /// `ELIMINADA`: la intención termina sin tarjeta y no se reintenta sola.
+  bool get isDeleted =>
+      actionRaw == 'FINALIZAR' && status == 'ELIMINADA' && card == null;
+
   @override
   List<Object?> get props => [actionRaw, status, card];
 }
@@ -571,16 +603,51 @@ class FinancialResolutionResponse extends Equatable {
 
   factory FinancialResolutionResponse.fromJson(Map<String, dynamic> json) {
     return FinancialResolutionResponse(
-      contexto: (json['contexto'] as String? ?? '').trim(),
-      clave: (json['clave'] as String? ?? '').trim(),
-      pedidoId: (json['pedido_id'] as num?)?.toInt(),
-      estado: (json['estado'] as String? ?? 'CERRADA_SIN_ENVIO').trim(),
-      accion: (json['accion'] as String? ?? 'SOLICITAR_CONSENTIMIENTO').trim(),
-      puedeReintentar: json['puede_reintentar'] != false,
-      importe: (json['importe'] as String?)?.trim(),
-      moneda: (json['moneda'] as String?)?.trim(),
+      contexto: json['contexto'] is String ? json['contexto'] as String : '',
+      clave: json['clave'] is String ? json['clave'] as String : '',
+      pedidoId: json['pedido_id'] is int ? json['pedido_id'] as int : null,
+      // Sin valores por omisión: un campo ausente nunca se interpreta como cierre.
+      estado: json['estado'] is String ? json['estado'] as String : '',
+      accion: json['accion'] is String ? json['accion'] as String : '',
+      puedeReintentar: json['puede_reintentar'] == true,
+      importe: json['importe'] is String ? json['importe'] as String : null,
+      moneda: json['moneda'] is String ? json['moneda'] as String : null,
     );
   }
+
+  bool get _closedForConsent =>
+      estado == 'CERRADA_SIN_ENVIO' &&
+      accion == 'SOLICITAR_CONSENTIMIENTO' &&
+      puedeReintentar;
+
+  /// Coteja la resolución de pago con la intención persistida: clave, contexto,
+  /// pedido idéntico, MXN y total decimal idéntico (contrato V3.6.3 REC-01).
+  bool matchesPayment({
+    required String idempotencyKey,
+    required String financialContext,
+    required int orderId,
+    required String amount,
+  }) =>
+      _closedForConsent &&
+      clave == idempotencyKey &&
+      contexto == financialContext &&
+      pedidoId == orderId &&
+      moneda == 'MXN' &&
+      importe == amount &&
+      RegExp(r'^[0-9]+[.][0-9]{2}$').hasMatch(amount);
+
+  /// Coteja la resolución de alta: clave y contexto idénticos y los tres
+  /// campos comerciales nulos.
+  bool matchesEnrollment({
+    required String idempotencyKey,
+    required String financialContext,
+  }) =>
+      _closedForConsent &&
+      clave == idempotencyKey &&
+      contexto == financialContext &&
+      pedidoId == null &&
+      importe == null &&
+      moneda == null;
 
   final String contexto;
   final String clave;

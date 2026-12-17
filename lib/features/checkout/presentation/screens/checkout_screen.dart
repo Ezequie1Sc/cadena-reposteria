@@ -279,13 +279,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       if (previous == null && quotation.paymentMethod == 'MERCADO_PAGO') {
         final caps =
             await ref.read(paymentGatewayAdapterProvider).getCapabilities();
+        // Con 3DS_2_0 solo se ofrece el pago nativo si esta compilación puede
+        // presentar el desafío. Un valor fuera del contrato lo bloquea.
+        final threeDsReady = mode == PurchaseMode.checkoutPro ||
+            !caps.isThreeDsChallengeEnabled ||
+            (await ref
+                    .read(nativePaymentBridgeProvider)
+                    .getNativeCapabilities())['threeDsSupported'] ==
+                true;
         if (!mounted || ref.read(authProvider).profile?.id != account) return;
         if (mode == PurchaseMode.checkoutPro
             ? !caps.checkoutProAvailable
             : !AppConfig.isStaging ||
                 !caps.canPayWithNativeCard ||
                 caps.supportedBrands.isEmpty ||
-                caps.isThreeDsAvailable ||
+                !caps.hasKnownAdditionalAuthentication ||
+                !threeDsReady ||
                 (mode == PurchaseMode.savedCard &&
                     (!caps.canEnrollSavedCards ||
                         _selectedSavedCard?.isUsable != true))) {

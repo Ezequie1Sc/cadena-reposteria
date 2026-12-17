@@ -265,6 +265,9 @@ class FinancialRecoveryJournal {
             newIdempotencyKey.trim() == previousIdempotencyKey.trim()) {
           throw ArgumentError('El nuevo Idempotency-Key debe ser distinto.');
         }
+        if (!validId(newIdempotencyKey.trim())) {
+          throw ArgumentError('El nuevo Idempotency-Key debe ser UUID v4.');
+        }
         final current = await _readRawUnlocked();
         final idx = current
             .indexWhere((e) => e.idempotencyKey == previousIdempotencyKey);
@@ -272,6 +275,14 @@ class FinancialRecoveryJournal {
           throw StateError('No existe registro previo para reemplazar.');
         }
         final prev = current[idx];
+        // Nunca sustituir el contexto de una intención previa ni reutilizar
+        // una clave ya concluida o una clave en uso por otra entrada.
+        if (prev.status == RecoveryEntryStatus.resolved ||
+            (prev.financialContext != null &&
+                prev.financialContext != financialContext.trim()) ||
+            current.any((e) => e.idempotencyKey == newIdempotencyKey.trim())) {
+          throw StateError('Intento anterior incompatible');
+        }
         final replacement = FinancialRecoveryEntry(
           schemaVersion: 1,
           idempotencyKey: newIdempotencyKey.trim(),

@@ -4,6 +4,7 @@ import '../../../../core/errors/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/error_interceptor.dart';
 import '../../domain/entities/saved_card.dart';
+import '../../domain/entities/three_ds_challenge.dart';
 import '../../domain/services/payment_gateway_adapter.dart';
 
 /// Repositorio real conectado al contrato definitivo de FastAPI V3.6.0.
@@ -58,16 +59,18 @@ class ApiPaymentGatewayAdapter implements PaymentGatewayAdapter {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   }) async {
     try {
+      // El perfil Sandbox exige X-Financial-Context también en altas (409 sin él).
       final response = await _dio.post<Map<String, dynamic>>(
         ApiEndpoints.mobileWalletCards,
         data: <String, dynamic>{
           'token': cardToken,
           'consentimiento': true,
         },
-        options: _options(idempotencyKey),
+        options: _options(idempotencyKey, financialContext),
       );
       final saved = SavedCard.fromJson(
         response.data ?? const <String, dynamic>{},
@@ -233,12 +236,7 @@ class ApiPaymentGatewayAdapter implements PaymentGatewayAdapter {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         ApiEndpoints.mobileNativePaymentResolution(orderId),
-        options: Options(
-          headers: {
-            'Idempotency-Key': idempotencyKey,
-            'X-Financial-Context': financialContext,
-          },
-        ),
+        options: _options(idempotencyKey, financialContext),
       );
       return FinancialResolutionResponse.fromJson(
         response.data ?? const <String, dynamic>{},
@@ -256,18 +254,51 @@ class ApiPaymentGatewayAdapter implements PaymentGatewayAdapter {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         ApiEndpoints.mobileWalletCardResolution,
-        options: Options(
-          headers: {
-            'Idempotency-Key': idempotencyKey,
-            'X-Financial-Context': financialContext,
-          },
-        ),
+        options: _options(idempotencyKey, financialContext),
       );
       return FinancialResolutionResponse.fromJson(
         response.data ?? const <String, dynamic>{},
       );
     } on DioException catch (e) {
       throw ErrorInterceptor.mapDioError(e);
+    }
+  }
+
+  @override
+  Future<ThreeDsChallengeResult> requestThreeDsChallenge({
+    required int orderId,
+    required int paymentId,
+    required String idempotencyKey,
+  }) async {
+    // Cliente autenticado de la app: OriginGuard fija el origen exacto del
+    // backend, exige HTTPS y rechaza redirecciones. El Bearer nunca sale de
+    // esta petición ni se entrega a la vista nativa.
+    final base = _options(idempotencyKey);
+    try {
+      final response = await _dio.post<List<int>>(
+        ApiEndpoints.mobileNativePaymentThreeDs(orderId, paymentId),
+        options: base.copyWith(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          maxRedirects: 0,
+          headers: {
+            ...?base.headers,
+            'Accept': 'text/html, application/json',
+            'Cache-Control': 'no-store',
+          },
+        ),
+      );
+      return ThreeDsChallengePage.classify(
+        statusCode: response.statusCode ?? 0,
+        headers: response.headers.map,
+        body: response.data ?? const <int>[],
+        now: DateTime.now().toUtc(),
+      );
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != null) return ThreeDsChallengeRejected.fromStatus(status);
+      // Desconexión o timeout: conservar el UUID y mostrar verificación pendiente.
+      return const ThreeDsChallengeRejected(ThreeDsRejection.unavailable);
     }
   }
 }

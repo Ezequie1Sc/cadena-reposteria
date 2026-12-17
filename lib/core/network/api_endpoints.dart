@@ -54,6 +54,8 @@ abstract final class ApiEndpoints {
       '/movil/pedidos/$orderId/pagos-nativos/recuperacion';
   static String mobileNativePaymentResolution(int orderId) =>
       '/movil/pedidos/$orderId/pagos-nativos/resolucion';
+  static String mobileNativePaymentThreeDs(int orderId, int paymentId) =>
+      '/movil/pedidos/$orderId/pagos-nativos/$paymentId/3ds';
   static const String mobileWalletCards = '/movil/cartera/tarjetas';
   static const String mobileWalletCardRecovery =
       '/movil/cartera/tarjetas/recuperacion';

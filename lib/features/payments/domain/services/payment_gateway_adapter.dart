@@ -5,6 +5,7 @@ import '../../../../core/errors/app_exception.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../data/repositories/native_payment_repository.dart';
 import '../entities/saved_card.dart';
+import '../entities/three_ds_challenge.dart';
 
 /// Puente nativo Android (`dulcegestion/native_payment`) para FLAG_SECURE y
 /// capacidades del SDK. Nunca transporta PAN ni CVV por canales personalizados.
@@ -72,6 +73,33 @@ class NativePaymentBridge {
       return null;
     }
   }
+
+  /// Presenta el desafío 3DS en `ThreeDsChallengeActivity` (WebView aislada).
+  ///
+  /// Solo viajan el HTML verificado, sus encabezados de protección y el
+  /// vencimiento. Nunca el Bearer, cookies ni identificadores de sesión.
+  /// Cualquier resultado conduce únicamente a una consulta.
+  Future<ThreeDsViewOutcome> presentThreeDsChallenge(
+    ThreeDsChallengePage page,
+  ) async {
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'presentThreeDsChallenge',
+        {
+          'html': page.html,
+          'headers': page.protectionHeaders,
+          'expiresAtEpochMs': page.expiresAt.millisecondsSinceEpoch,
+        },
+      );
+      return ThreeDsViewOutcome.fromWire(raw);
+    } on PlatformException catch (e) {
+      return e.code == 'unsupported'
+          ? ThreeDsViewOutcome.unsupported
+          : ThreeDsViewOutcome.failed;
+    } on MissingPluginException {
+      return ThreeDsViewOutcome.unsupported;
+    }
+  }
 }
 
 /// Contrato oficial para pagos nativos con tarjeta y cartera digital
@@ -84,6 +112,7 @@ abstract interface class PaymentGatewayAdapter {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   });
 
@@ -127,6 +156,14 @@ abstract interface class PaymentGatewayAdapter {
     required String idempotencyKey,
     required String financialContext,
   });
+
+  /// `POST /movil/pedidos/{oid}/pagos-nativos/{pid}/3ds` sin cuerpo y con el
+  /// UUID original. Nunca envía un resultado del cliente.
+  Future<ThreeDsChallengeResult> requestThreeDsChallenge({
+    required int orderId,
+    required int paymentId,
+    required String idempotencyKey,
+  });
 }
 
 /// Adaptador seguro de respaldo para pruebas o entornos aislados sin backend.
@@ -151,6 +188,7 @@ class DisabledNativePaymentGatewayAdapter implements PaymentGatewayAdapter {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   }) async =>
       _unavailable();
@@ -211,6 +249,14 @@ class DisabledNativePaymentGatewayAdapter implements PaymentGatewayAdapter {
     required String financialContext,
   }) async =>
       _unavailable();
+
+  @override
+  Future<ThreeDsChallengeResult> requestThreeDsChallenge({
+    required int orderId,
+    required int paymentId,
+    required String idempotencyKey,
+  }) async =>
+      const ThreeDsChallengeRejected(ThreeDsRejection.unavailable);
 }
 
 final nativePaymentBridgeProvider = Provider<NativePaymentBridge>(

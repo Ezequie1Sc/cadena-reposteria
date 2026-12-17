@@ -7,11 +7,20 @@ import 'package:dulcegestion_mobile/features/payments/presentation/screens/payme
 import 'package:dulcegestion_mobile/features/payments/presentation/screens/saved_cards_screen.dart';
 import 'package:dulcegestion_mobile/features/payments/presentation/widgets/animated_card_preview.dart';
 import 'package:dulcegestion_mobile/features/payments/presentation/widgets/payment_button.dart';
+import 'package:dulcegestion_mobile/features/payments/domain/entities/three_ds_challenge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeWalletGateway implements PaymentGatewayAdapter {
+
+  @override
+  Future<ThreeDsChallengeResult> requestThreeDsChallenge({
+    required int orderId,
+    required int paymentId,
+    required String idempotencyKey,
+  }) async =>
+      const ThreeDsChallengeRejected(ThreeDsRejection.unavailable);
   _FakeWalletGateway(this._cards);
   final List<SavedCard> _cards;
 
@@ -43,6 +52,7 @@ class _FakeWalletGateway implements PaymentGatewayAdapter {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   }) async =>
       throw UnimplementedError();

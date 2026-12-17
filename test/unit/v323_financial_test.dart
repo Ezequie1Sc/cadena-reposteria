@@ -351,9 +351,24 @@ void main() {
         () async {
       lost = true;
       code = failure;
-      await expectLater(pay(), throwsA(anything));
+      // V3.3.0: 404 con intención completa ofrece REC-01 y 409 deriva a
+      // revisión (MOBILE_INTEGRATION_V3.6.3). Ningún caso crea otro intento.
+      final expected = switch (failure) {
+        404 => PaymentOutcome.resolutionAvailable,
+        409 => PaymentOutcome.review,
+        _ => null,
+      };
+      if (expected == null) {
+        await expectLater(pay(), throwsA(anything));
+      } else {
+        expect(await pay(), expected);
+      }
       expect((await make(9).journal.listAll()), isEmpty);
-      await expectLater(pay(), throwsA(anything));
+      if (expected == null) {
+        await expectLater(pay(), throwsA(anything));
+      } else {
+        expect(await pay(), expected);
+      }
       code = 200;
       caps.clear();
       expect(await pay(confirm: false), PaymentOutcome.approved);
@@ -367,9 +382,14 @@ void main() {
     expect(posts, isEmpty);
     lost = true;
     code = 404;
-    await expectLater(make().enroll(consent: true), throwsA(anything));
+    // 404 con intención completa: ofrecer REC-01, nunca reenviar el alta.
+    expect(
+      (await make().enroll(consent: true)).outcome,
+      EnrollmentOutcome.resolutionAvailable,
+    );
     code = 200;
-    expect((await make().enroll(consent: true))?.id, cardId);
+    expect((await make().enroll(consent: true)).card?.id, cardId);
+    expect(posts.single.headers['X-Financial-Context'], 'a' * 64);
     expect(posts.single.path, ApiEndpoints.mobileWalletCards);
     expect(recorded, isTrue);
     expect(keys.toSet().length, 1);

@@ -6,11 +6,20 @@ import 'package:dulcegestion_mobile/app/theme/app_theme.dart';
 import 'package:dulcegestion_mobile/features/payments/domain/entities/saved_card.dart';
 import 'package:dulcegestion_mobile/features/payments/domain/services/payment_gateway_adapter.dart';
 import 'package:dulcegestion_mobile/features/payments/presentation/widgets/checkout_payment_selector_sheet.dart';
+import 'package:dulcegestion_mobile/features/payments/domain/entities/three_ds_challenge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ConfigurableGateway implements PaymentGatewayAdapter {
+
+  @override
+  Future<ThreeDsChallengeResult> requestThreeDsChallenge({
+    required int orderId,
+    required int paymentId,
+    required String idempotencyKey,
+  }) async =>
+      const ThreeDsChallengeRejected(ThreeDsRejection.unavailable);
   _ConfigurableGateway({
     required this.capabilities,
     this.cards = const [],
@@ -30,6 +39,7 @@ class _ConfigurableGateway implements PaymentGatewayAdapter {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   }) async =>
       const SavedCard(
@@ -370,6 +380,7 @@ class _MutableWalletGateway extends _ConfigurableGateway {
   Future<SavedCard> saveTokenizedCard({
     required String cardToken,
     required String idempotencyKey,
+    required String financialContext,
     bool setAsDefault = false,
   }) async {
     const saved = SavedCard(

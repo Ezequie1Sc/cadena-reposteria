@@ -1,5 +1,6 @@
 import '../../../../core/config/app_config.dart';
 import '../../data/financial_coordinator.dart';
+import '../../domain/entities/three_ds_challenge.dart';
 import '../../domain/services/payment_gateway_adapter.dart';
 import '../../../../shared/widgets/feedback/staging_environment_banner.dart';
 import 'dart:async';
@@ -52,6 +53,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
   String? notice;
   Timer? timer;
   int _autoChecksUsed = 0;
+
+  /// Seguimiento específico del pago nativo (3DS o REC-01). Nunca habilita un
+  /// segundo cobro: solo consulta, verifica o presenta el desafío vigente.
+  _NativeFollowUp? followUp;
+  bool canChallenge = false;
+  ChallengeAttempt? lastChallenge;
 
   bool get current =>
       mounted && owner != null && ref.read(authProvider).profile?.id == owner;
@@ -125,7 +132,11 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     }
   }
 
-  Future<void> run({bool allowWrite = false, bool manual = false}) async {
+  Future<void> run({
+    bool allowWrite = false,
+    bool manual = false,
+    bool consent = false,
+  }) async {
     if (!current || busy) return;
     timer?.cancel();
     setState(() {
@@ -134,6 +145,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
       notice = null;
       attempt = null;
       missingAttempt = false;
+      followUp = null;
+      canChallenge = false;
       state = FinancialState.checking;
     });
     final journal = ref.read(purchaseJournalProvider(owner!));
@@ -223,8 +236,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           cardId: op.cardId,
           confirmed: allowWrite &&
               {'PENDIENTE', 'RECIBIDO'}.contains(tracking.status) &&
-              (tracking.paymentStatus == 'SIN_PAGO' || retry),
+              (tracking.paymentStatus == 'SIN_PAGO' || retry || consent),
           retry: retry,
+          consent: consent,
         );
         if (!current) return;
         ref.invalidate(activeOrdersProvider);
@@ -248,6 +262,20 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
               outcome == PaymentOutcome.cancelled ||
               outcome == PaymentOutcome.ready &&
                   tracking.paymentStatus == 'SIN_PAGO';
+          final challenge = lastChallenge;
+          lastChallenge = null;
+          if (outcome == PaymentOutcome.challengePending) {
+            state = FinancialState.pending;
+            followUp = _NativeFollowUp.challenge;
+            try {
+              canChallenge = await coordinator.canPresentChallenge(id);
+            } catch (_) {
+              canChallenge = false;
+            }
+            if (!current) return;
+          } else if (outcome == PaymentOutcome.resolutionAvailable) {
+            followUp = _NativeFollowUp.resolution;
+          }
           notice = switch (outcome) {
             PaymentOutcome.retry =>
               'Intento rechazado o cancelado. Confirma si deseas volver a pagar con una nueva captura.',
@@ -255,6 +283,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
               'Captura cancelada o no disponible. No se envió el pago.',
             PaymentOutcome.ready =>
               'Verifica el pedido antes de continuar al pago.',
+            PaymentOutcome.challengePending =>
+              _challengeNotice(challenge, canChallenge),
+            PaymentOutcome.resolutionAvailable =>
+              'No encontramos el registro de tu último intento en el servidor. Verifícalo antes de continuar: así evitamos cualquier cobro duplicado.',
+            PaymentOutcome.consentRequired =>
+              'La operación anterior se cerró sin enviarse. Confirma si deseas iniciar un nuevo intento.',
             _ =>
               'Estamos verificando el estado de tu pago. No necesitas realizar otro pago mientras confirmamos la operación.'
           };
@@ -481,6 +515,114 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     }
   }
 
+  String _challengeNotice(ChallengeAttempt? previous, bool available) {
+    if (previous?.view == ThreeDsViewOutcome.expired) {
+      return 'La ventana de verificación bancaria se cerró por tiempo. Tu pago no fue rechazado por eso; seguimos consultando su estado.';
+    }
+    if (previous?.rejection == ThreeDsRejection.rateLimited) {
+      return 'Espera unos momentos antes de volver a abrir la verificación bancaria.';
+    }
+    if (previous != null) {
+      return 'Consultamos tu pago después de la verificación bancaria. Si tu banco aún no responde, vuelve a consultar en unos momentos.';
+    }
+    return available
+        ? 'Tu banco solicitó una verificación adicional. Complétala para continuar; no necesitas realizar otro pago.'
+        : 'Tu banco solicitó una verificación adicional que aún no está disponible en esta app. Tu pago no fue rechazado; consulta su estado o revisa tu pedido.';
+  }
+
+  /// Presenta el desafío 3DS vigente y después vuelve a consultar con la
+  /// clave original. La vista nunca confirma el pago por sí misma.
+  Future<void> completeVerification() async {
+    final id = purchase?.order;
+    if (!current || busy || id == null) return;
+    timer?.cancel();
+    setState(() {
+      busy = true;
+      writing = false;
+      notice = null;
+      state = FinancialState.checking;
+    });
+    var refresh = true;
+    try {
+      lastChallenge = await ref
+          .read(financialCoordinatorProvider)
+          .authenticate(order: id, amount: latestTracking?.total.toApiDecimal());
+    } on AppException catch (e) {
+      lastChallenge = null;
+      if (e.type == AppErrorType.unauthorized) {
+        refresh = false;
+        state = FinancialState.unconfirmed;
+        notice = 'Inicia sesión de nuevo para continuar la verificación.';
+      }
+    } catch (_) {
+      lastChallenge = null;
+    } finally {
+      if (current) setState(() => busy = false);
+    }
+    if (refresh && current) await run(manual: true);
+  }
+
+  /// REC-01: verifica el cierre de la clave original y solo con
+  /// consentimiento explícito inicia un intento nuevo.
+  Future<void> verifyPreviousAttempt() async {
+    final id = purchase?.order;
+    final amount = latestTracking?.total.toApiDecimal();
+    if (!current || busy || id == null || amount == null) return;
+    timer?.cancel();
+    setState(() {
+      busy = true;
+      writing = false;
+      notice = null;
+      state = FinancialState.checking;
+    });
+    PaymentOutcome? outcome;
+    try {
+      outcome = await ref
+          .read(financialCoordinatorProvider)
+          .resolve(order: id, amount: amount);
+    } catch (_) {
+      outcome = null;
+    } finally {
+      if (current) setState(() => busy = false);
+    }
+    if (!current || !mounted) return;
+    if (outcome != PaymentOutcome.consentRequired) {
+      await run(manual: true);
+      return;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Intento anterior cerrado'),
+        content: Text(
+          'Confirmamos que el intento anterior se cerró sin enviarse a Mercado Pago y no generó ningún cargo. '
+          '¿Deseas pagar ${latestTracking?.total.format(includeCurrencyCode: true) ?? 'este pedido'} con una nueva captura de tu tarjeta?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Ahora no'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Sí, pagar de nuevo'),
+          ),
+        ],
+      ),
+    );
+    if (!current || !mounted) return;
+    if (accepted == true) {
+      await run(allowWrite: true, consent: true);
+    } else {
+      setState(() {
+        state = FinancialState.unconfirmed;
+        followUp = _NativeFollowUp.resolution;
+        notice =
+            'No se realizó ningún cargo. Puedes iniciar el pago cuando lo decidas.';
+      });
+    }
+  }
+
   Future<void> viewOrder() async {
     final id = purchase?.order;
     if (!current || id == null || busy) return;
@@ -509,11 +651,16 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
       FinancialState.cancelled => 'Pago cancelado',
       FinancialState.expired => 'El pago ha vencido',
       FinancialState.launchFailed => 'No pudimos abrir Mercado Pago',
-      FinancialState.pending =>
-        purchase?.order == null ? 'Confirmación pendiente' : 'Pago pendiente',
-      FinancialState.unconfirmed => purchase?.order == null
-          ? 'Confirmación pendiente'
-          : 'Pago sin confirmar',
+      FinancialState.pending => followUp == _NativeFollowUp.challenge
+          ? 'Verificación bancaria pendiente'
+          : purchase?.order == null
+              ? 'Confirmación pendiente'
+              : 'Pago pendiente',
+      FinancialState.unconfirmed => followUp == _NativeFollowUp.resolution
+          ? 'Operación por verificar'
+          : purchase?.order == null
+              ? 'Confirmación pendiente'
+              : 'Pago sin confirmar',
     };
 
     final message = notice ??
@@ -589,7 +736,28 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         );
       } else {
         // Acción principal jerárquica según el estado
-        if (missingAttempt || (purchase != null && purchase!.order == null)) {
+        if (followUp == _NativeFollowUp.challenge && canChallenge) {
+          actions.add(
+            FilledButton(
+              onPressed: completeVerification,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              child: const Text('Completar verificación bancaria'),
+            ),
+          );
+        } else if (followUp == _NativeFollowUp.resolution) {
+          actions.add(
+            FilledButton(
+              onPressed: verifyPreviousAttempt,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              child: const Text('Verificar intento anterior'),
+            ),
+          );
+        } else if (missingAttempt ||
+            (purchase != null && purchase!.order == null)) {
           actions.add(
             FilledButton(
               onPressed: () => run(allowWrite: true),
@@ -701,4 +869,13 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
       ),
     );
   }
+}
+
+/// Seguimiento del pago nativo que no autoriza cobros nuevos por sí mismo.
+enum _NativeFollowUp {
+  /// `CHALLENGE_PENDIENTE`: verificación bancaria 3DS pendiente.
+  challenge,
+
+  /// Recuperación 404: verificar la clave original con REC-01.
+  resolution,
 }
