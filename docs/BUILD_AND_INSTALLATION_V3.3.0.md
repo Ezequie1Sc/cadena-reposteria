@@ -16,8 +16,6 @@ flutter build apk --debug --flavor production \
 
 `APP_ENV` y `API_BASE_URL` son **obligatorios**. `bootstrap.dart` compara ambos con el flavor nativo (`FLAVOR_ENV`, `AUTHORIZED_API_URL` y applicationId). Si falta o no coincide alguno, la app muestra «Configuración inválida» y no arranca. La validación es intencional y no debe desactivarse.
 
-```bash
-```
 
 Salida: `build/app/outputs/flutter-apk/app-<flavor>-debug.apk`.
 
