@@ -42,6 +42,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Desafío 3DS aislado: no exportado, sin recientes ni recreación. -->
+        <activity
+            android:name=".ThreeDsChallengeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/NormalTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode|fontScale" />
         <activity
             android:name=".MercadoPagoCardCaptureActivity"
             android:exported="false"

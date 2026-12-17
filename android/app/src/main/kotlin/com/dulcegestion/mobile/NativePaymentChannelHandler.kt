@@ -23,13 +23,15 @@ class NativePaymentChannelHandler(
 
     private val channel = MethodChannel(messenger, CHANNEL_NAME)
     private var pendingCaptureResult: MethodChannel.Result? = null
+    private var pendingChallengeResult: MethodChannel.Result? = null
+    private var pendingChallengeSession: String? = null
 
     init {
         channel.setMethodCallHandler(this)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method in setOf("initializeSdk","launchSecureCardCapture") && BuildConfig.FLAVOR != "staging") {
+        if (call.method in setOf("initializeSdk","launchSecureCardCapture","presentThreeDsChallenge") && BuildConfig.FLAVOR != "staging") {
             result.error("disabled", "Captura no habilitada", null)
             return
         }
@@ -90,6 +92,37 @@ class NativePaymentChannelHandler(
                     result.error("unavailable", "Captura no disponible", null)
                 }
             }
+            "presentThreeDsChallenge" -> {
+                if (pendingChallengeResult != null) {
+                    result.error("busy", "Ya existe una verificación bancaria en curso.", null)
+                    return
+                }
+                val args = call.arguments as? Map<*, *>
+                val html = args?.get("html") as? String
+                val expiresAt = (args?.get("expiresAtEpochMs") as? Number)?.toLong()
+                val headers = (args?.get("headers") as? Map<*, *>)
+                    ?.mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
+                    ?.toMap()
+                val session = if (html == null || expiresAt == null || headers == null) null
+                    else ThreeDsChallengeActivity.stage(html, headers, expiresAt)
+                if (session == null) {
+                    result.error("invalid", "Desafío no verificable.", null)
+                    return
+                }
+                pendingChallengeResult = result
+                pendingChallengeSession = session
+                val intent = Intent(activity, ThreeDsChallengeActivity::class.java)
+                    .putExtra(ThreeDsChallengeActivity.EXTRA_SESSION, session)
+                @Suppress("DEPRECATION")
+                try {
+                    activity.startActivityForResult(intent, ThreeDsChallengeActivity.REQUEST_CODE)
+                } catch (_: Exception) {
+                    ThreeDsChallengeActivity.discard(session)
+                    pendingChallengeResult = null
+                    pendingChallengeSession = null
+                    result.error("unsupported", "Verificación no disponible.", null)
+                }
+            }
             "getEnvironmentInfo" -> {
                 result.success(
                     mapOf(
@@ -110,7 +143,8 @@ class NativePaymentChannelHandler(
                         "sdkVersion" to "1.0.4",
                         "sdkInitialized" to MercadoPagoSdkBridge.isInitialized(),
                         "secureScreenSupported" to true,
-                        "threeDsSupported" to false,
+                        // Vista segura 3DS incluida solo en Staging, pendiente de homologación.
+                        "threeDsSupported" to (BuildConfig.FLAVOR == "staging"),
                         "platform" to "android",
                     ),
                 )
@@ -120,6 +154,17 @@ class NativePaymentChannelHandler(
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == ThreeDsChallengeActivity.REQUEST_CODE) {
+            val pending = pendingChallengeResult ?: return true
+            pendingChallengeSession?.let(ThreeDsChallengeActivity::discard)
+            pendingChallengeResult = null
+            pendingChallengeSession = null
+            // Cualquier resultado solo inicia una consulta en Flutter.
+            val outcome = data?.getStringExtra(ThreeDsChallengeActivity.RESULT_OUTCOME)
+                ?: ThreeDsChallengeActivity.OUTCOME_CLOSED
+            pending.success(outcome)
+            return true
+        }
         if (requestCode != MercadoPagoCardCaptureActivity.REQUEST_CODE) return false
         val pending = pendingCaptureResult ?: return true
         pendingCaptureResult = null
@@ -142,6 +187,10 @@ class NativePaymentChannelHandler(
     fun dispose() {
         pendingCaptureResult?.error("cancelled", "Canal cerrado.", null)
         pendingCaptureResult = null
+        pendingChallengeSession?.let(ThreeDsChallengeActivity::discard)
+        pendingChallengeSession = null
+        pendingChallengeResult?.success(ThreeDsChallengeActivity.OUTCOME_CLOSED)
+        pendingChallengeResult = null
         channel.setMethodCallHandler(null)
     }
 
