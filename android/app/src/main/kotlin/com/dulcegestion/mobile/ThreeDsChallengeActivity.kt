@@ -25,6 +25,8 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import java.io.ByteArrayInputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -64,11 +66,13 @@ class ThreeDsChallengeActivity : Activity() {
     private var served = false
     private var finished = false
     private val expire = Runnable { complete(OUTCOME_EXPIRED) }
+    private var backCallback: Any? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        registerBack()
         val id = intent.getStringExtra(EXTRA_SESSION).orEmpty()
         val staged = sessions.remove(id)
         // Restauración tras muerte del proceso o recreación: nunca reutilizar
@@ -228,7 +232,33 @@ class ThreeDsChallengeActivity : Activity() {
         }
     }
 
+    /**
+     * Android 13+ con retroceso predictivo no invoca [onBackPressed] para el
+     * gesto: un callback explícito devuelve siempre «closed».
+     */
+    private fun registerBack() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { complete(OUTCOME_CLOSED) }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            backCallback = callback
+        }
+    }
+
+    private fun unregisterBack() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (backCallback as? OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+        }
+        backCallback = null
+    }
+
+    // Solo API < 33; en 33+ el gesto usa registerBack().
     @Deprecated("Deprecated in Java")
+    @SuppressLint("GestureBackNavigation")
     override fun onBackPressed() {
         complete(OUTCOME_CLOSED)
     }
@@ -267,6 +297,7 @@ class ThreeDsChallengeActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(expire)
+        unregisterBack()
         if (!finished) {
             finished = true
             teardown()

@@ -30,7 +30,7 @@ Reglas:
 
 | APK (debug, no publicado) | SHA-256 |
 |---|---|
-| `app-staging-debug.apk` | `4e3e063ba9ae9b396b17267c4bf96d20765f1f028a485319a5fe70d7980372a7` |
-| `app-production-debug.apk` | `b7aca87b3ac41023275827b458eecbb2aa2ec7da51413f2a1bb77a02c76d0fd5` |
+| `app-staging-debug.apk` | `3a6304410d9f06792449f757befb790c846ed533f20947ef3d8b5dc134e404bb` |
+| `app-production-debug.apk` | `b72bb2ffe94f41484946f8f6e009e5ebb55081a60507965b00fc972bf0278150` |
 
 Los APK de depuración no son deterministas: un rebuild produce otro hash. Registra siempre el hash del APK que instalas.
