@@ -253,13 +253,23 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         _ => throw StateError('Método desconocido')
       };
       final cart = jsonEncode(ref.read(cartProvider).toQuotePayload());
-      final previous = (await journal.listAll())
-          .where(
-            (e) =>
-                e.quote == quotation.quotationId ||
-                (e.cart == cart && (e.order == null || e.native)),
-          )
-          .firstOrNull;
+      // Una compra nativa anterior ya concluida no debe abrir la pantalla en
+      // modo consulta: eso impedía mostrar el formulario de tarjeta nueva.
+      final found = await findPreviousPurchase(
+        entries: await journal.listAll(),
+        quote: quotation.quotationId,
+        cart: cart,
+        hasPendingPayment: (order) async =>
+            await ref
+                .read(financialCoordinatorProvider)
+                .journal
+                .findPendingForOrder(order) !=
+            null,
+      );
+      for (final done in found.stale) {
+        await journal.remove(attemptId: done.attemptId);
+      }
+      final previous = found.reference;
       if (!mounted || ref.read(authProvider).profile?.id != account) return;
       if (previous != null &&
           (previous.effectiveMode != mode ||
@@ -305,6 +315,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             await ref.read(financialCoordinatorProvider).journal.listAll();
         if (pending.any((e) => e.orderId != null)) {
           if (mounted && ref.read(authProvider).profile?.id == account) {
+            AppToast.warning(
+              context,
+              'Estamos confirmando un pago anterior',
+              'No realices otro pago mientras verificamos esa operación.',
+            );
             context.go(
               AppRoutes.purchase,
               extra: PurchaseRouteArgs(
@@ -333,7 +348,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         AppRoutes.purchase,
         extra: PurchaseRouteArgs(
           attemptId: reference.attemptId,
-          start: previous == null,
+          // Sin pedido confirmado, continuar con la misma referencia es
+          // idempotente (misma llave de confirmación): se reanuda la compra.
+          // Con pedido, solo se consulta la operación pendiente.
+          start: previous == null || previous.order == null,
         ),
       );
     } catch (_) {

@@ -329,6 +329,42 @@ class TransferInstructions {
 
 enum PurchaseMode { checkoutPro, newCard, savedCard, spei, delivery }
 
+/// Referencia anterior que corresponde a una compra nueva, y referencias
+/// concluidas que deben descartarse.
+typedef PreviousPurchase = ({
+  PurchaseReference? reference,
+  List<PurchaseReference> stale,
+});
+
+/// Decide si una compra nueva debe retomar una referencia anterior.
+///
+/// - Misma cotización, o mismo carrito sin pedido confirmado: se retoma
+///   (la confirmación es idempotente con la misma llave).
+/// - Referencia nativa con pedido: se retoma solo si [hasPendingPayment]
+///   confirma una operación financiera pendiente para ese pedido. Si no, la
+///   compra anterior concluyó y no debe impedir abrir el formulario de
+///   tarjeta para la compra nueva: se marca para descartarse.
+Future<PreviousPurchase> findPreviousPurchase({
+  required List<PurchaseReference> entries,
+  required int quote,
+  required String cart,
+  required Future<bool> Function(int order) hasPendingPayment,
+}) async {
+  final stale = <PurchaseReference>[];
+  for (final e in entries) {
+    if (e.quote != quote &&
+        !(e.cart == cart && (e.order == null || e.native))) {
+      continue;
+    }
+    if (e.native && e.order != null && !await hasPendingPayment(e.order!)) {
+      stale.add(e);
+      continue;
+    }
+    return (reference: e, stale: stale);
+  }
+  return (reference: null, stale: stale);
+}
+
 class PurchaseReference {
   final PurchaseMode? mode;
   final String? cardId;
