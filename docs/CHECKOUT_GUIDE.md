@@ -25,3 +25,14 @@ La pantalla obtiene el importe del pedido autenticado. `POST /pagos` registra un
 
 [Informe de implementación y validación V3](COMMERCIAL_FLOW_V3_REPORT.md)
 
+
+## Pago nativo con tarjeta · 3.3.0 (solo Staging)
+
+1. El pago nativo se ofrece si `pagos_nativos`, `public_key` y marcas están presentes y `autenticacion_adicional` es un literal del contrato. Con `3DS_2_0` también se exige que la compilación pueda presentar el desafío.
+2. Flutter obtiene el contexto financiero, captura la tarjeta en la pantalla PCI nativa, persiste UUID y contexto y solo entonces envía el pago.
+3. La pantalla de compra distingue los estados:
+   - **Verificación bancaria pendiente** (`CHALLENGE_PENDIENTE`): nunca ofrece pagar otra vez. Con 3DS habilitado muestra «Completar verificación bancaria».
+   - **Operación por verificar** (recuperación 404): «Verificar intento anterior» ejecuta REC-01. Solo con el cierre cotejado aparece el diálogo de consentimiento para un nuevo intento.
+   - **Pago sin confirmar / pendiente de conciliación**: consulta manual, sin cobros nuevos.
+   - **Pago exitoso**: solo con `APROBADO` + `CONFIRMADO` + `APLICADA`.
+4. Detalles en `FINANCIAL_RECOVERY_GUIDE_V3.3.0.md` y `THREE_DS_AUTHENTICATION_GUIDE_V3.3.0.md`.

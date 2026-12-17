@@ -22,3 +22,25 @@
 | Seguimiento pedido | Detalle pedido | GET | `/movil/pedidos/{id}` | Sí (JWT) | — | `Tracking` | Implementado | Pendiente SDK local | Sin GPS/ETA/push |
 | Cancelar pedido | Detalle pedido | POST | `/mis-pedidos/{id}/cancelar` | Sí (JWT) | — | `OrderResponse` | Implementado | Pendiente SDK local | Solo en estado pendiente |
 | Ver ticket comercial | Ticket | GET | `/tickets/{id}` | Sí (JWT) | — | `TicketResponse` | Implementado | Pendiente SDK local | No es CFDI |
+
+## Pagos nativos y cartera digital · Mobile 3.3.0+16 ↔ OpenAPI 3.6.5 (verificado contra `4b17c3e`)
+
+K = `Idempotency-Key` (UUID v4 de la intención). C = `X-Financial-Context` (64 hex persistido). Todas las rutas requieren JWT de cliente y llevan `financialGeneration`.
+
+| Funcionalidad | Método | Endpoint | Encabezados | Cuerpo | Respuesta | Estado 3.3.0 |
+|---|---|---|---|---|---|---|
+| Capacidades | GET | `/movil/pagos/capacidades` | — | — | `PaymentCapabilities` | Solo `3DS_2_0` exacto habilita el desafío; otro valor bloquea el pago nativo |
+| Contexto financiero | GET | `/movil/pagos/contexto` | — | — | `FinancialContext` | Antes de cada pago, alta y reemplazo |
+| Pago nativo | POST | `/movil/pedidos/{oid}/pagos-nativos` | K, C | `CardPayment` | `NativePayment` | Sin cambios funcionales |
+| Recuperar pago | GET | `/movil/pedidos/{oid}/pagos-nativos/recuperacion` | K | — | `RecoveredPayment` | 404 → REC-01; 409 → revisión; `CHALLENGE_PENDIENTE` reconocido |
+| Consultar pago | GET | `/movil/pedidos/{oid}/pagos-nativos/{pid}` | — | — | `NativePayment` | Sin cambios |
+| Resolver pago (REC-01) | POST | `/movil/pedidos/{oid}/pagos-nativos/resolucion` | K, C | sin cuerpo | `Resolution` | **Nuevo en uso**: cotejo estricto y consentimiento |
+| Desafío 3DS | POST | `/movil/pedidos/{oid}/pagos-nativos/{pid}/3ds` | K | sin cuerpo | 200 `text/html` / 204 / JSON de error | **Nuevo**: clasificación estricta; vista aislada solo en `staging`; hoy 503 (`MOBILE_VALIDATED=False`) |
+| Alta de tarjeta | POST | `/movil/cartera/tarjetas` | K, **C** | `CardEnrollment` | `SavedCard` | **Corregido**: sin C el Sandbox respondía 409 |
+| Recuperar alta | GET | `/movil/cartera/tarjetas/recuperacion` | K | — | `EnrollmentRecovery` | `SIN_ENVIO_TARJETA` y `ELIMINADA` finalizan sin tarjeta; 404 → REC-01 |
+| Resolver alta (REC-01) | POST | `/movil/cartera/tarjetas/resolucion` | K, C | sin cuerpo | `Resolution` | **Nuevo en uso**: exige `pedido_id`, `importe` y `moneda` nulos |
+| Listar tarjetas | GET | `/movil/cartera/tarjetas` | — | — | `list[SavedCard]` | Sin cambios |
+| Predeterminada | PUT | `/movil/cartera/tarjetas/{id}/predeterminada` | — | — | `SavedCard` | Sin cambios |
+| Eliminar tarjeta | DELETE | `/movil/cartera/tarjetas/{id}` | — | — | 204 | Sin cambios |
+
+Webhooks (`/webhooks/mercado-pago/checkout-api`) y HMAC son exclusivos del backend; la app nunca los invoca.

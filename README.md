@@ -1,6 +1,6 @@
-# DulceGestión Mobile 3.2.3+12
+# DulceGestión Mobile 3.3.0+16
 
-Candidata de validación interna para Android y FastAPI 3.6.2. Consulta las [notas vigentes](docs/MOBILE_V3.2.3_RELEASE_NOTES.md), el [dictamen de entrega](docs/RELEASE_CERTIFICATION_V3.2.3.md) y las [instrucciones de compilación por variante](docs/BUILD_AND_INSTALLATION_V3.2.3.md). Los comandos antiguos sin flavor y defines no son válidos en esta versión.
+Candidata de homologación interna para Android con el backend 3.6.7 (OpenAPI 3.6.5). Consulta las [notas vigentes](docs/MOBILE_V3.3.0_RELEASE_NOTES.md), el [informe de seguridad](docs/SECURITY_REPORT_V3.3.0.md) y las [instrucciones de compilación](docs/BUILD_AND_INSTALLATION_V3.3.0.md). 3DS no está homologado físicamente.
 
 ## Archivo histórico
 

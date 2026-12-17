@@ -1,7 +1,7 @@
 name: dulcegestion_mobile
-description: Aplicación móvil comercial para clientes de DulceGestión integrada con FastAPI V3.6.3.
+description: Aplicación móvil comercial para clientes de DulceGestión integrada con FastAPI V3.6.5.
 publish_to: 'none'
-version: 3.2.5+14
+version: 3.3.0+16
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
