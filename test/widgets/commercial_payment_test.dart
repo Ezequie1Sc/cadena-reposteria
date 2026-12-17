@@ -194,7 +194,7 @@ void main() {
         ),
       );
       when(() => gateway.getFinancialContext()).thenAnswer(
-          (_) async => FinancialContextResponse(contexto: 'a' * 64));
+          (_) async => FinancialContextResponse(contexto: 'a' * 64),);
       when(() => gateway.listSavedCards()).thenAnswer((_) async => [card]);
       final ledger = FinancialRecoveryJournal(
         storage,
@@ -208,7 +208,7 @@ void main() {
       String? key;
       when(
         () => gateway.payWithCard(
-          financialContext: "a" * 64,
+          financialContext: 'a' * 64,
           orderId: 17,
           cardToken: 'syntheticPaymentFixture',
           brandWireId: 'visa',

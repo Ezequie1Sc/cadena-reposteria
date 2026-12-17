@@ -139,7 +139,7 @@ void main() {
             nativePaymentsEnabled: true,
             savedCardsEnabled: false,
             checkoutProAvailable: false,
-            publicKey: "TEST-pk"),
+            publicKey: 'TEST-pk',),
       );
 
       await tester.pumpWidget(
