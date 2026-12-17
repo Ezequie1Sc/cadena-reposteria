@@ -331,7 +331,16 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun locate() {
-        val precise = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        // Validación efectiva justo antes de suscribirse: el permiso pudo
+        // revocarse desde Ajustes mientras la solicitud estaba en curso.
+        val precise = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!precise && !coarse) {
+            finish("denied")
+            return
+        }
         val providers = try {
             locationManager.getProviders(true)
         } catch (_: Exception) {
@@ -356,15 +365,23 @@ class MainActivity : FlutterActivity() {
         }
         listener = callback
         var subscribed = false
+        var revoked = false
         for (provider in supported) {
             try {
                 locationManager.requestLocationUpdates(provider, 0L, 0f, callback, Looper.getMainLooper())
                 subscribed = true
+            } catch (_: SecurityException) {
+                // Permiso revocado entre la validación y la suscripción.
+                revoked = true
             } catch (_: Exception) {
                 // A provider can disappear while resolving the location.
             }
         }
-        if (subscribed) handler.postDelayed(timeout, 12000) else finish("unavailable")
+        when {
+            revoked -> finish("denied")
+            subscribed -> handler.postDelayed(timeout, 12000)
+            else -> finish("unavailable")
+        }
     }
 
     private fun finish(code: String) {
