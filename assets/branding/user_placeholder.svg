@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="avatar-clip"><circle cx="512" cy="512" r="430"/></clipPath>
+  </defs>
+  <circle cx="512" cy="512" r="430" fill="#F4E6D8" stroke="#6D0D1A" stroke-width="26"/>
+  <g clip-path="url(#avatar-clip)">
+    <path d="M220 960 C220 750 342 646 512 646 C682 646 804 750 804 960 Z" fill="#8B1E2D" stroke="#6D0D1A" stroke-width="26"/>
+    <circle cx="512" cy="436" r="154" fill="#F8C79A" stroke="#6D0D1A" stroke-width="26"/>
+    <path d="M446 426 Q464 404 482 426" fill="none" stroke="#6D0D1A" stroke-width="20" stroke-linecap="round"/>
+    <path d="M542 426 Q560 404 578 426" fill="none" stroke="#6D0D1A" stroke-width="20" stroke-linecap="round"/>
+    <path d="M474 494 Q512 528 550 494" fill="none" stroke="#6D0D1A" stroke-width="20" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <g fill="none" stroke="#6D0D1A" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+
+    <path d="M92 252 L392 152 C416 176 426 210 426 252 Z" fill="#F4E6D8"/>
+    <rect x="92" y="252" width="334" height="148" rx="18" fill="#F4E6D8"/>
+    <path d="M92 316 Q148 336 204 316 T316 316 T426 316" fill="none" stroke="#F8C79A" stroke-width="26"/>
+    <path d="M92 316 Q148 336 204 316 T316 316 T426 316" fill="none" stroke="#6D0D1A" stroke-width="18"/>
+    <rect x="92" y="252" width="334" height="148" rx="18" fill="none"/>
+    <circle cx="244" cy="146" r="36" fill="#8B1E2D"/>
+    <path d="M254 112 Q272 78 302 74"/>
+
+  </g>
+</svg>

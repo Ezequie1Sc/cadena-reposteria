@@ -1,0 +1,46 @@
+.DS_Store
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+coverage/
+android/key.properties
+android/local.properties
+*.jks
+*.keystore
+.env
+.env.*
+
+.dg-mobile-recovery/
+docs/evidence/commercial-v3/
+docs/COMMERCIAL_FLOW_V3_REPORT.md
+
+docs/evidence/v3.1-premium-commerce/
+docs/V3.1_PREMIUM_COMMERCE_REPORT.md
+
+# Firma Android y credenciales
+*.p12
+*.pem
+*.key
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
+# Artefactos de compilación y cachés
+*.apk
+*.aab
+*.ipa
+android/.gradle/
+android/app/.cxx/
+android/.kotlin/
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+*.iml
+.idea/
+
+# Respaldos y espacio de trabajo temporal (se conservan fuera de Git)
+*.zip
+*.tar.gz
+*.bak
+.work/

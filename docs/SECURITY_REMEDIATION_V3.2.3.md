@@ -1,0 +1,18 @@
+# Matriz de trazabilidad
+
+Origen — [auditoría independiente 3.2.2](INDEPENDENT_SECURITY_AUDIT_V3.2.2.md), sección 4. Sus líneas y evidencias originales se mantienen allí. Las referencias siguientes corresponden al código nuevo. Ver [inventario de cambios](CHANGESET_V3.2.3.md) y [reporte](TEST_REPORT_V3.2.3.md).
+
+| ID y severidad | Evidencia original y causa | Corrección y ubicación | Prueba y resultado | Riesgo residual | Estado |
+|---|---|---|---|---|---|
+| ENV-01 Alta | Defines con destino Production y canal sin consumidor | bootstrap.dart 14–15, app_config.dart 64–103, origin_guard.dart 4–24, dio_client.dart 31, external_auth_contract.dart 217 y MainActivity.kt 131–136 | v323_bootstrap con dos cruces, v323_financial y verificación de paquetes, aprobados | Identidad simulada en pruebas de arranque. Falta prueba instalada | CORREGIDO |
+| PAY-01 Alta | La referencia perdía la elección y el alta descartaba el token | checkout_screen.dart 235–325, commercial_payment.dart 329–430, purchase_screen.dart 205–264, financial_coordinator.dart 141–147 y 232–250, native_payment_repository.dart 55 y 117 | commercial_payment, v321_checkout_wallet_selector y v323_financial aprobados, incluidas dos modalidades y POST | Metadatos de CVV en dispositivo sin comprobar | CORREGIDO |
+| REC-01 Alta | POST sin escritura previa ni consumidor de recuperación | financial_coordinator.dart 54–70, 169–209, 267–310, saved_cards_provider.dart 75–113 | v323_financial, pérdida de respuesta, siete errores HTTP y UUID original, aprobados | Despliegue de rutas y reinicio físico pendientes | CORREGIDO |
+| JRN-01 Media | Error de lectura interpretado como lista vacía, cola por instancia | financial_recovery_journal.dart 139–205 y 247–final, secure_storage_service.dart 9–12 | v322_environment_and_recovery y v323_financial, corrupción y carreras aprobadas | Un isolate. La cuarentena exige intervención si no hay evidencia remota | CORREGIDO |
+| FIN-01 Media | Criterio negativo admitía pedido pendiente | saved_card.dart 242 y 477, financial_coordinator.dart 273–310, commercial_payment.dart 168–210 | v323_financial, v312_checkout_reliability y commercial_payment aprobados | Webhooks y conciliación remota sin comprobar | CORREGIDO |
+| AND-01 Media | Captura duplicada con controladores Flutter | add_card_screen.dart 18–final y MercadoPagoCardCaptureActivity.kt 65–82, 144–146, 300–328 | Widget sin EditableText, prueba de canal y build Android aprobados | Recreación y protección en equipo físico pendientes | CORREGIDO |
+| SDK-01 Media | Marca fija y ausencia de tipo | MercadoPagoSdkBridge.kt 42–53 y MercadoPagoCardCaptureActivity.kt 314–320 | AAR inspeccionado, Kotlin compilado y metadatos inválidos rechazados en pruebas | Si el SDK no devuelve BIN o devuelve varios métodos se bloquea. Falta validación física | PARCIALMENTE CORREGIDO |
+| ART-01 Alta | Solo debug, sin certificado release verificable | android/app/build.gradle.kts 9–15 y 61–84 preservado, BUILD_AND_INSTALLATION 1–final | APK debug auditados. Release no ejecutado | No se puede distribuir | BLOQUEADO |
+| DOC-01 Alta | Dictámenes sin pruebas suficientes | RELEASE_CERTIFICATION, TEST_REPORT y README.md 1–5 | Contraste con salidas del runner y binarios | Dictamen limitado a la evidencia local | CORREGIDO |
+| ZIP-01 Baja | local.properties dentro del ZIP anterior | Empaquetado por inventario y comparación SHA-256 con originales | Control de nombres, lectura completa y escaneo por patrones documentados en entrega | Patrones de alta confianza sin garantía exhaustiva | CORREGIDO |
+
+El cierre de un defecto de integración local no acredita procesamiento real por parte del proveedor. No se introdujeron cambios en backend, credenciales ni infraestructura.
