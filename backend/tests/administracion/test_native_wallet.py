@@ -216,6 +216,9 @@ def test_saved_card_charge_and_independent_enrollment_failure(factory, monkeypat
         body = kwargs["json"]
         creations.append(path)
         assert body["payer"]["customer_id"] == "syntheticOwner"
+        # The app reports NO_DISPONIBLE while MOBILE_VALIDATED is False: never ask MP for a challenge.
+        assert "config" not in body
+        assert "transaction_security" not in str(body)
         return dict(id="ORDWALLET",status="processed",status_detail="accredited",currency="MXN",
                     total_amount="20",total_paid_amount="20",country_code="MEX",type="online",
                     processing_mode="automatic",integration_data={"application_id":99},user_id=104,

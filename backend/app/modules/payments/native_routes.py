@@ -296,14 +296,20 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
         row = checkout.attempt(db, pid)
         total = row["solicitud_orden"]["total_amount"]
         db.commit()
+        order_request = {"type": "online", "processing_mode": "automatic", "external_reference": row["referencia"],
+                         "total_amount": total, "payer": payer, "transactions": {"payments": [{"amount": total,
+                         "payment_method": {"id": data.marca, "type": data.tipo,
+                         "token": data.token.get_secret_value(), "installments": 1}}]}}
+        # Request 3DS only when the app can present the challenge (capabilities report 3DS_2_0).
+        # Otherwise Mercado Pago could demand a challenge nobody can complete and the payment
+        # would sit in CHALLENGE_PENDIENTE until it expires. Omitting the node uses the official
+        # default validation "never"; liability_shift must not be sent with it.
+        if three_ds.MOBILE_VALIDATED:
+            order_request["config"] = {"online": {"transaction_security": {
+                "validation": "on_fraud_risk", "liability_shift": "required"}}}
         try:
             response = mercado_pago.request("POST", "/v1/orders", idempotency_key=row["clave_orden"], profile=profile,
-                json={"type": "online", "processing_mode": "automatic", "external_reference": row["referencia"],
-                      "total_amount": total, "payer": payer, "transactions": {"payments": [{"amount": total,
-                      "payment_method": {"id": data.marca, "type": data.tipo,
-                      "token": data.token.get_secret_value(), "installments": 1}}]},
-                      "config": {"online": {"transaction_security": {
-                          "validation": "on_fraud_risk", "liability_shift": "required"}}}})
+                json=order_request)
             order = mp_orders.parse(response)
             if order.external_reference != row["referencia"] or not order.native_merchant_matches(profile):
                 raise HTTPException(503, "Identidad externa sin confirmar")
