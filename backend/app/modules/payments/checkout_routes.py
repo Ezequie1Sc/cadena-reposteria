@@ -15,7 +15,7 @@ from app.modules.orders.customer_routes import ClientUser
 from app.modules.orders.model import Order
 from app.modules.sales.model import Sale
 from app.shared.commerce import Key, Limit, Offset, PositiveID, StrictModel, own_customer, utcnow
-from . import checkout, mercado_pago
+from . import checkout, hmac_diagnostics, mercado_pago
 from .model import Payment
 
 
@@ -117,13 +117,14 @@ signature_header = SignatureHeader(name="x-signature", scheme_name="MercadoPagoH
 @router.post("/webhooks/mercado-pago", response_model=NotificationResult)
 def webhook(db: DbSession, resource: Annotated[str, Query(alias="data.id", max_length=64)],
             x_signature: Annotated[str, Security(signature_header)],
-            x_request_id: Annotated[str, Header(max_length=160)]):
+            x_request_id: Annotated[str, Header(max_length=160)],
+            request: Request = None):
     from app.core.config import settings
     from app.core.payment_profiles import PaymentProfileRegistry
     profile = PaymentProfileRegistry.resolve(settings, "CHECKOUT_PRO", for_creation=False)
     mercado_pago.verify_signature(
         resource, x_request_id, x_signature, secret=profile.webhook_secret.get_secret_value(),
-        log_profile="CHECKOUT_PRO",
+        log_profile="CHECKOUT_PRO", diagnose=hmac_diagnostics.build(request, profile, "CHECKOUT_PRO"),
     )
     path = "/v1/orders/" if resource.startswith("ORD") else "/v1/payments/"
     data = mercado_pago.request("GET", path + resource, profile=profile)
