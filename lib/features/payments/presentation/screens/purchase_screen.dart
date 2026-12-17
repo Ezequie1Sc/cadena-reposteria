@@ -240,6 +240,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           retry: retry,
           consent: consent,
         );
+        PaymentDiagnostics.logEvent(
+          'native_outcome',
+          orderId: id,
+          financialStatus: outcome.name,
+          launchMode: allowWrite ? 'write' : 'check',
+        );
         if (!current) return;
         ref.invalidate(activeOrdersProvider);
         ref.invalidate(orderTrackingProvider(id));
@@ -487,7 +493,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         _ =>
           'No se pudo verificar la compra. Revisa el pedido o vuelve a consultar.',
       };
-    } catch (_) {
+    } catch (e) {
+      // Solo el tipo y los mensajes internos de StateError (sin datos de
+      // tarjeta ni tokens), y solo en compilaciones de depuración.
+      PaymentDiagnostics.logEvent(
+        'native_flow_error',
+        orderId: purchase?.order,
+        errorCode: e is StateError ? e.message : e.runtimeType.toString(),
+      );
       state = FinancialState.unconfirmed;
       notice = purchase?.native == true
           ? 'No se pudo confirmar la operación. Consulta el estado antes de volver a pagar.'
