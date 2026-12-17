@@ -557,7 +557,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     } catch (_) {
       lastChallenge = null;
     } finally {
-      if (current) setState(() => busy = false);
+      if (current) {
+        setState(() {
+          busy = false;
+          if (state == FinancialState.checking) {
+            state = FinancialState.unconfirmed;
+          }
+        });
+      }
     }
     if (refresh && current) await run(manual: true);
   }
@@ -583,7 +590,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     } catch (_) {
       outcome = null;
     } finally {
-      if (current) setState(() => busy = false);
+      if (current) {
+        setState(() {
+          busy = false;
+          if (state == FinancialState.checking) {
+            state = FinancialState.unconfirmed;
+          }
+        });
+      }
     }
     if (!current || !mounted) return;
     if (outcome != PaymentOutcome.consentRequired) {
