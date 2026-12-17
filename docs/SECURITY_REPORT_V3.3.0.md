@@ -31,3 +31,9 @@
 3. JavaScript activo en la WebView (necesario para el iframe bancario). Se mitiga con la CSP del documento principal y sin interfaces nativas.
 4. Las cookies del `CookieManager` son globales del proceso. La app no tiene otras WebViews (Checkout Pro usa Custom Tabs).
 5. El HMAC del webhook nativo sigue pendiente en el backend.
+
+## Estabilización previa a homologación
+
+- **Condición de carrera de cookies (corregida):** `removeAllCookies(null)` es asíncrono y `loadUrl` se ejecutaba de inmediato. Si un cierre anterior se interrumpía por la muerte del proceso, una cookie previa podía llegar al iframe. Ahora la carga espera el callback de borrado, más `flush()`, y se descarta si la vista ya se cerró. El borrado al cerrar sigue siendo asíncrono y lo cubre el borrado obligatorio al abrir.
+- **Retroceso predictivo (corregido):** se pasa de `onBackPressed` a `OnBackInvokedCallback` en API 33+.
+- **Advertencia pendiente, severidad media, preexistente:** `DataExtractionRules`. `allowBackup="false"` no excluye la transferencia entre dispositivos en Android 12+ sin `dataExtractionRules`. El journal en `flutter_secure_storage` depende del Keystore y no es legible en otro equipo. Se recomienda declarar `dataExtractionRules` en una versión posterior.

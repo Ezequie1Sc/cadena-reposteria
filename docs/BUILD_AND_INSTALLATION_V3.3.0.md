@@ -30,7 +30,23 @@ Reglas:
 
 | APK (debug, no publicado) | SHA-256 |
 |---|---|
-| `app-staging-debug.apk` | `3a6304410d9f06792449f757befb790c846ed533f20947ef3d8b5dc134e404bb` |
-| `app-production-debug.apk` | `b72bb2ffe94f41484946f8f6e009e5ebb55081a60507965b00fc972bf0278150` |
+| `app-staging-debug.apk` | `6d1f6511d78b7af68bc198e486347b0b95a81f6064334e7af77396a3142a3b78` |
+| `app-production-debug.apk` | `a3d50897be2f7b5c1e3ceb927499da36d20ed314fe4fa8d895920fd05cb630a9` |
 
 Los APK de depuración no son deterministas: un rebuild produce otro hash. Registra siempre el hash del APK que instalas.
+
+## Verificación de estabilización (2026-12-17)
+
+Comandos ejecutados en serie, sin procesos Gradle simultáneos:
+
+| Paso | Código de salida | Resultado |
+|---|---|---|
+| `flutter analyze` | 0 | No issues found |
+| `flutter test` | 0 | 283/283 |
+| `flutter build apk --debug --flavor staging` | 0 | 218 288 908 B |
+| `flutter build apk --debug --flavor production` | 0 | 218 288 684 B |
+| `gradlew --no-daemon --max-workers=1 :app:lintStagingDebug` | 0 | 0 errores, 18 advertencias |
+
+Lint tarda unos 17 minutos. No le pongas un límite de tiempo menor: un `timeout` corta al cliente y se reporta como «Gradle build daemon disappeared».
+
+`flutter build` regenera `android/local.properties` sin escapar `C:`. `android/app/lint.xml` excluye solo ese archivo de `PropertyEscape`.

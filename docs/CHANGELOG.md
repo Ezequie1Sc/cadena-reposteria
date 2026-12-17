@@ -23,3 +23,10 @@
 - 85 pruebas nuevas (283 en total).
 ### Eliminado
 - 3 archivos `.bak` de pruebas, respaldados con su SHA-256.
+
+### Estabilización previa a homologación (3.3.0+16, sin cambio de versión)
+- 3DS: el gesto de retroceso predictivo (Android 13+) devuelve «closed» mediante `OnBackInvokedCallback`.
+- 3DS: el desafío se carga solo después de confirmarse el borrado asíncrono de cookies.
+- 3DS: los textos de la vista pasan a `strings.xml`, sin cambiar el contenido.
+- Ubicación: el permiso se verifica justo antes de suscribirse y `SecurityException` se reporta como `denied`.
+- Lint de Android: 0 errores.
