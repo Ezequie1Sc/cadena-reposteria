@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vista de verificación bancaria 3DS (ThreeDsChallengeActivity). -->
+    <string name="three_ds_title">Verificación bancaria</string>
+    <string name="three_ds_title_description">Verificación bancaria segura de tu banco</string>
+    <string name="three_ds_close">Cerrar</string>
+    <string name="three_ds_close_description">Cerrar la verificación y consultar el estado del pago</string>
+    <string name="three_ds_hint">Completa la verificación de tu banco. Al terminar o cerrar, consultaremos el estado de tu pago. No realices otro pago.</string>
+</resources>

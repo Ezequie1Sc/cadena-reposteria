@@ -125,7 +125,17 @@ class ThreeDsChallengeActivity : Activity() {
 
         setContentView(buildLayout(view))
         handler.postDelayed(expire, remaining)
-        view.loadUrl("https://$SYNTHETIC_HOST$sessionPath")
+        // removeAllCookies es asíncrono: el desafío se carga solo después de
+        // confirmar el borrado, para que ninguna cookie previa (por ejemplo,
+        // de un cierre interrumpido por muerte del proceso) llegue al iframe.
+        CookieManager.getInstance().removeAllCookies {
+            CookieManager.getInstance().flush()
+            handler.post {
+                if (!finished && webView === view) {
+                    view.loadUrl("https://$SYNTHETIC_HOST$sessionPath")
+                }
+            }
+        }
     }
 
     private fun buildLayout(view: WebView): LinearLayout {
@@ -138,20 +148,20 @@ class ThreeDsChallengeActivity : Activity() {
             setPadding(pad, pad / 2, pad / 2, pad / 2)
         }
         val title = TextView(this).apply {
-            text = "Verificación bancaria"
+            setText(R.string.three_ds_title)
             setTextColor(Color.WHITE)
             textSize = 18f
-            contentDescription = "Verificación bancaria segura de tu banco"
+            contentDescription = getString(R.string.three_ds_title_description)
         }
         val close = Button(this).apply {
-            text = "Cerrar"
-            contentDescription = "Cerrar la verificación y consultar el estado del pago"
+            setText(R.string.three_ds_close)
+            contentDescription = getString(R.string.three_ds_close_description)
             setOnClickListener { complete(OUTCOME_CLOSED) }
         }
         bar.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(close)
         val hint = TextView(this).apply {
-            text = "Completa la verificación de tu banco. Al terminar o cerrar, consultaremos el estado de tu pago. No realices otro pago."
+            setText(R.string.three_ds_hint)
             setPadding(pad, pad / 2, pad, pad / 2)
             textSize = 14f
         }
