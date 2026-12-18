@@ -150,7 +150,12 @@ def verify_signature(resource, request_id, signature, *, secret, log_profile=Non
     kind = "order" if resource.startswith("ORD") else "numeric"
     if abs(delta) > 300:
         reject("timestamp_expired", ts_format=len(ts), skew_s=skew, resource_kind=kind)
-    manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
+    # Mercado Pago signs alphanumeric resource ids in lowercase: "Aunque el parámetro data.id se
+    # retorna en la notificación con caracteres alfanuméricos en mayúscula, para utilizarlo en el
+    # proceso de validación de la notificación será necesario enviarlo en minúscula"
+    # (developers/es/docs/wallet-connect/notifications). Only the signed manifest is normalized;
+    # callers keep the original id for GET /v1/orders/{id}. Numeric ids are unaffected.
+    manifest = f"id:{resource.lower()};request-id:{request_id};ts:{ts};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256)
     if not hmac.compare_digest(expected.hexdigest(), digest):
         if diagnose is not None:  # V3.6.7 temporal: solo observa, el rechazo es incondicional.

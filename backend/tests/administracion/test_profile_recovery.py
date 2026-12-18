@@ -176,7 +176,7 @@ def test_historical_order_exact_binding_and_webhook(factory, monkeypatch, cutove
                     last_updated_date=utcnow()+timedelta(seconds=1))
         data["transactions"]["payments"][0].update(status="processed", status_detail="accredited", paid_amount=total)
         ts = int(time.time())
-        manifest = f"id:ORDQA365;request-id:test;ts:{ts};"
+        manifest = f"id:ordqa365;request-id:test;ts:{ts};"
         signature = hmac.new(profile.webhook_secret.get_secret_value().encode(), manifest.encode(), "sha256")
         with pytest.raises(HTTPException):
             api.native_notification(db, "ORDQA365", "bad", "test")

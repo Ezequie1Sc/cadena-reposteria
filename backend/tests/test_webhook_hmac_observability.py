@@ -20,7 +20,7 @@ FIXED_NOW = 1700000000
 
 
 def sign(ts, secret=SECRET, resource=RESOURCE, request_id=REQUEST_ID):
-    manifest = f"id:{resource};request-id:{request_id};ts:{ts};".encode()
+    manifest = f"id:{resource.lower()};request-id:{request_id};ts:{ts};".encode()
     return hmac.new(secret.encode(), manifest, hashlib.sha256).hexdigest()
 
 
@@ -149,3 +149,36 @@ def test_logger_emits_without_root_configuration():
     logger = mercado_pago.hmac_logger
     assert logger.level == logging.INFO and logger.propagate is False
     assert any(isinstance(h, logging.StreamHandler) for h in logger.handlers)
+
+
+def raw_sign(manifest, secret=SECRET):
+    return hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+
+
+def test_alphanumeric_id_is_signed_in_lowercase():
+    # Official rule: an uppercase data.id is validated in lowercase.
+    ts = now_ts()
+    digest = raw_sign(f"id:ordhmac123;request-id:{REQUEST_ID};ts:{ts};")
+    mercado_pago.verify_signature("ORDHMAC123", REQUEST_ID, f"ts={ts},v1={digest}", secret=SECRET)
+
+
+def test_manifest_with_raw_uppercase_id_is_rejected(captured):
+    ts = now_ts()
+    digest = raw_sign(f"id:ORDHMAC123;request-id:{REQUEST_ID};ts:{ts};")
+    with pytest.raises(HTTPException) as exc:
+        mercado_pago.verify_signature("ORDHMAC123", REQUEST_ID, f"ts={ts},v1={digest}", secret=SECRET)
+    assert exc.value.status_code == 401 and "category=hmac_mismatch" in text(captured)
+
+
+def test_lowercase_signature_does_not_authorize_another_order():
+    ts = now_ts()
+    digest = raw_sign(f"id:ordhmac123;request-id:{REQUEST_ID};ts:{ts};")
+    with pytest.raises(HTTPException) as exc:
+        mercado_pago.verify_signature("ORDHMAC124", REQUEST_ID, f"ts={ts},v1={digest}", secret=SECRET)
+    assert exc.value.status_code == 401
+
+
+def test_numeric_payment_ids_are_unchanged():
+    ts = now_ts()
+    digest = raw_sign(f"id:123456789;request-id:{REQUEST_ID};ts:{ts};")
+    mercado_pago.verify_signature("123456789", REQUEST_ID, f"ts={ts},v1={digest}", secret=SECRET)

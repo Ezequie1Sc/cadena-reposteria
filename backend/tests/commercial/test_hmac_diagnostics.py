@@ -24,7 +24,8 @@ RES = "ORDTST123"
 SENSITIVE = (SECRET, OTHER, RID, RES, RES.lower())
 
 
-def sign(secret, resource=RES, request_id=RID, ts=TS):
+def sign(secret, resource=RES.lower(), request_id=RID, ts=TS):
+    # Default: canonical manifest (lowercase id), the one Mercado Pago signs and the verifier accepts.
     manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
     return hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
 
@@ -69,7 +70,7 @@ def run(digest, *, secret=SECRET, resource=RES, config=None, req=None, logs):
 
 def test_control_unrelated_signature(logs):
     d = run(sign("unrelated"), logs=logs)
-    assert d["original_match"] == d["trimmed_secret_match"] == d["lowercase_resource_match"] == "false"
+    assert d["original_match"] == d["trimmed_secret_match"] == d["raw_case_resource_match"] == "false"
     assert d["alternate_profile_match"] == "na"
     assert d["env_present"] == "false" and d["env_matches_resolved"] == "na"
 
@@ -81,9 +82,9 @@ def test_trimmed_secret_variant(logs):
     assert d["secret_inner_whitespace"] == "false"
 
 
-def test_lowercase_resource_variant(logs):
-    d = run(sign(SECRET, resource=RES.lower()), logs=logs)
-    assert d["original_match"] == "false" and d["lowercase_resource_match"] == "true"
+def test_raw_case_resource_variant(logs):
+    d = run(sign(SECRET, resource=RES), logs=logs)
+    assert d["original_match"] == "false" and d["raw_case_resource_match"] == "true"
 
 
 def test_alternate_profile_variant_requires_explicit_flag(logs, monkeypatch):
@@ -114,8 +115,8 @@ def test_duplicate_parameters_and_headers(logs):
 
 # Toda combinación salvo la única firma válida para el verificador original.
 @pytest.mark.parametrize("secret,signer,resource", [c for c in itertools.product(
-    [SECRET, SECRET + "\n", " " + SECRET], [SECRET, OTHER, "unrelated"], [RES, RES.lower()])
-    if c != (SECRET, SECRET, RES)])
+    [SECRET, SECRET + "\n", " " + SECRET], [SECRET, OTHER, "unrelated"], [RES.lower(), RES])
+    if c != (SECRET, SECRET, RES.lower())])
 def test_no_variant_authenticates_a_rejected_signature(logs, monkeypatch, secret, signer, resource):
     digest = sign(signer, resource=resource)
     run(digest, secret=secret, config=cfg(cross=True, monkeypatch=monkeypatch), logs=logs)
@@ -184,7 +185,7 @@ def test_route_rejects_with_diagnostic_and_never_queries_provider(order, securit
     monkeypatch.setattr(settings, "mp_pro_webhook_secret", SecretStr(OTHER))
     calls = []
     monkeypatch.setattr(mercado_pago, "request", lambda *a, **k: calls.append(a))
-    for digest in (sign(OTHER), sign(SECRET, resource=RES.lower())):
+    for digest in (sign(OTHER), sign(SECRET, resource=RES)):
         logs.clear()
         response = security_client.post(
             "/webhooks/mercado-pago/checkout-api", params={"data.id": RES},

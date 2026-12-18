@@ -213,7 +213,7 @@ def test_http_client_uses_exact_profile_token_and_rejects_missing_profile(monkey
 
 def test_verify_signature_rejects_empty_and_cross_secret():
     ts = str(int(time.time()))
-    manifest = f"id:ORD123;request-id:req1;ts:{ts};".encode()
+    manifest = f"id:ord123;request-id:req1;ts:{ts};".encode()
     pro_sig = f"ts={ts},v1={hmac.new(b'pro-secret', manifest, hashlib.sha256).hexdigest()}"
     native_sig = f"ts={ts},v1={hmac.new(b'native-secret', manifest, hashlib.sha256).hexdigest()}"
 
