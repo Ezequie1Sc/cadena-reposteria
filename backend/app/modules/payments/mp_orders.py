@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
 
 from app.core.config import settings
 from app.shared.commerce import utcnow
@@ -42,6 +42,12 @@ class Transaction(BaseModel):
     paid_amount: Money = Decimal(0)
     status: str
     status_detail: str
+
+    @field_validator("paid_amount", mode="before")
+    @classmethod
+    def _unpaid(cls, value):
+        # Mercado Pago sends "paid_amount": null for failed payments: nothing was paid.
+        return Decimal(0) if value is None else value
 
 
 class Refund(BaseModel):

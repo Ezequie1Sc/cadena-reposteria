@@ -42,9 +42,14 @@ def test_native_attempt_keeps_single_charge(order, commerce, security_db, monkey
     monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
     requests = []
     token = "syntheticUniqueCardToken123"
-    def request(method, path, *, json, idempotency_key, profile=None):
+    def request(method, path, *, json=None, idempotency_key=None, profile=None, params=None):
         from fastapi import HTTPException
-        requests.append(path)
+        requests.append((method, path))
+        assert profile is not None and profile.product == "CHECKOUT_API"
+        if method == "GET":
+            # Sin resultados la operación no se cierra: sigue en conciliación.
+            assert path == "/v1/orders" and params["external_reference"].startswith("dg-")
+            return {"data": [], "paging": {"total": 0}}
         assert method == "POST" and path == "/v1/orders"
         assert profile is not None and profile.product == "CHECKOUT_API"
         assert json["transactions"]["payments"][0]["payment_method"]["token"] == token
@@ -80,7 +85,9 @@ def test_native_attempt_keeps_single_charge(order, commerce, security_db, monkey
     assert commerce("GET", path + "/recuperacion", uid=2, key=key).status_code in {403, 404}
     assert commerce("POST", hosted, key="hosted-after-native").status_code == 409
     assert commerce("GET", hosted).status_code == 404
-    assert requests == ["/v1/orders"]
+    assert [r for r in requests if r[0] == "POST"] == [("POST", "/v1/orders")]
+    assert all(r == ("GET", "/v1/orders") for r in requests if r[0] == "GET")
+    assert any(r[0] == "GET" for r in requests) is lost
     journal = security_db.scalar(select(mp_attempt.c.solicitud_orden))
     assert set(journal) == {"total_amount", "contexto"}
     assert journal["contexto"] == settings.financial_context
@@ -154,9 +161,11 @@ def test_signed_native_webhook_recovers_unidentified_order(order, commerce, secu
             (hook, key, manifest, 200)]:                 # duplicate delivery
         digest = hmac.new(secret,signed,hashlib.sha256).hexdigest()
         assert security_client.post(url,headers={"x-request-id":"test","x-signature":f"ts={ts},v1={digest}"}).status_code == expected
-    assert calls == ["POST","GET","GET"]
+    # After the ambiguous POST the backend searches by reference (here unresolvable,
+    # so the attempt stays uncertain); then each authentic webhook queries the order.
+    assert calls == ["POST","GET","GET","GET"]
     # The order is queried with the original identifier, never the lowercase manifest form.
-    assert gets == ["/v1/orders/ORDTST123", "/v1/orders/ORDTST123"]
+    assert gets == ["/v1/orders", "/v1/orders/ORDTST123", "/v1/orders/ORDTST123"]
     assert commerce("GET",path+"/"+str(result["pago_id"])).json()["estado"] == "APROBADO"
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
 
@@ -167,7 +176,7 @@ def test_resolution_http_and_late_request(order, commerce, security_client, head
     calls = []
 
     def lost(method, path, **kwargs):
-        calls.append(path)
+        calls.append((method, path))
         raise HTTPException(503)
 
     monkeypatch.setattr(mercado_pago, "request", lost)
@@ -199,7 +208,8 @@ def test_resolution_http_and_late_request(order, commerce, security_client, head
     assert security_client.post(resolve, headers=new).status_code == 409
     assert security_client.post(resolve, headers=h).status_code == 409
     assert commerce("POST", path, key=str(uuid4()), body=body).status_code == 409
-    assert calls == ["/v1/orders"]
+    # One payment POST only; the follow-up lookup by reference is a read and also failed.
+    assert calls == [("POST", "/v1/orders"), ("GET", "/v1/orders")]
 
 
 def test_rejection_requires_new_key_and_token(order, commerce, monkeypatch):
@@ -222,3 +232,171 @@ def test_rejection_requires_new_key_and_token(order, commerce, monkeypatch):
     assert len(calls) == 1
     assert commerce("POST", path, key=str(uuid4()), body=body).json()["estado"] == "RECHAZADO"
     assert len(calls) == 2
+
+
+def _found_order(json, *, status, detail, pay_status, pay_detail, paid, app=None, amount=None):
+    res = native_order_response(json)
+    total = amount or json["total_amount"]
+    if app is not None:
+        res["integration_data"] = {"application_id": str(app)}
+    res.update(processing_mode="automatic", status=status, status_detail=detail, total_amount=total,
+               total_paid_amount=total if paid else "0.00",
+               transactions={"payments": [dict(id="PAY777", amount=total, paid_amount=total if paid else None,
+                                                status=pay_status, status_detail=pay_detail)]})
+    return res
+
+
+FAILED = dict(status="failed", detail="failed", pay_status="failed", pay_detail="bad_filled_card_data", paid=False)
+APPROVED = dict(status="processed", detail="accredited", pay_status="processed", pay_detail="accredited", paid=True)
+
+
+def _uncertain_provider(calls, sent, found, *, results=1, **variant):
+    """POST /v1/orders fails with an HTTP error after Mercado Pago created the order;
+    the follow-up GET search returns `results` copies of it (or none)."""
+    from fastapi import HTTPException
+
+    def provider(method, path, *, json=None, idempotency_key=None, profile=None, params=None):
+        calls.append((method, path))
+        assert profile is not None and profile.product == "CHECKOUT_API"
+        if method == "POST":
+            sent.update(json)
+            raise HTTPException(503)
+        order = _found_order(sent, **found, **variant)
+        if path == "/v1/orders":
+            assert params["external_reference"] == sent["external_reference"]
+            assert "status" not in params
+            return {"data": [order] * results, "paging": {"total": str(results)}}
+        assert path == "/v1/orders/" + order["id"]
+        return order
+    return provider
+
+
+def test_failed_payment_inside_order_post_is_closed_without_charge(order, commerce, security_db, monkeypatch):
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, sent = [], {}
+    monkeypatch.setattr(mercado_pago, "request", _uncertain_provider(calls, sent, FAILED))
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    key = str(uuid4())
+    first = commerce("POST", path, key=key, body={"token": "syntheticBadCardToken", "marca": "master",
+                                                  "tipo": "credit_card"}).json()
+    assert first["estado"] == "RECHAZADO" and first["accion"] == "FINALIZAR"
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered["operacion_incierta"] is False and recovered["estado_intento"] == "RECHAZADO"
+    assert [c for c in calls if c[0] == "POST"] == [("POST", "/v1/orders")]
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+
+
+def test_stuck_reconciliation_resolves_on_recovery_with_single_charge(order, commerce, security_db, monkeypatch):
+    from fastapi import HTTPException
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, sent = [], {}
+    provider = _uncertain_provider(calls, sent, APPROVED)
+
+    def not_indexed_yet(method, path, **kwargs):
+        if method == "GET":
+            calls.append((method, path))
+            raise HTTPException(503)
+        return provider(method, path, **kwargs)
+    monkeypatch.setattr(mercado_pago, "request", not_indexed_yet)
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    key = str(uuid4())
+    body = {"token": "syntheticApprovedToken", "marca": "visa", "tipo": "credit_card"}
+    assert commerce("POST", path, key=key, body=body).json()["accion"] == "REVISION"
+    assert commerce("GET", path + "/recuperacion", key=key).json()["estado_intento"] == "CONCILIACION"
+    monkeypatch.setattr(mercado_pago, "request", provider)
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered["estado"] == "APROBADO" and recovered["operacion_incierta"] is False
+    before = len(calls)
+    assert commerce("GET", path + "/recuperacion", key=key).json()["estado"] == "APROBADO"
+    assert len(calls) == before, "A resolved attempt is not queried again"
+    assert commerce("POST", path, key=key, body=body).json()["estado"] == "APROBADO"
+    assert [c for c in calls if c[0] == "POST"] == [("POST", "/v1/orders")]
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
+
+
+@pytest.mark.parametrize("variant", [{"results": 0}, {"results": 2}, {"app": 123456}, {"amount": "1.00"}])
+def test_reconciliation_never_closes_without_matching_evidence(order, commerce, security_db, monkeypatch, variant):
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, sent = [], {}
+    monkeypatch.setattr(mercado_pago, "request", _uncertain_provider(calls, sent, FAILED, **variant))
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    key = str(uuid4())
+    commerce("POST", path, key=key, body={"token": "syntheticAmbiguousToken", "marca": "visa", "tipo": "credit_card"})
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered["estado_intento"] == "CONCILIACION" and recovered["operacion_incierta"] is True
+    assert recovered["accion"] == "REVISION"
+    assert [c for c in calls if c[0] == "POST"] == [("POST", "/v1/orders")]
+    assert security_db.scalar(select(mp_attempt.c.estado)) == "CONCILIACION"
+
+
+def test_real_failed_order_shape_parses_as_rejected_without_payment():
+    """Shape returned by Mercado Pago for ORDTST01MA3H8WFDY3CY087771109V0N (2026-12-17)."""
+    from app.modules.payments import mp_orders
+    order = mp_orders.parse({
+        "id": "ORDTST01MA3H8WFDY3CY087771109V0N", "type": "online", "processing_mode": "automatic",
+        "external_reference": "dg-5734725e7e884a2b9e3d36007a7d6461", "country_code": "MEX", "currency": "MXN",
+        "status": "failed", "status_detail": "failed", "total_amount": "770.00", "total_paid_amount": "0.00",
+        "user_id": "1453", "integration_data": {"application_id": "3677"},
+        "created_date": "2026-12-18T02:56:33.789Z", "last_updated_date": "2026-12-18T02:56:34.498Z",
+        "transactions": {"payments": [{"id": "PAY01", "amount": "770.00", "paid_amount": None,
+                                       "status": "failed", "status_detail": "bad_filled_card_data"}]}})
+    assert order.payment_state() == "RECHAZADO"
+    assert order.transactions.payments[0].paid_amount == 0
+
+
+def test_cancelled_sale_with_uncertain_attempt_is_released_without_side_effects(
+        order, commerce, security_db, monkeypatch):
+    """Pedido 6 (2026-12-17): the sale expired and was cancelled while the attempt stayed
+    in CONCILIACION; Mercado Pago later shows the order failed with nothing paid."""
+    from datetime import timedelta
+    from fastapi import HTTPException
+    from app.shared.commerce import utcnow
+    from app.modules.inventory.model import InventoryMovement
+    from app.modules.orders.model import Order
+    from app.modules.payments.model import Payment
+    from app.modules.sales.model import Sale
+
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, sent = [], {}
+    provider = _uncertain_provider(calls, sent, FAILED)
+
+    def not_found_yet(method, path, **kwargs):
+        if method == "GET":
+            calls.append((method, path))
+            raise HTTPException(503)
+        return provider(method, path, **kwargs)
+    monkeypatch.setattr(mercado_pago, "request", not_found_yet)
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    key = str(uuid4())
+    pid = commerce("POST", path, key=key, body={"token": "syntheticExpiredToken", "marca": "master",
+                                                "tipo": "credit_card"}).json()["pago_id"]
+    # Exact Staging snapshot of pedido 6 (read-only SQL, 2026-12-17).
+    sale = security_db.scalar(select(Sale).where(Sale.pedido_id == oid))
+    sale.estado, sale.vence_at = "CANCELADA", utcnow() - timedelta(minutes=1)
+    security_db.get(Order, oid).estado = "CANCELADO"
+    security_db.get(Payment, pid).estado = "CANCELADO"
+    security_db.commit()
+    assert security_db.scalar(select(mp_attempt.c.estado)) == "CONCILIACION"
+    assert security_db.scalar(select(mp_attempt.c.orden_externa)) is None
+    movements = security_db.scalar(select(func.count()).select_from(InventoryMovement))
+
+    monkeypatch.setattr(mercado_pago, "request", provider)
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered["operacion_incierta"] is False
+    assert recovered["estado"] == recovered["estado_intento"] == "CANCELADO"
+    assert recovered["accion"] == "FINALIZAR" and recovered["puede_reintentar"] is False
+    security_db.expire_all()
+    assert security_db.get(Order, oid).estado == "CANCELADO", "The cancelled order is not reactivated"
+    assert security_db.get(Sale, sale.id).estado == "CANCELADA"
+    assert security_db.get(Payment, pid).estado == "CANCELADO"
+    assert security_db.scalar(select(mp_attempt.c.orden_externa)) == "ORDTST123"
+    assert security_db.scalar(select(func.count()).select_from(InventoryMovement)) == movements
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+    assert [c for c in calls if c[0] == "POST"] == [("POST", "/v1/orders")]
+    before = len(calls)
+    commerce("GET", path + "/recuperacion", key=key)
+    assert len(calls) == before, "A resolved attempt is not queried again"
