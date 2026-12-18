@@ -512,6 +512,14 @@ class FinancialCoordinator {
         );
       });
 
+  /// Revalida con el servidor la intención pendiente de un pedido sin cobrar
+  /// ni abrir la captura. Un cierre sin cargo libera la referencia local.
+  Future<PaymentOutcome> verify({
+    required int order,
+    required String amount,
+  }) =>
+      pay(order: order, amount: amount, confirmed: false);
+
   /// REC-01 para pagos: con recuperación 404 solicita el cierre de la clave
   /// original y coteja la respuesta. Nunca crea un pago.
   Future<PaymentOutcome> resolve({

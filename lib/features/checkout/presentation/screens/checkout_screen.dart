@@ -24,6 +24,7 @@ import '../../../../shared/widgets/feedback/app_toast.dart';
 import '../../../../shared/widgets/images/app_images.dart';
 import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../../addresses/domain/entities/customer_address.dart';
+import '../../../orders/presentation/providers/orders_provider.dart';
 import '../../../addresses/presentation/providers/addresses_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../branches/presentation/providers/branches_provider.dart';
@@ -311,22 +312,54 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           await _selectPayment();
           return;
         }
-        final pending =
-            await ref.read(financialCoordinatorProvider).journal.listAll();
-        if (pending.any((e) => e.orderId != null)) {
-          if (mounted && ref.read(authProvider).profile?.id == account) {
+        // Cada pedido con intención nativa pendiente se revalida con el
+        // servidor. Un cierre sin cargo se libera; un rechazo definitivo se
+        // retoma en el mismo pedido; lo incierto sigue bloqueando.
+        final coordinator = ref.read(financialCoordinatorProvider);
+        final orders = {
+          for (final e in await coordinator.journal.listAll())
+            if (e.orderId != null) e.orderId!,
+        };
+        for (final order in orders) {
+          PaymentOutcome? verdict;
+          try {
+            final tracking = await ref
+                .read(ordersRepositoryProvider)
+                .getOrderTracking(order);
+            verdict = await coordinator.verify(
+              order: order,
+              amount: tracking.total.toApiDecimal(),
+            );
+          } catch (_) {
+            verdict = null;
+          }
+          if (!mounted || ref.read(authProvider).profile?.id != account) return;
+          if (verdict == PaymentOutcome.closed) {
+            await journal.remove(orderId: order);
+            continue;
+          }
+          final target = await referenceForOrder(journal, order, native: true);
+          if (!mounted || ref.read(authProvider).profile?.id != account) return;
+          if (verdict == PaymentOutcome.retry) {
+            AppToast.warning(
+              context,
+              'Tienes un pago rechazado',
+              'No se realizó ningún cargo. Puedes volver a pagar tu pedido.',
+            );
+          } else {
             AppToast.warning(
               context,
               'Estamos confirmando un pago anterior',
               'No realices otro pago mientras verificamos esa operación.',
             );
-            context.go(
-              AppRoutes.purchase,
-              extra: PurchaseRouteArgs(
-                orderId: pending.firstWhere((e) => e.orderId != null).orderId,
-              ),
-            );
           }
+          context.go(
+            AppRoutes.purchase,
+            extra: PurchaseRouteArgs(
+              attemptId: target.attemptId,
+              orderId: order,
+            ),
+          );
           return;
         }
       }

@@ -44,7 +44,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
 
   int? owner;
   bool busy = false, foreground = true, missingAttempt = false, writing = false;
-  bool retryAuthorized = false;
+
+  /// El servidor confirmó en la última consulta un rechazo definitivo sin
+  /// cargo y con reintento permitido. Solo decide qué botones mostrar: cada
+  /// nuevo pago vuelve a validarlo con el backend antes de abrir la captura.
+  bool retryable = false;
+  bool cancelling = false;
   bool deferredVerification = false;
   PurchaseReference? purchase;
   HostedAttempt? attempt;
@@ -139,8 +144,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     bool allowWrite = false,
     bool manual = false,
     bool consent = false,
+    bool retry = false,
   }) async {
-    if (!current || busy) return;
+    if (!current || busy || cancelling) return;
     timer?.cancel();
     setState(() {
       busy = true;
@@ -151,6 +157,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
       followUp = null;
       canChallenge = false;
       previousClosed = false;
+      retryable = false;
       state = FinancialState.checking;
     });
     final journal = ref.read(purchaseJournalProvider(owner!));
@@ -232,8 +239,6 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           if (mounted && current) context.go(AppRoutes.orderDetail(id));
           return;
         }
-        final retry = retryAuthorized;
-        retryAuthorized = false;
         final outcome = await coordinator.pay(
           order: id,
           amount: tracking.total.toApiDecimal(),
@@ -274,11 +279,15 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           previousClosed = true;
           notice =
               'Tu pago anterior no se completó y no se realizó ningún cargo. Ya puedes hacer tu compra de nuevo.';
+        } else if (outcome == PaymentOutcome.retry) {
+          // Rechazo definitivo verificado por el servidor: sin cargo, mismo
+          // pedido y reserva activa. No es una operación incierta.
+          state = FinancialState.rejected;
+          retryable = true;
+          notice = 'No se realizó ningún cargo. Puedes intentarlo nuevamente.';
         } else {
           state = FinancialState.unconfirmed;
-          retryAuthorized = outcome == PaymentOutcome.retry;
-          missingAttempt = retryAuthorized ||
-              outcome == PaymentOutcome.cancelled ||
+          missingAttempt = outcome == PaymentOutcome.cancelled ||
               outcome == PaymentOutcome.ready &&
                   tracking.paymentStatus == 'SIN_PAGO';
           final challenge = lastChallenge;
@@ -296,8 +305,6 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
             followUp = _NativeFollowUp.resolution;
           }
           notice = switch (outcome) {
-            PaymentOutcome.retry =>
-              'Intento rechazado o cancelado. Confirma si deseas volver a pagar con una nueva captura.',
             PaymentOutcome.cancelled =>
               'Captura cancelada o no disponible. No se envió el pago.',
             PaymentOutcome.ready =>
@@ -676,6 +683,52 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     }
   }
 
+  /// Cancela el pedido en el servidor. No borra registros financieros: la
+  /// consulta posterior cierra la referencia solo si el servidor confirma
+  /// que el intento terminó sin cargo.
+  Future<void> cancelPurchase() async {
+    final id = purchase?.order;
+    if (!current || id == null || busy || cancelling) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancelar compra'),
+        content: const Text(
+          'No se realizó ningún cargo. Si cancelas, liberaremos los productos reservados para este pedido.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !current || busy || cancelling) return;
+    setState(() => cancelling = true);
+    String? error;
+    try {
+      await ref.read(ordersRepositoryProvider).cancelOrder(id);
+    } on AppException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'No pudimos cancelar el pedido. Inténtalo de nuevo.';
+    }
+    if (!mounted) return;
+    setState(() => cancelling = false);
+    ref.invalidate(activeOrdersProvider);
+    ref.invalidate(orderTrackingProvider(id));
+    if (!current) return;
+    await run(manual: true);
+    if (error != null && mounted && current) {
+      setState(() => notice = error);
+    }
+  }
+
   Future<void> viewOrder() async {
     final id = purchase?.order;
     if (!current || id == null || busy) return;
@@ -789,7 +842,26 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         );
       } else {
         // Acción principal jerárquica según el estado
-        if (previousClosed) {
+        if (retryable) {
+          actions.add(
+            FilledButton(
+              onPressed: () => run(allowWrite: true, retry: true),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              child: const Text('Volver a pagar'),
+            ),
+          );
+          actions.add(
+            OutlinedButton(
+              onPressed: cancelling ? null : cancelPurchase,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+              ),
+              child: Text(cancelling ? 'Cancelando...' : 'Cancelar compra'),
+            ),
+          );
+        } else if (previousClosed) {
           actions.add(
             FilledButton(
               onPressed: () => context.go(AppRoutes.checkout),
@@ -827,9 +899,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),
-              child: Text(
-                retryAuthorized ? 'Confirmar nuevo intento' : 'Continuar',
-              ),
+              child: const Text('Continuar'),
             ),
           );
         } else if (attempt?.canOpen == true &&

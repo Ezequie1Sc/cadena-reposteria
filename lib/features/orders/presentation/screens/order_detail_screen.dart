@@ -22,6 +22,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../checkout/presentation/providers/checkout_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../../../payments/data/commercial_payment.dart';
+import '../../../payments/data/financial_coordinator.dart';
 import '../providers/orders_provider.dart';
 
 class OrderDetailScreen extends ConsumerStatefulWidget {
@@ -522,18 +523,16 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           final journal =
                               ref.read(purchaseJournalProvider(owner));
                           try {
-                            final existing =
-                                await journal.read(orderId: order.orderId);
-                            if (!context.mounted ||
-                                ref.read(authProvider).profile?.id != owner) {
-                              return;
-                            }
-                            final target = existing ??
-                                PurchaseReference.begin(0, 'MERCADO_PAGO', '')
-                                    .withIds(order: order.orderId);
-                            if (existing == null) {
-                              await journal.save(target);
-                            }
+                            final native = await ref
+                                    .read(financialCoordinatorProvider)
+                                    .journal
+                                    .findPendingForOrder(order.orderId) !=
+                                null;
+                            final target = await referenceForOrder(
+                              journal,
+                              order.orderId,
+                              native: native,
+                            );
                             if (context.mounted &&
                                 ref.read(authProvider).profile?.id == owner) {
                               context.go(

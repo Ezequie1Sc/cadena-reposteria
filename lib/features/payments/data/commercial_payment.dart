@@ -365,6 +365,26 @@ Future<PreviousPurchase> findPreviousPurchase({
   return (reference: null, stale: stale);
 }
 
+/// Referencia para consultar o volver a pagar un pedido ya creado. Si se
+/// perdió, se reconstruye con el modo correcto: un pedido con intención
+/// nativa pendiente se recupera como tarjeta nueva, nunca como Checkout Pro.
+Future<PurchaseReference> referenceForOrder(
+  PurchaseJournal journal,
+  int order, {
+  required bool native,
+}) async {
+  final existing = await journal.read(orderId: order);
+  if (existing != null) return existing;
+  final created = PurchaseReference.begin(
+    0,
+    'MERCADO_PAGO',
+    '',
+    mode: native ? PurchaseMode.newCard : null,
+  ).withIds(order: order);
+  await journal.save(created);
+  return created;
+}
+
 class PurchaseReference {
   final PurchaseMode? mode;
   final String? cardId;
