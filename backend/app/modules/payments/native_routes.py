@@ -173,7 +173,30 @@ def recover_payment(oid: PositiveID, db: DbSession, actor: ClientUser,
             raise HTTPException(409, "El pedido tiene otra operación financiera")
         raise HTTPException(404, "Intento no encontrado")
     require_owned_attempt(db, actor, oid, pid)
+    quota = rate_limit_repository.record_attempt(db, key=f"reconcile_mp:{actor.id}", limit=6, window_seconds=60)
+    if quota.allowed:
+        reconcile_uncertain(db, pid)
     return native_status(db, pid, actor=actor, recovery=True)
+
+
+def reconcile_uncertain(db, pid):
+    """Resuelve un intento en CONCILIACION consultando la operación original.
+
+    Solo lecturas en Mercado Pago (GET /v1/orders por la referencia persistida y
+    GET /v1/orders/{id}) con el perfil financiero del intento. Se aplica el estado
+    únicamente si aparece exactamente una orden cuya referencia, comercio,
+    aplicación e importe coinciden; en cualquier otro caso el intento sigue en
+    CONCILIACION. Nunca reenvía el pago ni cierra por ausencia de resultados.
+    """
+    row = checkout.attempt(db, pid)
+    if row["producto"] != "CHECKOUT_API" or row["estado"] != "CONCILIACION":
+        return
+    try:
+        checkout.reconcile_attempt(db, pid)
+    except HTTPException as exc:
+        db.rollback()
+        if exc.status_code != 503:
+            raise
 
 
 @router.get("/movil/pedidos/{oid}/pagos-nativos/{pid}", response_model=NativePayment)
@@ -318,6 +341,9 @@ def pay(oid: PositiveID, data: CardPayment, db: DbSession, actor: ClientUser,
             db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid,
                        mp_attempt.c.actualizado.is_(None)).values(estado="CONCILIACION"))
             db.commit()
+            # Un pago rechazado dentro de POST /v1/orders llega como error HTTP pero la
+            # orden existe: se localiza por su referencia en lugar de dejarlo incierto.
+            reconcile_uncertain(db, pid)
     return native_status(db, pid, actor=actor)
 
 

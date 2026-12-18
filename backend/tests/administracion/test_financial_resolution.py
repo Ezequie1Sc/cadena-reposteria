@@ -103,7 +103,12 @@ def test_decision_under_contention(factory, monkeypatch, payment, close_first):
         assert loser.result(12) == 409
     assert request(True) == ("CERRADA_SIN_ENVIO" if close_first else 409)
     assert request(False) == (409 if close_first or not payment else "REVISION")
-    assert len(calls) == (0 if close_first else 1)
+    # Contention never produces a second payment POST. After the single ambiguous POST
+    # the backend only reads (GET /v1/orders by reference) to reconcile it.
+    posts = [c for c in calls if c[0] == "POST"]
+    assert len(posts) == (0 if close_first else 1)
+    assert all(c == ("GET", "/v1/orders") for c in calls if c[0] != "POST")
+    assert (len(calls) > len(posts)) is (not close_first and payment)
     with factory() as db:
         assert db.scalar(text("SELECT cerrada FROM gestion_interna.claves_mp WHERE clave=:k"),
                          {"k": str(key)}) is close_first
