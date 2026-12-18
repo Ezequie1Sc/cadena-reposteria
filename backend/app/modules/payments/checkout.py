@@ -397,6 +397,19 @@ def apply_payment(db, resource, data, *, expected_product=None, profile=None):
                     or not sale.vence_at or expired(sale.vence_at))
                     and not recoverable_reservation(db, order, sale, mobile, pay))):
             reason = "APROBACION_NO_APLICABLE"
+        elif (row["estado"] in {"CONCILIACION", "CREANDO"} and pay.estado in {"RECHAZADO", "VENCIDO", "CANCELADO"}
+              and state in {"RECHAZADO", "CANCELADO"} and order_data is not None
+              and not order_data.total_paid_amount
+              and not any(p.paid_amount for p in order_data.transactions.payments)):
+            # The local payment was already closed without charge (for example the reservation
+            # expired) and the provider confirms its order ended with nothing paid. Only the
+            # uncertain attempt is settled; order, sale, payment, inventory and tickets stay as
+            # they are. The provider's own result remains recorded in eventos_mp.
+            reason = "CERRADO_SIN_CARGO"
+            if external_payment and pay.proveedor_payment_id is None:
+                pay.proveedor_payment_id = external_payment
+            db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid)
+                       .values(estado=pay.estado, actualizado=version))
         elif row["estado"] in {"REEMBOLSADO","CONTRACARGO","CONTRACARGO_REINTEGRADO","REEMBOLSO_PARCIAL","EN_DISPUTA"} and state not in {
             "REEMBOLSADO","CONTRACARGO"}:
             reason = "TRANSICION_NO_APLICABLE"

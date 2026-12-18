@@ -345,3 +345,58 @@ def test_real_failed_order_shape_parses_as_rejected_without_payment():
                                        "status": "failed", "status_detail": "bad_filled_card_data"}]}})
     assert order.payment_state() == "RECHAZADO"
     assert order.transactions.payments[0].paid_amount == 0
+
+
+def test_cancelled_sale_with_uncertain_attempt_is_released_without_side_effects(
+        order, commerce, security_db, monkeypatch):
+    """Pedido 6 (2026-12-17): the sale expired and was cancelled while the attempt stayed
+    in CONCILIACION; Mercado Pago later shows the order failed with nothing paid."""
+    from datetime import timedelta
+    from fastapi import HTTPException
+    from app.shared.commerce import utcnow
+    from app.modules.inventory.model import InventoryMovement
+    from app.modules.orders.model import Order
+    from app.modules.payments.model import Payment
+    from app.modules.sales.model import Sale
+
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, sent = [], {}
+    provider = _uncertain_provider(calls, sent, FAILED)
+
+    def not_found_yet(method, path, **kwargs):
+        if method == "GET":
+            calls.append((method, path))
+            raise HTTPException(503)
+        return provider(method, path, **kwargs)
+    monkeypatch.setattr(mercado_pago, "request", not_found_yet)
+    path = f"/movil/pedidos/{oid}/pagos-nativos"
+    key = str(uuid4())
+    pid = commerce("POST", path, key=key, body={"token": "syntheticExpiredToken", "marca": "master",
+                                                "tipo": "credit_card"}).json()["pago_id"]
+    # Exact Staging snapshot of pedido 6 (read-only SQL, 2026-12-17).
+    sale = security_db.scalar(select(Sale).where(Sale.pedido_id == oid))
+    sale.estado, sale.vence_at = "CANCELADA", utcnow() - timedelta(minutes=1)
+    security_db.get(Order, oid).estado = "CANCELADO"
+    security_db.get(Payment, pid).estado = "CANCELADO"
+    security_db.commit()
+    assert security_db.scalar(select(mp_attempt.c.estado)) == "CONCILIACION"
+    assert security_db.scalar(select(mp_attempt.c.orden_externa)) is None
+    movements = security_db.scalar(select(func.count()).select_from(InventoryMovement))
+
+    monkeypatch.setattr(mercado_pago, "request", provider)
+    recovered = commerce("GET", path + "/recuperacion", key=key).json()
+    assert recovered["operacion_incierta"] is False
+    assert recovered["estado"] == recovered["estado_intento"] == "CANCELADO"
+    assert recovered["accion"] == "FINALIZAR" and recovered["puede_reintentar"] is False
+    security_db.expire_all()
+    assert security_db.get(Order, oid).estado == "CANCELADO", "The cancelled order is not reactivated"
+    assert security_db.get(Sale, sale.id).estado == "CANCELADA"
+    assert security_db.get(Payment, pid).estado == "CANCELADO"
+    assert security_db.scalar(select(mp_attempt.c.orden_externa)) == "ORDTST123"
+    assert security_db.scalar(select(func.count()).select_from(InventoryMovement)) == movements
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+    assert [c for c in calls if c[0] == "POST"] == [("POST", "/v1/orders")]
+    before = len(calls)
+    commerce("GET", path + "/recuperacion", key=key)
+    assert len(calls) == before, "A resolved attempt is not queried again"
