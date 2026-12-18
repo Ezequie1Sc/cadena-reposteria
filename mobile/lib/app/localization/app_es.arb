@@ -1,0 +1,44 @@
+{
+  "@@locale": "es",
+  "appName": "DulceGestión",
+  "brandTagline": "REPOSTERÍA ARTESANAL",
+  "welcomeTitle": "La felicidad tiene un sabor.",
+  "welcomeSubtitle": "Descubre nuestros postres artesanales y disfruta tus favoritos sin salir de casa.",
+  "createAccount": "Crear cuenta",
+  "signIn": "Iniciar sesión",
+  "continueAsGuest": "Continuar como invitado",
+  "welcomeBack": "Bienvenido de nuevo",
+  "welcomeBackSubtitle": "Tus momentos dulces te esperan",
+  "homeTab": "Inicio",
+  "exploreTab": "Explorar",
+  "cartTab": "Carrito",
+  "ordersTab": "Pedidos",
+  "profileTab": "Perfil",
+  "addToCart": "Agregar al carrito",
+  "continueCheckout": "Continuar compra",
+  "confirmOrder": "Confirmar pedido",
+  "noConnectionTitle": "Sin conexión a internet",
+  "retry": "Reintentar",
+  "cartTitle": "Mi carrito",
+  "cartContinue": "Continuar",
+  "estimatedSubtotal": "Subtotal estimado",
+  "quoteDeliveryHint": "Confirma el envío y el total al cotizar.",
+  "cartAdded": "Agregado al carrito",
+  "viewCart": "Ver carrito",
+  "undo": "Deshacer",
+  "removedProduct": "Producto eliminado",
+  "checkoutTitle": "Finaliza tu compra",
+  "paymentMethods": "Métodos de pago",
+  "viewDetails": "Ver detalle",
+  "useLocation": "Usar mi ubicación",
+  "saveAddress": "Guardar dirección",
+  "closeNotice": "Cerrar notificación",
+  "checkoutProductCount": "{count, plural, one{1 producto} other{{count} productos}}",
+  "@checkoutProductCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

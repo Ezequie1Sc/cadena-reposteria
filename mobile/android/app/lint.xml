@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  android/local.properties lo regenera `flutter build` en cada compilación con
+  rutas Windows sin escapar ':' (C:\\...). java.util.Properties lo interpreta
+  correctamente y el archivo está excluido del repositorio (.gitignore).
+  Solo ese archivo se excluye de PropertyEscape; el resto de los .properties
+  conserva la verificación. Ningún control de seguridad se desactiva.
+-->
+<lint>
+    <issue id="PropertyEscape">
+        <ignore path="**/local.properties" />
+    </issue>
+</lint>

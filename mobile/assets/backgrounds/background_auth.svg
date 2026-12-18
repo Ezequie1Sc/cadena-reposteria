@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920">
+  <rect width="1080" height="1920" fill="#FFFFFF"/>
+  <!-- Soft subtle top corner wave -->
+  <path d="M0 0 L1080 0 L1080 120 C840 190 620 70 360 150 C190 202 80 140 0 175 Z" fill="#F4E6D8"/>
+  <path d="M0 0 L480 0 C370 70 190 90 0 120 Z" fill="#F8C79A" opacity="0.28"/>
+  <!-- Minimal bottom corner curves -->
+  <path d="M0 1790 C220 1730 440 1850 740 1785 C910 1748 1010 1785 1080 1755 L1080 1920 L0 1920 Z" fill="#F4E6D8"/>
+  <path d="M680 1920 C790 1820 940 1810 1080 1760 L1080 1920 Z" fill="#6D0D1A" opacity="0.92"/>
+  <!-- Tiny corner sparkles -->
+  <path d="M960 196 C965 218 973 226 995 231 C973 236 965 244 960 266 C955 244 947 236 925 231 C947 226 955 218 960 196 Z" fill="#F8C79A"/>
+  <circle cx="98" cy="1835" r="10" fill="#8B1E2D" opacity="0.3"/>
+</svg>
