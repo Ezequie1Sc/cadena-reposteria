@@ -122,8 +122,11 @@ def test_signed_native_webhook_recovers_unidentified_order(order, commerce, secu
     monkeypatch.setitem(app.dependency_overrides,native_enabled,lambda: None)
     snapshot = {}
     calls = []
+    gets = []
     def provider(method, path, **kwargs):
         calls.append(method)
+        if method == "GET":
+            gets.append(path)
         if method == "POST":
             snapshot.update(native_order_response(kwargs["json"]))
             total = snapshot["total_amount"]
@@ -137,12 +140,23 @@ def test_signed_native_webhook_recovers_unidentified_order(order, commerce, secu
         "token":"syntheticUnknownOrderToken","marca":"visa","tipo":"credit_card"}).json()
     assert result["accion"] == "REVISION"
     ts = str(int(time.time()))
-    manifest = f"id:ORDTST123;request-id:test;ts:{ts};".encode()
+    # Mercado Pago sends data.id=ORDTST123 but signs the alphanumeric id in lowercase.
+    manifest = f"id:ordtst123;request-id:test;ts:{ts};".encode()
+    upper = f"id:ORDTST123;request-id:test;ts:{ts};".encode()
     hook = "/webhooks/mercado-pago/checkout-api?data.id=ORDTST123"
-    for secret, expected in [(b"synthetic-secret",401),(b"native-synthetic-key",200),(b"native-synthetic-key",200)]:
-        digest = hmac.new(secret,manifest,hashlib.sha256).hexdigest()
-        assert security_client.post(hook,headers={"x-request-id":"test","x-signature":f"ts={ts},v1={digest}"}).status_code == expected
+    tampered = "/webhooks/mercado-pago/checkout-api?data.id=ORDTST124"
+    key = b"native-synthetic-key"
+    for url, secret, signed, expected in [
+            (hook, b"synthetic-secret", manifest, 401),  # wrong secret
+            (hook, key, upper, 401),                     # manifest signed with the raw uppercase id
+            (tampered, key, manifest, 401),              # valid signature, manipulated id
+            (hook, key, manifest, 200),                  # authentic notification
+            (hook, key, manifest, 200)]:                 # duplicate delivery
+        digest = hmac.new(secret,signed,hashlib.sha256).hexdigest()
+        assert security_client.post(url,headers={"x-request-id":"test","x-signature":f"ts={ts},v1={digest}"}).status_code == expected
     assert calls == ["POST","GET","GET"]
+    # The order is queried with the original identifier, never the lowercase manifest form.
+    assert gets == ["/v1/orders/ORDTST123", "/v1/orders/ORDTST123"]
     assert commerce("GET",path+"/"+str(result["pago_id"])).json()["estado"] == "APROBADO"
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
 

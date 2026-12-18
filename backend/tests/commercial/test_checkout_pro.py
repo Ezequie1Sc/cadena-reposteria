@@ -71,7 +71,7 @@ def network(monkeypatch):
 
 def notify(client, signature=None, resource="ORDTST123"):
     ts = str(int(time.time()))
-    digest = hmac.new(b"synthetic-secret", f"id:{resource};request-id:unit;ts:{ts};".encode(), hashlib.sha256)
+    digest = hmac.new(b"synthetic-secret", f"id:{resource.lower()};request-id:unit;ts:{ts};".encode(), hashlib.sha256)
     return client.post("/webhooks/mercado-pago?data.id=" + resource, headers={
         "x-request-id": "unit", "x-signature": signature or f"ts={ts},v1={digest.hexdigest()}"})
 
@@ -303,7 +303,7 @@ def test_webhook_retriable_failure(order, commerce, security_client, security_db
 
 def test_signature_expired(order, security_client, network):
     ts = str(int(time.time()) - 3600)
-    digest = hmac.new(b"synthetic-secret", f"id:ORDTST123;request-id:unit;ts:{ts};".encode(), hashlib.sha256)
+    digest = hmac.new(b"synthetic-secret", f"id:ordtst123;request-id:unit;ts:{ts};".encode(), hashlib.sha256)
     assert notify(security_client, f"ts={ts},v1={digest.hexdigest()}").status_code == 401
     assert not network[0]
 

@@ -180,7 +180,7 @@ def test_medio2_webhook_reconciliation_works_with_creation_disabled(monkeypatch)
     monkeypatch.setattr(checkout, "apply_payment", lambda db, res, data, **kw: applied.append((res, kw.get("expected_product"))))
 
     ts = str(int(time.time()))
-    manifest = f"id:ORDRECON1;request-id:req-recon;ts:{ts};".encode()
+    manifest = f"id:ordrecon1;request-id:req-recon;ts:{ts};".encode()
     pro_sig = f"ts={ts},v1={hmac.new(b'pro-recon-secret', manifest, hashlib.sha256).hexdigest()}"
     native_sig = f"ts={ts},v1={hmac.new(b'native-recon-secret', manifest, hashlib.sha256).hexdigest()}"
 
