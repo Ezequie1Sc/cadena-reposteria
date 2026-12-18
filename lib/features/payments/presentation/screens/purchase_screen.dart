@@ -506,6 +506,18 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         _ =>
           'No se pudo verificar la compra. Revisa el pedido o vuelve a consultar.',
       };
+    } on CardCaptureUnavailableException {
+      // El formulario no llegó a abrirse. La captura precede a cualquier
+      // intento registrado, así que no hubo pago: se ofrece continuar.
+      PaymentDiagnostics.logEvent(
+        'native_flow_error',
+        orderId: purchase?.order,
+        errorCode: 'capture_unavailable',
+      );
+      state = FinancialState.unconfirmed;
+      missingAttempt = true;
+      notice =
+          'No pudimos abrir el formulario seguro de tarjeta. No se realizó ningún cargo; vuelve a intentarlo.';
     } catch (e) {
       // Solo el tipo y los mensajes internos de StateError (sin datos de
       // tarjeta ni tokens), y solo en compilaciones de depuración.

@@ -63,8 +63,7 @@ class MercadoPagoCardCaptureActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (runCatching { window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }.isFailure) {
-            setResult(Activity.RESULT_CANCELED)
-            finish()
+            finishUnavailable()
             return
         }
 
@@ -79,8 +78,8 @@ class MercadoPagoCardCaptureActivity : ComponentActivity() {
             mode !in setOf(MODE_NEW_CARD_PAYMENT, MODE_ENROLL_CARD, MODE_SAVED_CARD_CVV) ||
             (mode == MODE_SAVED_CARD_CVV && sdkCardId.isBlank()) ||
             !runCatching { MercadoPagoSdkBridge.initialize(this, publicKey) }.getOrDefault(false)) {
-            setResult(Activity.RESULT_CANCELED)
-            finish()
+            // El formulario no llegó a mostrarse: no es una cancelación del usuario.
+            finishUnavailable()
             return
         }
 
@@ -111,8 +110,14 @@ class MercadoPagoCardCaptureActivity : ComponentActivity() {
         }
     }
 
+    private fun finishUnavailable() {
+        setResult(Activity.RESULT_CANCELED, Intent().putExtra(RESULT_UNAVAILABLE, true))
+        finish()
+    }
+
     companion object {
         const val REQUEST_CODE = 3210
+        const val RESULT_UNAVAILABLE = "capture_unavailable"
         const val EXTRA_PUBLIC_KEY = "public_key"
         const val EXTRA_MODE = "mode"
         const val EXTRA_AMOUNT_LABEL = "amount_label"

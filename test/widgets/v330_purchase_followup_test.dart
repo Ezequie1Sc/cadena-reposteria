@@ -46,6 +46,7 @@ class _Orders extends Mock implements OrdersRepository {}
 
 class _Bridge extends NativePaymentBridge {
   bool threeDs = false;
+  bool unavailable = false;
   int presented = 0;
   int captures = 0;
 
@@ -62,6 +63,7 @@ class _Bridge extends NativePaymentBridge {
     String lastFour = '',
   }) async {
     captures++;
+    if (unavailable) throw const CardCaptureUnavailableException();
     return null;
   }
 
@@ -169,7 +171,7 @@ void main() {
     );
   });
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {bool start = false}) async {
     final coordinator =
         FinancialCoordinator(ledger, gateway, bridge, () => true);
     final router = GoRouter(
@@ -177,7 +179,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/payments/current',
-          builder: (_, __) => const PurchaseScreen(),
+          builder: (_, __) => PurchaseScreen(start: start),
         ),
         for (final path in ['/orders/:id', '/orders', '/checkout', '/home'])
           GoRoute(
@@ -217,6 +219,47 @@ void main() {
     );
     expect(bridge.captures, 0);
   }
+
+  testWidgets('Tarjeta nueva: si el formulario no abre se informa y no se cobra',
+      (tester) async {
+    await ledger.closeConfirmed(_key);
+    when(() => orders.getOrderTracking(17)).thenAnswer(
+      (_) async => OrderTracking.fromJson({
+        'total': '12.00',
+        'pedido_id': 17,
+        'estado': 'RECIBIDO',
+        'estado_pago': 'SIN_PAGO',
+        'metodo': 'MERCADO_PAGO',
+        'sucursal_id': 1,
+      }),
+    );
+    when(() => gateway.getCapabilities())
+        .thenAnswer((_) async => _caps('NO_DISPONIBLE'));
+    when(() => gateway.getFinancialContext()).thenAnswer(
+      (_) async => FinancialContextResponse(contexto: _ctx),
+    );
+    bridge.unavailable = true;
+    await mount(tester, start: true);
+    expect(bridge.captures, 1);
+    expect(
+      find.textContaining('No pudimos abrir el formulario seguro de tarjeta'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('No se realizó ningún cargo'), findsOneWidget);
+    expect(find.text('Continuar'), findsOneWidget);
+    expect(await ledger.findPendingForOrder(17), isNull);
+    verifyNever(
+      () => gateway.payWithCard(
+        orderId: any(named: 'orderId'),
+        cardToken: any(named: 'cardToken'),
+        brandWireId: any(named: 'brandWireId'),
+        type: any(named: 'type'),
+        idempotencyKey: any(named: 'idempotencyKey'),
+        financialContext: any(named: 'financialContext'),
+        savedCardId: any(named: 'savedCardId'),
+      ),
+    );
+  });
 
   testWidgets(
       'Verificación bancaria pendiente sin 3DS habilitado no ofrece pagar otra vez',

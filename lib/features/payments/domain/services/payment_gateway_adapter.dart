@@ -7,6 +7,13 @@ import '../../data/repositories/native_payment_repository.dart';
 import '../entities/saved_card.dart';
 import '../entities/three_ds_challenge.dart';
 
+/// El formulario seguro de tarjeta no pudo abrirse (por ejemplo, el SDK no
+/// aceptó la configuración). No es una cancelación del usuario y no se envió
+/// ningún pago: la captura ocurre antes de registrar cualquier intento.
+class CardCaptureUnavailableException implements Exception {
+  const CardCaptureUnavailableException();
+}
+
 /// Puente nativo Android (`dulcegestion/native_payment`) para FLAG_SECURE y
 /// capacidades del SDK. Nunca transporta PAN ni CVV por canales personalizados.
 class NativePaymentBridge {
@@ -67,7 +74,10 @@ class NativePaymentBridge {
         'type': raw['type'] as String? ?? '',
         'mode': (raw['mode'] as String?)?.trim() ?? '',
       };
-    } on PlatformException {
+    } on PlatformException catch (e) {
+      if (e.code == 'capture_unavailable') {
+        throw const CardCaptureUnavailableException();
+      }
       return null;
     } on MissingPluginException {
       return null;

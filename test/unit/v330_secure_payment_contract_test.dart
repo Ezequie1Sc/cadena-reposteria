@@ -101,6 +101,8 @@ class _StubAdapter implements HttpClientAdapter {
 
 class _Bridge extends NativePaymentBridge {
   int captures = 0;
+  bool unavailable = false;
+  bool userCancels = false;
   int presented = 0;
   bool threeDs = false;
   ThreeDsViewOutcome view = ThreeDsViewOutcome.closed;
@@ -119,6 +121,8 @@ class _Bridge extends NativePaymentBridge {
     String lastFour = '',
   }) async {
     captures++;
+    if (unavailable) throw const CardCaptureUnavailableException();
+    if (userCancels) return null;
     return {
       'token': 'syntheticFixtureToken$captures',
       'brand': 'master',
@@ -1074,6 +1078,44 @@ void main() {
       expect(card.sdkCardId, 'sdkRef');
       expect(card.brand, CardBrand.mastercard);
       expect(card.status, SavedCardStatus.activa);
+    });
+  });
+
+  group('Formulario de tarjeta nueva antes de cualquier cobro', () {
+    test('La captura se abre una vez y antes del único POST de pago', () async {
+      expect(await pay(), PaymentOutcome.approved);
+      expect(bridge.captures, 1);
+      expect(server.postsTo('/pagos-nativos').length, 1);
+    });
+
+    test('Sin confirmación explícita no se abre el formulario ni se cobra',
+        () async {
+      expect(await pay(confirm: false), PaymentOutcome.ready);
+      expect(bridge.captures, 0);
+      expect(server.postsTo('/pagos-nativos'), isEmpty);
+    });
+
+    test('Cancelación voluntaria: sin cobro ni intento registrado', () async {
+      bridge.userCancels = true;
+      expect(await pay(), PaymentOutcome.cancelled);
+      expect(server.postsTo('/pagos-nativos'), isEmpty);
+      expect(await journalFor().findPendingForOrder(45), isNull);
+    });
+
+    test('Formulario que no abre: error propio, sin cobro ni intento',
+        () async {
+      bridge.unavailable = true;
+      await expectLater(
+        pay(),
+        throwsA(isA<CardCaptureUnavailableException>()),
+      );
+      expect(server.postsTo('/pagos-nativos'), isEmpty);
+      expect(await journalFor().findPendingForOrder(45), isNull);
+      // Al reintentar con el formulario disponible se sigue el flujo normal.
+      bridge.unavailable = false;
+      bridge.userCancels = true;
+      expect(await pay(), PaymentOutcome.cancelled);
+      expect(bridge.captures, 2);
     });
   });
 

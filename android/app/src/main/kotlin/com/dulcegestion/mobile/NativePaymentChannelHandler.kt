@@ -89,7 +89,7 @@ class NativePaymentChannelHandler(
                     activity.startActivityForResult(intent, MercadoPagoCardCaptureActivity.REQUEST_CODE)
                 } catch (_: Exception) {
                     pendingCaptureResult = null
-                    result.error("unavailable", "Captura no disponible", null)
+                    result.error("capture_unavailable", "Captura no disponible", null)
                 }
             }
             "presentThreeDsChallenge" -> {
@@ -178,6 +178,8 @@ class NativePaymentChannelHandler(
             } else {
                 pending.error("empty_token", "No se recibió un token válido del SDK.", null)
             }
+        } else if (data?.getBooleanExtra(MercadoPagoCardCaptureActivity.RESULT_UNAVAILABLE, false) == true) {
+            pending.error("capture_unavailable", "No se pudo abrir el formulario seguro de tarjeta.", null)
         } else {
             pending.error("cancelled", "Captura de tarjeta cancelada por el usuario.", null)
         }

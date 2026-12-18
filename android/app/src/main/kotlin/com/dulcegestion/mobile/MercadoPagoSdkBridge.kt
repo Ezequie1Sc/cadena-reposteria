@@ -22,21 +22,30 @@ import com.mercadopago.sdk.android.initializer.MercadoPagoSDK
  */
 object MercadoPagoSdkBridge {
 
-    @Volatile
-    private var initializedPublicKey: String? = null
-
+    /**
+     * Deja el SDK configurado con la `public_key` vigente del backend.
+     *
+     * El SDK es un singleton de proceso. Antes, una segunda llamada con otra
+     * clave (rotación de credenciales en el servidor con la app abierta)
+     * devolvía `false` y la captura se cerraba sin mostrar el formulario.
+     * Ahora se aplica la configuración nueva con `setNewConfiguration`, la API
+     * oficial del SDK para cambiar de clave sin reiniciar el proceso.
+     */
     @Synchronized
     fun initialize(context: Context, publicKey: String): Boolean {
         val cleanKey = publicKey.trim()
         if (cleanKey.isEmpty()) return false
-        if (initializedPublicKey != null) return initializedPublicKey == cleanKey
-        MercadoPagoSDK.initialize(
-            context = context.applicationContext,
-            publicKey = cleanKey,
-            countryCode = CountryCode.MEX,
-        )
-        initializedPublicKey = cleanKey
-        return true
+        if (!MercadoPagoSDK.isInitialized) {
+            MercadoPagoSDK.initialize(
+                context = context.applicationContext,
+                publicKey = cleanKey,
+                countryCode = CountryCode.MEX,
+            )
+        } else if (MercadoPagoSDK.publicKey != cleanKey ||
+            MercadoPagoSDK.countryCode != CountryCode.MEX) {
+            MercadoPagoSDK.setNewConfiguration(cleanKey, CountryCode.MEX)
+        }
+        return MercadoPagoSDK.isInitialized && MercadoPagoSDK.publicKey == cleanKey
     }
 
     suspend fun methodFor(token: CardToken): Pair<String, String>? {
@@ -51,7 +60,7 @@ object MercadoPagoSdkBridge {
         return brand to type
     }
 
-    fun isInitialized(): Boolean = initializedPublicKey != null
+    fun isInitialized(): Boolean = MercadoPagoSDK.isInitialized
 
     /**
      * Genera un token efímero de un solo uso para pago con tarjeta nueva o para
