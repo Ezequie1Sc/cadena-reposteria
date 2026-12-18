@@ -1,0 +1,6 @@
+# Copia este archivo a android/key.properties (ignorado en Git) y completa tus valores reales.
+# NUNCA subas key.properties ni el archivo .jks a control de versiones.
+storePassword=REEMPLAZAR_CON_PASSWORD_DEL_KEYSTORE
+keyPassword=REEMPLAZAR_CON_PASSWORD_DE_LA_LLAVE
+keyAlias=dulcegestion_release
+storeFile=../keystore/dulcegestion-release.jks

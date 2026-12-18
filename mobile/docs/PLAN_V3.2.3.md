@@ -1,0 +1,6 @@
+# Plan de remediación
+1. Los defines no vinculados permiten cruzar ambientes. Comprobar paquete y BuildConfig en bootstrap y restringir Dio y renovación al origen exacto antes de autenticar.
+2. La modalidad se pierde al crear la referencia. Conservarla en purchase.v4 y separar el flujo nativo de Checkout Pro. Consultar capacidades antes de crear. Usar únicamente campos PCI y metadatos de Core Methods.
+3. La ruta de alta descarta el token y los POST carecen de coordinación. Integrar ambos en un coordinador por sesión con journal cifrado, UUID previo y recuperación GET. Rechazar corrupción y transiciones ambiguas. Exigir confirmación de pedido y reserva.
+4. Validar con dobles HTTP, pruebas de concurrencia y regresión, compilaciones secuenciales y revisión de firma. Sin firma autorizada bloquear distribución. Empaquetar fuentes verificadas.
+5. Para revertir, detener nuevas operaciones, conciliar las pendientes con la misma versión y restaurar el respaldo verificado en un árbol separado. La versión anterior no interpreta el nuevo modo nativo. No degradar sobre una cartera pendiente.

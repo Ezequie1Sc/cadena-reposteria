@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920">
+  <rect width="1080" height="1920" fill="#F4E6D8"/>
+  <!-- Subtle top corner organic accents -->
+  <path d="M0 0 L340 0 C280 110 140 160 0 210 Z" fill="#F8C79A" opacity="0.35"/>
+  <path d="M1080 0 L760 0 C830 95 960 130 1080 190 Z" fill="#8B1E2D" opacity="0.12"/>
+  <!-- Corner sparkles -->
+  <path d="M140 240 C148 278 162 292 200 300 C162 308 148 322 140 360 C132 322 118 308 80 300 C118 292 132 278 140 240 Z" fill="none" stroke="#F8C79A" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M936 220 C942 248 952 258 980 264 C952 270 942 280 936 308 C930 280 920 270 892 264 C920 258 930 248 936 220 Z" fill="#F8C79A" opacity="0.85"/>
+  <circle cx="962" cy="346" r="10" fill="#8B1E2D" opacity="0.45"/>
+  <circle cx="104" cy="382" r="8" fill="#6D0D1A" opacity="0.35"/>
+  <!-- Bottom organic double waves (matching manual splash screen) -->
+  <path d="M0 1560 C210 1430 410 1660 660 1510 C840 1400 980 1490 1080 1420 L1080 1920 L0 1920 Z" fill="#8B1E2D"/>
+  <path d="M0 1650 C240 1530 450 1740 720 1595 C890 1500 1000 1580 1080 1525 L1080 1920 L0 1920 Z" fill="#6D0D1A"/>
+</svg>

@@ -1,0 +1,104 @@
+/// Validaciones alineadas exactamente con los esquemas Pydantic del backend V3.2.
+abstract final class AppValidators {
+  static final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+  static final RegExp _phoneRegex = RegExp(r'^\+?[0-9 ()-]{10,20}$');
+  static final RegExp _addressPhoneRegex = RegExp(r'^\+?[0-9 ()-]{7,20}$');
+  static final RegExp _postalCodeRegex = RegExp(r'^[0-9]{5}$');
+  static final RegExp _commonPasswordPattern =
+      RegExp(r'^(password|contraseña|admin|qwerty)[\d\W_]*$');
+
+  static const Set<String> _commonPasswords = {
+    'passwordpassword',
+    'password12345678',
+    'qwertyuiopasdfgh',
+    '123456789012345',
+    '1234567890123456',
+    'iloveyouiloveyou',
+    'administrador123',
+    'contraseña123456',
+    'letmeinletmeinletmein',
+  };
+
+  static String? requiredField(String? value, {String label = 'Este campo'}) {
+    if (value == null || value.trim().isEmpty) {
+      return '$label es obligatorio.';
+    }
+    return null;
+  }
+
+  static String? email(String? value) {
+    final text = value?.trim().toLowerCase() ?? '';
+    if (text.isEmpty) return 'Ingresa tu correo electrónico.';
+    if (text.length > 254 || !_emailRegex.hasMatch(text)) {
+      return 'Ingresa un correo electrónico válido.';
+    }
+    return null;
+  }
+
+  static String? optionalRegistrationPhone(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (text.length < 10 || text.length > 20 || !_phoneRegex.hasMatch(text)) {
+      return 'Ingresa un teléfono de 10 a 20 caracteres.';
+    }
+    return null;
+  }
+
+  static String? addressPhone(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Ingresa un teléfono de contacto.';
+    if (!_addressPhoneRegex.hasMatch(text)) {
+      return 'Ingresa un teléfono válido (7 a 20 caracteres).';
+    }
+    return null;
+  }
+
+  static String? postalCode(String? value) {
+    final text = value?.trim() ?? '';
+    if (!_postalCodeRegex.hasMatch(text)) {
+      return 'El código postal debe tener 5 dígitos.';
+    }
+    return null;
+  }
+
+  /// Regla real del backend (`NewPassword`): 15 a 128 caracteres, >= 3 distintos, no común.
+  static String? newPassword(String? value) {
+    final text = value ?? '';
+    if (text.length < 15 || text.length > 128) {
+      return 'La contraseña debe tener entre 15 y 128 caracteres.';
+    }
+    final folded = text.trim().toLowerCase();
+    final uniqueChars = folded.split('').toSet().length;
+    if (uniqueChars < 3 ||
+        _commonPasswords.contains(folded) ||
+        _commonPasswordPattern.hasMatch(folded)) {
+      return 'Elige una frase o contraseña menos común.';
+    }
+    return null;
+  }
+
+  static String? loginPassword(String? value) {
+    if (value == null || value.isEmpty) {
+      return 'Ingresa tu contraseña.';
+    }
+    return null;
+  }
+
+  static String? confirmPassword(String? value, String original) {
+    if (value == null || value.isEmpty) {
+      return 'Confirma tu contraseña.';
+    }
+    if (value != original) {
+      return 'Las contraseñas no coinciden.';
+    }
+    return null;
+  }
+
+  static String? reference(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.length < 3 || text.length > 255) {
+      return 'Ingresa una referencia válida (mínimo 3 caracteres).';
+    }
+    return null;
+  }
+}

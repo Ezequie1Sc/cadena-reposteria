@@ -1,0 +1,126 @@
+/// Configuración centralizada mediante --dart-define con aislamiento estricto
+/// de ambientes (Production, Staging, Development).
+enum AppEnvironment { development, staging, production, invalid }
+
+class EnvironmentValidationResult {
+  const EnvironmentValidationResult({
+    required this.isValid,
+    required this.environment,
+    this.errorMessage,
+  });
+
+  final bool isValid;
+  final AppEnvironment environment;
+  final String? errorMessage;
+}
+
+abstract final class AppConfig {
+  static const String productionApiUrl =
+      'https://cadena-reposteria.onrender.com';
+  static const String stagingApiUrl =
+      'https://dulcegestion-staging-v365.onrender.com';
+
+  static const String productionAppId = 'com.dulcegestion.mobile';
+  static const String stagingAppId = 'com.dulcegestion.mobile.staging';
+
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
+
+  static const String envName = String.fromEnvironment(
+    'APP_ENV',
+  );
+
+  /// Web Client ID público de Google Cloud OAuth 2.0 (mismo `aud` que valida
+  /// el backend FastAPI en `GOOGLE_CLIENT_IDS`). Solo habilitado en Production.
+  static const String googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '',
+  );
+
+  static bool get hasGoogleClientId => googleWebClientId.trim().isNotEmpty;
+
+  static AppEnvironment parseEnvironment(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'development':
+      case 'dev':
+        return AppEnvironment.development;
+      case 'staging':
+        return AppEnvironment.staging;
+      case 'production':
+        return AppEnvironment.production;
+      default:
+        return AppEnvironment.invalid;
+    }
+  }
+
+  static AppEnvironment get environment => parseEnvironment(envName);
+
+  static bool get isStaging => environment == AppEnvironment.staging;
+  static bool get isProduction => environment == AppEnvironment.production;
+
+  /// Valida estrictamente la coherencia entre APP_ENV, API_BASE_URL y el
+  /// flavor nativo Android (cuando está disponible).
+  static EnvironmentValidationResult validateEnvironment({
+    String? envOverride,
+    String? urlOverride,
+    String? nativeFlavor,
+    String? nativeAppId,
+  }) {
+    final name = envOverride ?? envName;
+    final env = parseEnvironment(name);
+    final staging = name == 'staging';
+    final valid = (staging || name == 'production') &&
+        (urlOverride ?? apiBaseUrl) ==
+            (staging ? stagingApiUrl : productionApiUrl) &&
+        (nativeFlavor == null || nativeFlavor == name) &&
+        (nativeAppId == null ||
+            nativeAppId == (staging ? stagingAppId : productionAppId));
+    return EnvironmentValidationResult(
+      isValid: valid,
+      environment: env,
+      errorMessage: valid ? null : 'Configuración de ambiente inválida.',
+    );
+  }
+
+  static bool matchesAndroid(
+    Map<String, dynamic>? info, {
+    String env = envName,
+    String url = apiBaseUrl,
+  }) =>
+      info != null &&
+      info['flavor'] == env &&
+      info['flavorEnv'] == env &&
+      info['packageName'] == info['applicationId'] &&
+      info['applicationId'] is String &&
+      info['authorizedApiUrl'] == url &&
+      validateEnvironment(
+        envOverride: env,
+        urlOverride: url,
+        nativeFlavor: info['flavor'] as String,
+        nativeAppId: info['applicationId'] as String,
+      ).isValid;
+
+  /// URL de respaldo para emulador Android cuando se conecta al backend local.
+  static const String androidEmulatorLocalUrl = 'http://10.0.2.2:8000';
+
+  /// Timeouts pensados para absorber posibles arranques en frío de Render.
+  static const Duration connectTimeout = Duration(seconds: 25);
+  static const Duration receiveTimeout = Duration(seconds: 35);
+  static const Duration sendTimeout = Duration(seconds: 25);
+
+  /// Capacidades auditadas del backend FastAPI V3.6.2 para el rol CLIENTE.
+  /// Google Sign-In está habilitado únicamente en Production (deshabilitado en Staging).
+  static bool get supportsGoogleSignIn =>
+      environment == AppEnvironment.production;
+  static const bool supportsRefreshTokens = true;
+  static const bool supportsSessionManagement = true;
+  static const bool supportsCustomerEmailVerification = false;
+  static const bool supportsCustomerPublicPasswordReset = false;
+  static const bool supportsPublicGuestCatalog = false;
+  static const bool supportsPromoCodes = false;
+  static const bool supportsRemoteFavorites = false;
+  static const bool supportsPushNotifications = false;
+  static const bool supportsSelfAccountDeletion = false;
+  static const bool supportsCfdiStamping = false;
+}
