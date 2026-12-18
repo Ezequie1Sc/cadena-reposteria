@@ -381,3 +381,27 @@ def test_stock_suficiente_y_seguimiento(commerce, security_db):
     assert [p["pedido_id"] for p in result] == [order["pedido_id"]]
     assert result[0]["historial"] and security_db.get(Inventory, 1).cantidad == 17
     assert expect(commerce("GET", "/movil/pedidos", 4)) == []
+
+
+def test_staff_lists_mobile_order_in_branch_scope(commerce, security_db):
+    r = commerce
+    q = expect(make_quote(r, sucursal_id=1), 201)
+    oid = expect(
+        r("POST", "/movil/checkout", body={"cotizacion_id": q["cotizacion_id"]}, key="lista-personal"),
+        201,
+    )["pedido_id"]
+    mine = expect(r("GET", f"/movil/pedidos/{oid}"))
+
+    listed = expect(r("GET", "/pedidos", 2, None))
+    row = next(p for p in listed["pedidos"] if p["id"] == oid)
+    assert row["sucursal_id"] == 1 and row["estado"] == "PENDIENTE"
+    assert row["numero_pedido"] == mine["folio"]
+    assert Decimal(row["total"]) == Decimal(mine["total"])
+
+    staff = expect(r("GET", f"/movil/pedidos/{oid}", 2))
+    assert staff["pedido_id"] == oid and staff["total"] == mine["total"]
+
+    other = expect(r("GET", "/pedidos", 5, None))
+    assert all(p["id"] != oid for p in other["pedidos"])
+    assert r("GET", f"/movil/pedidos/{oid}", 5).status_code == 403
+    assert r("GET", "/pedidos", 3).status_code == 403
