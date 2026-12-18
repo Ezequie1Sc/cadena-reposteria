@@ -571,8 +571,7 @@ void main() {
       });
     }
 
-    test('Cambio de contexto antes del reemplazo aísla la intención',
-        () async {
+    test('Cambio de contexto antes del reemplazo aísla la intención', () async {
       await lostPayment();
       server.resolution = closedPayment;
       server.context = _otherCtx;
@@ -745,7 +744,10 @@ void main() {
       expect(request.followRedirects, isFalse);
       expect(request.extra['financialGeneration'], 1);
       expect(bridge.presented, 1);
-      expect(bridge.lastPage!.protectionHeaders.keys, isNot(contains('authorization')));
+      expect(
+        bridge.lastPage!.protectionHeaders.keys,
+        isNot(contains('authorization')),
+      );
       // Después de la vista siempre se consulta con la clave original.
       final after = server.requests.skip(before).toList();
       expect(
@@ -1037,7 +1039,8 @@ void main() {
       }
     });
 
-    test('EnrollmentRecovery SIN_ENVIO_TARJETA nunca equivale a confirmada', () {
+    test('EnrollmentRecovery SIN_ENVIO_TARJETA nunca equivale a confirmada',
+        () {
       final r = CardEnrollmentRecoveryResponse.fromJson({
         'accion': 'FINALIZAR',
         'estado': 'SIN_ENVIO_TARJETA',
@@ -1071,6 +1074,101 @@ void main() {
       expect(card.sdkCardId, 'sdkRef');
       expect(card.brand, CardBrand.mastercard);
       expect(card.status, SavedCardStatus.activa);
+    });
+  });
+
+  group('Operación anterior cerrada sin cargo (pedido 4, 2026-12-17)', () {
+    // Respuesta exacta registrada en el dispositivo físico.
+    Map<String, dynamic> rejected({
+      String estado = 'RECHAZADO',
+      String reserva = 'VENCIDA',
+      String accion = 'FINALIZAR',
+      bool incierta = false,
+      bool reintento = false,
+    }) =>
+        {
+          'pago_id': 4,
+          'estado': estado,
+          'estado_intento': estado,
+          'estado_pedido': 'PENDIENTE',
+          'estado_reserva': reserva,
+          'accion': accion,
+          'moneda': 'MXN',
+          'importe': '610.00',
+          'puede_reintentar': reintento,
+          'operacion_incierta': incierta,
+        };
+
+    Future<void> pendingEntry() async {
+      await lostPayment();
+      server.recoveryStatus = 200;
+    }
+
+    test('Rechazado con reserva vencida: se cierra y deja de bloquear',
+        () async {
+      await pendingEntry();
+      server.recovery = rejected();
+      expect(await pay(confirm: false), PaymentOutcome.closed);
+      expect(await journalFor().findPendingForOrder(45), isNull);
+      expect(await journalFor().listAll(), isEmpty);
+      expect(
+        server.postsTo('/pagos-nativos').length,
+        1,
+        reason: 'Cerrar nunca envía un cobro',
+      );
+    });
+
+    test('Cierre sin importe conocido (consulta desde otro flujo)', () async {
+      await pendingEntry();
+      server.recovery = rejected();
+      expect(
+        await make().pay(order: 45, amount: null, confirmed: false),
+        PaymentOutcome.closed,
+      );
+      expect(await journalFor().findPendingForOrder(45), isNull);
+    });
+
+    for (final estado in ['CANCELADO', 'VENCIDO']) {
+      test('$estado final sin reintento también se cierra', () async {
+        await pendingEntry();
+        server.recovery = rejected(estado: estado);
+        expect(await pay(confirm: false), PaymentOutcome.closed);
+      });
+    }
+
+    test('Resultado incierto conserva la protección', () async {
+      await pendingEntry();
+      server.recovery = rejected(incierta: true);
+      expect(await pay(confirm: false), PaymentOutcome.review);
+      expect(await journalFor().findPendingForOrder(45), isNotNull);
+    });
+
+    test('Acción REVISION conserva la protección', () async {
+      await pendingEntry();
+      server.recovery = rejected(accion: 'REVISION');
+      expect(await pay(confirm: false), PaymentOutcome.review);
+      expect(await journalFor().findPendingForOrder(45), isNotNull);
+    });
+
+    test('Pago aún pendiente nunca se cierra', () async {
+      await pendingEntry();
+      server.recovery = rejected(estado: 'PENDIENTE', accion: 'CONSULTAR');
+      expect(await pay(confirm: false), isNot(PaymentOutcome.closed));
+      expect(await journalFor().findPendingForOrder(45), isNotNull);
+    });
+
+    test('Rechazado con reserva activa sigue ofreciendo reintento', () async {
+      await pendingEntry();
+      server.recovery = rejected(reserva: 'ACTIVA', reintento: true);
+      expect(await pay(confirm: false), PaymentOutcome.retry);
+      expect(await journalFor().findPendingForOrder(45), isNotNull);
+    });
+
+    test('Otra cuenta no ve ni cierra la operación', () async {
+      await pendingEntry();
+      server.recovery = rejected();
+      expect(await journalFor(9).findPendingForOrder(45), isNull);
+      expect(await journalFor().findPendingForOrder(45), isNotNull);
     });
   });
 }

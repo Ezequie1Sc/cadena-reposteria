@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/errors/app_exception.dart';
@@ -46,6 +47,11 @@ enum PaymentOutcome {
   /// REC-01 confirmó `CERRADA_SIN_ENVIO` cotejada: solicitar consentimiento
   /// explícito antes de un nuevo intento con un UUID nuevo.
   consentRequired,
+
+  /// El servidor confirmó un estado final sin cargo (rechazado, cancelado o
+  /// vencido) y no admite reintento sobre ese pedido. La entrada se cerró:
+  /// ya no bloquea compras nuevas.
+  closed,
 }
 
 /// Resultado del alta de tarjeta (cartera digital).
@@ -499,9 +505,8 @@ class FinancialCoordinator {
         }
         return _recover(
           entry.copyWith(
-            paymentId: (response?.paymentId ?? 0) > 0
-                ? response!.paymentId
-                : null,
+            paymentId:
+                (response?.paymentId ?? 0) > 0 ? response!.paymentId : null,
           ),
           amount,
         );
@@ -577,6 +582,17 @@ class FinancialCoordinator {
         rethrow;
       }
       check();
+      if (kDebugMode) {
+        // Solo estados del servidor; nunca llaves, contexto ni datos de tarjeta.
+        debugPrint(
+          '[DG-Native] recovery | order=${e.orderId} pago=${r.paymentId} '
+          'intento=${r.attemptStatus} estado=${r.status} '
+          'pedido=${r.orderStatus} reserva=${r.reservationStatus} '
+          'accion=${r.actionRaw} incierta=${r.isUncertainOperation} '
+          'reintento=${r.canRetry} importe_ok=${r.amount == amount} '
+          'moneda=${r.currency}',
+        );
+      }
       if ((r.paymentId ?? 0) <= 0 ||
           (e.paymentId != null && r.paymentId != e.paymentId)) {
         return PaymentOutcome.review;
@@ -598,6 +614,14 @@ class FinancialCoordinator {
           i < 2) {
         await Future<void>.delayed(Duration(seconds: 2 + i * 2));
         continue;
+      }
+      // Estado final sin cargo confirmado por el servidor (evidencia física
+      // 2026-12-17, pedido 4: RECHAZADO + FINALIZAR, reserva VENCIDA, sin
+      // reintento). Antes caía en `review` para siempre y bloqueaba toda
+      // compra nueva. Un resultado incierto o en curso nunca llega aquí.
+      if (r.isClosedWithoutCharge) {
+        await journal.closeConfirmed(e.idempotencyKey);
+        return PaymentOutcome.closed;
       }
       if (r.amount != amount || r.currency != 'MXN' || r.isUncertainOperation) {
         return PaymentOutcome.review;

@@ -497,6 +497,20 @@ class NativePaymentRecoveryResponse extends Equatable {
       (paymentId ?? 0) > 0 &&
       {'PENDIENTE', 'EN_PROCESO'}.contains(status);
 
+  /// Estado final sin cargo: el servidor (V3.6.7 `native_status`) devuelve
+  /// `accion = FINALIZAR` solo cuando el pago dejó `PENDIENTE`/`EN_PROCESO`,
+  /// y `operacion_incierta = false`. Rechazado, cancelado o vencido no
+  /// generan cobro. Sin reintento posible sobre ese pedido (reserva vencida,
+  /// pedido no pagable), la operación está terminada.
+  bool get isClosedWithoutCharge =>
+      actionRaw == 'FINALIZAR' &&
+      !isUncertainOperation &&
+      !canRetry &&
+      (paymentId ?? 0) > 0 &&
+      currency == 'MXN' &&
+      attemptStatus == status &&
+      {'RECHAZADO', 'CANCELADO', 'VENCIDO'}.contains(status);
+
   bool get isCommerciallyConfirmed =>
       !isUncertainOperation &&
       attemptStatus == 'APROBADO' &&

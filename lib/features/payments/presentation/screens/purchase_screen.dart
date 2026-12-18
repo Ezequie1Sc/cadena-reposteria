@@ -58,6 +58,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
   /// segundo cobro: solo consulta, verifica o presenta el desafío vigente.
   _NativeFollowUp? followUp;
   bool canChallenge = false;
+
+  /// El intento anterior terminó sin cargo y la referencia se liberó.
+  bool previousClosed = false;
   ChallengeAttempt? lastChallenge;
 
   bool get current =>
@@ -147,6 +150,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
       missingAttempt = false;
       followUp = null;
       canChallenge = false;
+      previousClosed = false;
       state = FinancialState.checking;
     });
     final journal = ref.read(purchaseJournalProvider(owner!));
@@ -261,6 +265,15 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           await coordinator.journal.closeConfirmed(entry.idempotencyKey);
           await journal.remove(attemptId: op.attemptId);
           state = FinancialState.approved;
+        } else if (outcome == PaymentOutcome.closed) {
+          // El intento anterior terminó sin cargo: se libera la referencia
+          // para que la siguiente compra abra el formulario de tarjeta.
+          await journal.remove(attemptId: op.attemptId, orderId: id);
+          if (!current) return;
+          state = FinancialState.rejected;
+          previousClosed = true;
+          notice =
+              'Tu pago anterior no se completó y no se realizó ningún cargo. Ya puedes hacer tu compra de nuevo.';
         } else {
           state = FinancialState.unconfirmed;
           retryAuthorized = outcome == PaymentOutcome.retry;
@@ -557,9 +570,10 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     });
     var refresh = true;
     try {
-      lastChallenge = await ref
-          .read(financialCoordinatorProvider)
-          .authenticate(order: id, amount: latestTracking?.total.toApiDecimal());
+      lastChallenge = await ref.read(financialCoordinatorProvider).authenticate(
+            order: id,
+            amount: latestTracking?.total.toApiDecimal(),
+          );
     } on AppException catch (e) {
       lastChallenge = null;
       if (e.type == AppErrorType.unauthorized) {
@@ -763,7 +777,17 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         );
       } else {
         // Acción principal jerárquica según el estado
-        if (followUp == _NativeFollowUp.challenge && canChallenge) {
+        if (previousClosed) {
+          actions.add(
+            FilledButton(
+              onPressed: () => context.go(AppRoutes.checkout),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              child: const Text('Continuar con mi compra'),
+            ),
+          );
+        } else if (followUp == _NativeFollowUp.challenge && canChallenge) {
           actions.add(
             FilledButton(
               onPressed: completeVerification,
