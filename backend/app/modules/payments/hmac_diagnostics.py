@@ -10,7 +10,9 @@ Limitaciones de interpretación de los booleanos:
   un cambio revisado aparte.
 - Todos en false no distingue entre rotación, secreto de otra aplicación, modo de prueba frente
   a productivo o una variante no contemplada. Requiere confirmar con Mercado Pago.
-- original_match es un control: debería ser siempre false. Un true indicaría un defecto del
+- original_match es un control (manifiesto canónico, id en minúsculas): debería ser siempre
+  false. raw_case_resource_match=true indica un emisor que firmó el id sin normalizar. Un
+  true en original_match indicaría un defecto del
   diagnóstico, no una firma válida.
 - env_present / env_matches_resolved solo leen os.environ del proceso. Un valor cargado desde
   .env aparece como env_present=false. Comparan contra el valor resuelto, no contra el panel.
@@ -35,8 +37,10 @@ def enabled(cfg=settings) -> bool:
     return cfg.app_env == "staging" and bool(cfg.mp_webhook_hmac_diagnostics)
 
 
-def _matches(secret, resource, request_id, ts, digest) -> bool:
-    manifest = f"id:{resource};request-id:{request_id};ts:{ts};"
+def _matches(secret, resource, request_id, ts, digest, *, canonical=True) -> bool:
+    # Same canonical manifest as verify_signature: alphanumeric ids in lowercase.
+    rid = resource.lower() if canonical else resource
+    manifest = f"id:{rid};request-id:{request_id};ts:{ts};"
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, digest)
 
@@ -65,7 +69,7 @@ def build(request, profile, product, cfg=settings):
             fields = {
                 "original_match": _matches(secret, resource, request_id, ts, digest),
                 "trimmed_secret_match": _matches(secret.strip(), resource, request_id, ts, digest),
-                "lowercase_resource_match": _matches(secret, resource.lower(), request_id, ts, digest),
+                "raw_case_resource_match": _matches(secret, resource, request_id, ts, digest, canonical=False),
                 "alternate_profile_match": None if alternate is None
                 else _matches(alternate, resource, request_id, ts, digest),
                 "secret_edge_whitespace": secret != secret.strip(),
