@@ -70,9 +70,40 @@ Los pagos con Checkout Pro Sandbox se completan con una **cuenta compradora de p
   2. El validador de configuración impide arrancar con `MERCADO_PAGO_ENVIRONMENT=production` si `APP_ENV` no es `production`.
   3. Si los IDs nativos coinciden con alguna identidad Sandbox conocida, se exige la identidad Sandbox completa.
 
-**Riesgo residual (no lo introduce este cambio):** si alguien cargara en Staging credenciales productivas de **otra** cuenta, con IDs no reconocidos y `MERCADO_PAGO_ENVIRONMENT=test`, el código no podría distinguirlas. Las credenciales de usuarios de prueba también empiezan con `APP_USR`. Checkout Pro no tiene una identidad Sandbox fijada en el código. Mitigaciones:
-- **Operativa:** cargar solo credenciales del vendedor de prueba `3901701453`.
-- **Propuesta de código, pendiente de autorización:** en `APP_ENV=staging`, rechazar cualquier perfil (Pro o nativo) cuyo `collector_id` no sea el vendedor Sandbox fijado. Afecta solo a Staging, no a los guards comerciales.
+### Guard de identidad Sandbox
+
+Está en `backend/app/core/sandbox_identity.py` y se aplica a Checkout Pro y a Checkout API. Actúa en `APP_ENV=staging` y `development`; producción no pasa por él.
+
+Antes de crear cualquier operación, todo lo que pasa por `PaymentProfileRegistry.resolve(..., for_creation=True)` debe cumplir:
+
+1. **Identidad fijada en código:** el par (vendedor, aplicación) del perfil está en `AUTHORIZED[producto]` y el ambiente financiero es `test`. Ninguna variable de entorno amplía esa lista.
+2. **Titular efectivo del token:** `GET https://api.mercadopago.com/users/me`, el recurso que usa el SDK oficial, devuelve como `id` exactamente el vendedor fijado. Así se detecta un token de otra cuenta, aunque las variables de ID digan otra cosa.
+3. **Aplicación confirmada por Mercado Pago en cada respuesta:**
+   - órdenes: `integration_data.application_id` (ya existía);
+   - preferencias: `client_id` (nuevo).
+
+**Política fail-closed:** 503 "Identidad Sandbox de Mercado Pago no verificada" si:
+- la identidad no está fijada;
+- el ambiente es comercial;
+- el titular no coincide;
+- el proveedor falla, no responde, devuelve un error o una respuesta sin `id` válido.
+
+Los fallos no se recuerdan. Las verificaciones exitosas se reutilizan 10 minutos por producto y huella del token. Los logs registran solo `product` y `reason`, nunca tokens ni IDs.
+
+Las capacidades móviles solo anuncian en Staging los productos con identidad fijada.
+
+| Producto | Identidad autorizada |
+|---|---|
+| Checkout API | Vendedor `3901701453`, aplicación `1207026765573677` (homologación V3.6.x) |
+| Checkout Pro | **Ninguna todavía.** Hay que verificarla de forma independiente y fijarla por PR. Hasta entonces Checkout Pro no puede crear operaciones en Staging |
+
+Para fijar la identidad de Checkout Pro:
+1. En Mercado Pago Developers → Tus integraciones → aplicación Checkout Pro de prueba, anota el **Application ID**.
+2. Inicia sesión con la **cuenta vendedora de prueba** dueña de esas credenciales y anota su **User ID**.
+3. Abre un PR que agregue el par en `AUTHORIZED["CHECKOUT_PRO"]`.
+4. Una vez desplegado, el guard confirma el vendedor contra `/users/me` y la aplicación en cada orden.
+
+**Límite verificable:** Mercado Pago no ofrece un recurso documentado para confirmar la aplicación **antes** de crear una orden. Para Checkout API, la aplicación se valida en la respuesta de la orden, cuyo cobro ya ocurrió. El riesgo queda acotado porque el vendedor (titular del token) se verifica antes y debe ser la cuenta de prueba fijada.
 
 ## 3. Google OAuth en la demostración
 
