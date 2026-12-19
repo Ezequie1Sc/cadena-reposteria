@@ -265,6 +265,9 @@ class PaymentProfileRegistry:
             if product == "CHECKOUT_PRO":
                 raise HTTPException(503, "Checkout Pro deshabilitado")
             raise HTTPException(503, "Pagos nativos pendientes de habilitación")
+        if for_creation:
+            from app.core import sandbox_identity
+            sandbox_identity.verify(cfg, profile)
         return profile
 
     @staticmethod

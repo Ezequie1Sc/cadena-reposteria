@@ -18,6 +18,7 @@ from app.shared.commerce import (atomic, begin_idempotency, expired, finish_idem
                                  own_customer, record, utcnow)
 from . import mercado_pago as provider
 from . import financial_keys, mp_orders, profile_recovery
+from app.core import sandbox_identity
 
 
 def enabled():
@@ -211,6 +212,7 @@ def start(db, actor, oid, key):
         data = provider.request("GET", "/checkout/preferences/" + quote(str(matches[0]["id"]), safe=""), profile=profile)
         if (data.get("id") != matches[0]["id"] or data.get("external_reference") != ref
                 or str(data.get("collector_id")) != str(profile.collector_id)
+                or not sandbox_identity.application_confirmed(settings, profile, data.get("client_id"))
                 or not isinstance(data.get("id"), str) or not 0 < len(data["id"]) <= 160):
             raise HTTPException(503, "Preferencia no verificable")
         db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(

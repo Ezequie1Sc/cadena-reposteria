@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from app.core.auth import DbSession
 from app.core.config import settings
+from app.core import sandbox_identity
 from app.core.payment_profiles import PaymentProfileRegistry
 from app.modules.orders.customer_routes import ClientUser
 from app.shared.commerce import PositiveID, StrictModel, atomic, own_customer
@@ -618,11 +619,14 @@ def capabilities(actor: ClientUser) -> PaymentCapabilities:
     # La presentación del challenge en Android sigue pendiente de homologación.
     # Cambiar la configuración por sí solo no habilita captura ni tokenización.
     actor_id = getattr(actor, "id", None)
-    native_ok = settings.native_payments_available_for(actor_id)
-    saved_ok = settings.saved_cards_available_for(actor_id)
     native_profile, _ = PaymentProfileRegistry.diagnose(settings, "CHECKOUT_API")
+    pro_profile, _ = PaymentProfileRegistry.diagnose(settings, "CHECKOUT_PRO")
+    # En los ambientes protegidos solo se anuncian productos con identidad Sandbox fijada.
+    native_sandbox = sandbox_identity.offered(settings, native_profile)
+    native_ok = settings.native_payments_available_for(actor_id) and native_sandbox
+    saved_ok = settings.saved_cards_available_for(actor_id) and native_sandbox
     return PaymentCapabilities(
-        checkout_pro=settings.mercado_pago_enabled,
+        checkout_pro=settings.mercado_pago_enabled and sandbox_identity.offered(settings, pro_profile),
         pagos_nativos=native_ok,
         tarjetas_guardadas=saved_ok,
         marcas=["visa", "master"] if native_ok else [],
