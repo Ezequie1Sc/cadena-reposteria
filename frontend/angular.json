@@ -93,6 +93,35 @@
                   "output": "/"
                 }
               ]
+            },
+            "demo": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "500kB",
+                  "maximumError": "1MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "18kB",
+                  "maximumError": "24kB"
+                }
+              ],
+              "outputHashing": "all",
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public",
+                  "ignore": [
+                    "config.json"
+                  ]
+                },
+                {
+                  "glob": "config.json",
+                  "input": "config/demo",
+                  "output": "/"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -109,6 +138,9 @@
             "local": {
               "buildTarget": "dulcegestion-web:build:local",
               "proxyConfig": "proxy.conf.json"
+            },
+            "demo": {
+              "buildTarget": "dulcegestion-web:build:demo"
             }
           },
           "defaultConfiguration": "development"
