@@ -43,7 +43,7 @@ class DulceGestionApp extends ConsumerWidget {
       ],
       builder: (context, child) => AppConfig.isStaging
           ? Banner(
-              message: 'STAGING',
+              message: 'DEMO',
               location: BannerLocation.topEnd,
               color: const Color(0xff6d0d1a),
               child: child,

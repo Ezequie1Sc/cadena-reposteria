@@ -8,6 +8,26 @@ from app.modules.sales.repository import get_sale
 from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.branches.model import Branch
 from app.shared.commerce import atomic
+from app.core.config import settings
+
+DEMO_NOTICE = (
+    "Documento de demostración sin valor comercial ni fiscal. "
+    "Los pagos electrónicos se simulan con Mercado Pago Sandbox."
+)
+
+
+def _demo():
+    # Staging es el ambiente integral de demostración; producción conserva el ticket comercial.
+    return settings.app_env == "staging"
+
+
+def _payment_label(payment):
+    if not _demo():
+        return ""
+    if payment.proveedor == "MERCADO_PAGO":
+        return " — Pago electrónico simulado (Mercado Pago Sandbox)"
+    return " — Pago registrado en demostración, sin cargo electrónico"
+
 
 
 def present(db, ticket, sale):
@@ -105,6 +125,7 @@ def _document(ticket, sale, pairs, pos, mobile, returned, branch_name):
         pagos=payments,
         pagado=sale.estado == "CONFIRMADA"
         and any(p.estado == "APROBADO" for p in payments),
+        **({"aviso": DEMO_NOTICE} if _demo() else {}),
     )
 
 
@@ -130,12 +151,12 @@ def printable(ticket):
         for d in ticket.venta.detalles
     )
     payments = "".join(
-        f"<li>{escape(ticket.metodos.get(p.metodo_pago_id, str(p.metodo_pago_id)))}: {escape(p.estado)} — {p.monto:.2f} MXN — Referencia: {escape(p.referencia or 'Sin referencia')}</li>"
+        f"<li>{escape(ticket.metodos.get(p.metodo_pago_id, str(p.metodo_pago_id)))}: {escape(p.estado)} — {p.monto:.2f} MXN — Referencia: {escape(p.referencia or 'Sin referencia')}{escape(_payment_label(p))}</li>"
         for p in ticket.pagos
     )
     return f"""<!doctype html><html lang="es"><meta charset="utf-8"><title>{escape(ticket.numero_ticket)}</title>
     <style>body{{font:16px sans-serif;max-width:760px;margin:2rem auto}}table{{width:100%;border-collapse:collapse}}td,th{{padding:8px;border-bottom:1px solid #ddd}}@media print{{body{{margin:0}}}}</style>
-    <p>{escape(ticket.comercio or "")} · {escape(ticket.empleado or "")}</p><h1>Ticket {escape(ticket.numero_ticket)}</h1><p>{escape(ticket.sucursal_nombre)} · {ticket.fecha_emision.isoformat()}</p>
+    {"<p><strong>DEMOSTRACIÓN · SIN VALOR COMERCIAL</strong></p>" if _demo() else ""}<p>{escape(ticket.comercio or "")} · {escape(ticket.empleado or "")}</p><h1>Ticket {escape(ticket.numero_ticket)}</h1><p>{escape(ticket.sucursal_nombre)} · {ticket.fecha_emision.isoformat()}</p>
     <p>Venta {escape(ticket.venta.numero_venta)} · Pedido {ticket.venta.pedido_id or "No aplica"} · Estado {ticket.venta.estado}</p>
     <h2>{"PAGADO" if ticket.pagado else "NO PAGADO / CANCELADO"}</h2>
     <table><tr><th>Producto</th><th>Cantidad</th><th>Precio MXN</th><th>Importe MXN</th></tr>{rows}</table>

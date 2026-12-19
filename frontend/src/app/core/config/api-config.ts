@@ -4,10 +4,15 @@ export const API_BASE = new InjectionToken<string>('FastAPI base URL');
 
 export let reportZone = 'America/Merida';
 
+/** Verdadero solo cuando config.json declara "entorno": "demo". El build comercial no lo declara. */
+export let demoEnvironment = false;
+
 export async function loadApiBase(): Promise<string> {
   const response = await fetch(new URL('config.json', document.baseURI), { cache: 'no-store' });
   if (!response.ok) throw new Error('Configuration unavailable');
-  const { apiBaseUrl, reportTimeZone } = await response.json();
+  const { apiBaseUrl, reportTimeZone, entorno } = await response.json();
+  if (entorno != null && entorno !== 'demo') throw new Error('Invalid environment');
+  demoEnvironment = entorno === 'demo';
   if (typeof apiBaseUrl !== 'string' || !apiBaseUrl.trim()) throw new Error('Missing API address');
   if (reportTimeZone) {
     new Intl.DateTimeFormat('es-MX',{timeZone:reportTimeZone});
