@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 AUTHORIZED: dict[str, frozenset[tuple[int, int]]] = {
     # Vendedor de prueba y aplicación nativa validados en la homologación de Checkout API (V3.6.x).
     "CHECKOUT_API": frozenset({(3901701453, 1207026765573677)}),
-    # Pendiente: la identidad Sandbox de Checkout Pro aún no se ha verificado de forma independiente.
-    # Mientras esté vacía, Checkout Pro no puede crear operaciones en los ambientes protegidos.
-    "CHECKOUT_PRO": frozenset(),
+    # Mismo vendedor de prueba con la aplicación Checkout Pro del ambiente Prueba. Su token,
+    # Application ID y secreto de webhook siguen siendo independientes de los de Checkout API.
+    "CHECKOUT_PRO": frozenset({(3901701453, 1478166553089844)}),
 }
 GUARDED_ENVIRONMENTS = frozenset({"staging", "development"})
 VERIFIED_TTL_SECONDS = 600
