@@ -270,3 +270,41 @@ def test_payment_routes_do_not_start_when_guard_fails(
     )
     assert pro.status_code == 503 and pro.json()["detail"] == sandbox_identity.REJECTED
     assert security_db.query(Payment).filter(Payment.proveedor == "MERCADO_PAGO").count() == 0
+
+
+# 11. Identidad Sandbox real de Checkout Pro: mismo vendedor de prueba, aplicación propia.
+PINNED_PRO_APP = 1478166553089844
+
+
+def test_pinned_checkout_pro_identity_stays_independent_from_checkout_api(demo, owners, monkeypatch):
+    assert sandbox_identity.AUTHORIZED["CHECKOUT_PRO"] == frozenset({(SELLER, PINNED_PRO_APP)})
+    assert sandbox_identity.AUTHORIZED["CHECKOUT_API"] == frozenset({(SELLER, NATIVE_APP)})
+    table, calls = owners
+    monkeypatch.setattr(settings, "mp_pro_collector_id", SELLER)
+    monkeypatch.setattr(settings, "mp_pro_application_id", PINNED_PRO_APP)
+    table[NATIVE_TOKEN] = httpx.Response(200, json={"id": SELLER})
+    table[PRO_TOKEN] = httpx.Response(200, json={"id": SELLER})
+    # Cada producto verifica su propio token, aunque compartan vendedor.
+    assert resolve("CHECKOUT_PRO").application_id == PINNED_PRO_APP
+    assert resolve("CHECKOUT_API").application_id == NATIVE_APP
+    assert calls == ["/users/me", "/users/me"]
+    caps = capabilities(type("Client", (), {"id": 7})())
+    assert caps.checkout_pro and caps.pagos_nativos and not caps.tarjetas_guardadas
+    # La aplicación Pro no autoriza el producto nativo ni la nativa autoriza Checkout Pro.
+    profile = resolve("CHECKOUT_PRO")
+    assert not sandbox_identity.authorized(profile.model_copy(update={"product": "CHECKOUT_API"}))
+    assert not sandbox_identity.authorized(profile.model_copy(update={"application_id": NATIVE_APP}))
+    # La respuesta del proveedor debe informar la aplicación Pro.
+    assert sandbox_identity.application_confirmed(settings, profile, PINNED_PRO_APP)
+    assert not sandbox_identity.application_confirmed(settings, profile, NATIVE_APP)
+    # Un token Pro de otra cuenta se rechaza aunque los IDs declarados sean los fijados.
+    table[PRO_TOKEN] = httpx.Response(200, json={"id": 123456789})
+    sandbox_identity.reset()
+    rejected("CHECKOUT_PRO")
+    # Fuera del ambiente de prueba la identidad fijada no habilita la creación.
+    assert not sandbox_identity.authorized(profile.model_copy(update={"environment": "production"}))
+    # Reutilizar el secreto de webhook nativo sigue bloqueando Checkout Pro.
+    table[PRO_TOKEN] = httpx.Response(200, json={"id": SELLER})
+    monkeypatch.setattr(settings, "mp_pro_webhook_secret", SecretStr("fixture-native-secret"))
+    with pytest.raises(HTTPException):
+        resolve("CHECKOUT_PRO")
