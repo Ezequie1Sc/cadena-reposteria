@@ -42,7 +42,7 @@ class StagingEnvironmentBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isFinancialFlow ? 'STAGING · SANDBOX' : 'STAGING QA',
+                  isFinancialFlow ? 'DEMOSTRACIÓN · SANDBOX' : 'DEMOSTRACIÓN',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: const Color(0xFF6D0D1A),

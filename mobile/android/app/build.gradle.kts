@@ -51,7 +51,7 @@ android {
         create("staging") {
             dimension = "environment"
             applicationId = "com.dulcegestion.mobile.staging"
-            resValue("string", "app_name", "DulceGestión QA")
+            resValue("string", "app_name", "DulceGestión Demo")
             buildConfigField("String", "FLAVOR_ENV", "\"staging\"")
             buildConfigField("String", "AUTHORIZED_API_URL", "\"https://dulcegestion-staging-v365.onrender.com\"")
         }
