@@ -227,11 +227,11 @@ def test_recover_known_order_without_recreating(order, commerce, monkeypatch):
         return httpx.Response(200, json=stored)
     with httpx.Client(base_url="https://api.mercadopago.com", transport=httpx.MockTransport(transport)) as client:
         monkeypatch.setattr(mercado_pago, "client", client)
-        assert commerce("POST", order[1], key="recover-known").status_code == 503
-        assert expect(commerce("GET", order[1]))["accion"] == "RECUPERAR_CHECKOUT"
+        # Sin checkout_url en la creación, se lee la order detallada en la misma solicitud.
         result = expect(commerce("POST", order[1], key="recover-known"))
         assert result["accion"] == "ABRIR_CHECKOUT"
         assert result["checkout_url"] == stored["checkout_url"]
+        assert expect(commerce("POST", order[1], key="recover-known")) == result
     assert calls == ["POST", "GET"]
 
 

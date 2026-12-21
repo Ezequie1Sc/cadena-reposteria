@@ -317,7 +317,9 @@ def reconcile_attempt(db, pid, *, close_expired=False):
 
 @atomic
 def apply_payment(db, resource, data, *, expected_product=None, profile=None):
-    order_data = mp_orders.parse(data) if resource.startswith("ORD") else None
+    product = expected_product or (profile.product if profile is not None else "CHECKOUT_API")
+    order_data = (mp_orders.parse(data, product=product, operation="conciliacion")
+                  if resource.startswith("ORD") else None)
     if order_data:
         remote = provider.PaymentSnapshot(id=order_data.id, date_last_updated=order_data.last_updated_date,
             external_reference=order_data.external_reference, status=order_data.status,
@@ -404,8 +406,7 @@ def apply_payment(db, resource, data, *, expected_product=None, profile=None):
             reason = "APROBACION_NO_APLICABLE"
         elif (row["estado"] in {"CONCILIACION", "CREANDO"} and pay.estado in {"RECHAZADO", "VENCIDO", "CANCELADO"}
               and state in {"RECHAZADO", "CANCELADO"} and order_data is not None
-              and not order_data.total_paid_amount
-              and not any(p.paid_amount for p in order_data.transactions.payments)):
+              and order_data.closed_without_charge()):
             # The local payment was already closed without charge (for example the reservation
             # expired) and the provider confirms its order ended with nothing paid. Only the
             # uncertain attempt is settled; order, sale, payment, inventory and tickets stay as
