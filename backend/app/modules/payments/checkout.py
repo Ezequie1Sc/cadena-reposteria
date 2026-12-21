@@ -142,6 +142,8 @@ def reserve(db, actor, oid, key, *, native_intent=None, profile=None, token=None
     if native and not financial_keys.decide(db, actor, active_profile, key, oid, token=token):
         raise HTTPException(409, "Intento sin correspondencia verificable")
     new = payment is None
+    if new and not native and not actor.email:
+        raise HTTPException(409, "Se requiere correo del cliente")
     if new:
         ref = "dg-" + uuid4().hex
         payment = Payment(venta_id=sale.id, metodo_pago_id=method, monto=sale.total,
@@ -150,7 +152,8 @@ def reserve(db, actor, oid, key, *, native_intent=None, profile=None, token=None
         db.flush()
         fields = ({"clave_orden": str(uuid4()), "solicitud_orden": {"total_amount": format(sale.total, ".2f"),
                                                                    "contexto": active_profile.financial_context}}
-                  if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at, profile=active_profile))
+                  if native else mp_orders.creation_fields(ref, oid, sale.total, sale.vence_at, profile=active_profile,
+                                               payer_email=actor.email))
         db.execute(insert(mp_attempt).values(pago_id=payment.id, referencia=ref, estado="CREANDO",
                    producto=product, **fields))
         record(db, "PAGO", payment, actor)
