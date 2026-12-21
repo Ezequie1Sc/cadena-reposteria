@@ -353,3 +353,28 @@ def test_open_chargeback_requires_reconciliation(order, commerce, security_clien
         mp_event.c.estado == "CONTRACARGO_REINTEGRADO")) == "REVISION_FINANCIERA"
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
     assert security_db.get(Inventory, 1).cantidad == 18
+
+
+def test_checkout_pro_order_sends_payer_email(order, commerce, network):
+    """Regresión: Checkout Pro vía Orders exige payer.email en la order (documentación oficial)."""
+    oid, path = order
+    first = expect(commerce("POST", path, key="pagador-checkout-pro"))
+    calls, _ = network
+    body = json.loads(calls[0].content)
+    assert body["payer"] == {"email": "user3@example.com"}
+    assert body["type"] == "online" and body["processing_mode"] == "manual"
+    assert "transactions" not in body, "Checkout Pro no envía datos de tarjeta: los captura Mercado Pago"
+    assert first["checkout_url"].startswith("https://www.mercadopago.com.mx/")
+
+
+def test_checkout_pro_without_customer_email_is_rejected_before_provider(order, commerce, security_db, network):
+    from app.modules.users.model import User
+    oid, path = order
+    customer = security_db.get(User, 3)
+    customer.username, customer.email = "cliente-sin-correo", None
+    security_db.commit()
+    response = commerce("POST", path, key="sin-correo")
+    assert response.status_code == 409 and response.json()["detail"] == "Se requiere correo del cliente"
+    calls, _ = network
+    assert calls == []
+    assert security_db.scalar(select(func.count()).select_from(Payment)) == 0

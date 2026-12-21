@@ -16,7 +16,7 @@ from . import mercado_pago as api
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 
-def creation_fields(ref, oid, amount, due, *, profile):
+def creation_fields(ref, oid, amount, due, *, profile, payer_email):
     remaining = int((due.replace(tzinfo=due.tzinfo or timezone.utc) - utcnow()).total_seconds())
     if remaining < 1:
         raise HTTPException(409, "Reserva vencida")
@@ -24,6 +24,8 @@ def creation_fields(ref, oid, amount, due, *, profile):
     payload = {
         "type": "online", "processing_mode": "manual", "external_reference": ref,
         "total_amount": total, "expiration_time": f"PT{remaining}S",
+        # Checkout Pro vía Orders: payer.email es obligatorio en toda order (documentación oficial).
+        "payer": {"email": payer_email},
         "items": [{"title": f"Pedido {oid}", "unit_price": total, "quantity": 1}],
         "config": {"online": {
             "success_url": profile.success_url,
