@@ -1,5 +1,6 @@
 """Contratos de Orders para el checkout alojado en México."""
 from datetime import timedelta, timezone
+import logging
 import re
 from decimal import Decimal
 from typing import Annotated
@@ -14,6 +15,8 @@ from . import mercado_pago as api
 
 
 Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+ORDER_ID = re.compile(r"ORD[A-Z0-9]{1,61}")
+logger = logging.getLogger(__name__)
 
 
 def creation_fields(ref, oid, amount, due, *, profile, payer_email):
@@ -128,18 +131,73 @@ class OrderSnapshot(BaseModel):
     def refunded(self):
         return sum((r.amount for r in self.transactions.refunds if r.status == "processed"), Decimal(0))
 
+    def closed_without_charge(self):
+        """Evidencia del proveedor de que la order terminó sin cobro."""
+        if any(p.paid_amount for p in self.transactions.payments):
+            return False
+        if self.total_paid_amount is None:
+            # Sin total_paid_amount solo cuenta como evidencia una order sin transacciones de pago.
+            return not self.transactions.payments
+        return self.total_paid_amount == 0
 
-def parse(data):
+
+class HostedOrderSnapshot(OrderSnapshot):
+    """Order de Checkout Pro vía Orders API, según la consulta detallada GET /v1/orders/{id}.
+
+    Mercado Pago omite total_paid_amount en las orders de Checkout Pro que aún no registran
+    cobros (verificado en Sandbox). Su ausencia no prueba que no hubo cargo: payment_state no
+    aprueba sin ese importe y closed_without_charge exige además cero transacciones.
+    Los demás campos siguen siendo obligatorios, como en Checkout API.
+    """
+
+    total_paid_amount: Money | None = None
+
+
+def parse(data, *, product="CHECKOUT_API", operation="consulta"):
+    model = HostedOrderSnapshot if product == "CHECKOUT_PRO" else OrderSnapshot
     try:
-        return OrderSnapshot.model_validate(data)
-    except ValidationError:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        fields = sorted({".".join(map(str, e["loc"])) or "respuesta"
+                         for e in exc.errors(include_input=False, include_url=False)})
+        logger.warning("event=order_validation result=rejected product=%s operation=%s fields=%s",
+                       product, operation, ",".join(fields))
         raise HTTPException(503, "Respuesta de Orders incompleta") from None
+
+
+def _identity_mismatches(order, row, profile, native, known):
+    """Nombres de los controles de identidad que fallan; solo para el registro de diagnóstico."""
+    checks = {
+        "id": not known or order.id == known,
+        "type": order.type == "online",
+        "processing_mode": order.processing_mode == ("automatic" if native else "manual"),
+        "country_code": order.country_code == "MEX",
+        "currency": order.currency == "MXN",
+        "user_id": order.user_id == profile.collector_id,
+        "integration_data.application_id":
+            str(order.integration_data.get("application_id")) == str(profile.application_id),
+        "external_reference": order.external_reference == row["referencia"],
+        "total_amount": order.total_amount == Decimal(row["solicitud_orden"]["total_amount"]),
+    }
+    return [name for name, ok in checks.items() if not ok]
+
+
+def _needs_detail(data):
+    """La respuesta de creación de Checkout Pro no basta si no cumple el contrato o no trae checkout_url."""
+    if not isinstance(data, dict) or not data.get("checkout_url"):
+        return True
+    try:
+        HostedOrderSnapshot.model_validate(data)
+    except ValidationError:
+        return True
+    return False
 
 
 def obtain(row, *, first_send, created_at, profile):
     native = row.get("producto") == "CHECKOUT_API"
     if native and first_send:
         raise HTTPException(409, "El diario nativo solo permite consultas")
+    product = "CHECKOUT_API" if native else "CHECKOUT_PRO"
     known = row["orden_externa"]
     if not known and not first_send:
         start = created_at.replace(tzinfo=created_at.tzinfo or timezone.utc) - timedelta(minutes=5)
@@ -153,17 +211,31 @@ def obtain(row, *, first_send, created_at, profile):
         if (not isinstance(items, list) or len(items) != 1 or not isinstance(paging, dict)
                 or str(paging.get("total")) != "1" or not isinstance(items[0], dict)
                 or items[0].get("external_reference") != row["referencia"]
-                or not re.fullmatch(r"ORD[A-Z0-9]{1,61}", str(items[0].get("id", "")))):
+                or not ORDER_ID.fullmatch(str(items[0].get("id", "")))):
             raise HTTPException(503, "Order pendiente de conciliación")
         known = items[0]["id"]
+    operation = "consulta"
     if known:
         data = api.request("GET", "/v1/orders/" + known, profile=profile)
     else:
         order_payload = {k: v for k, v in row["solicitud_orden"].items() if k != "contexto"}
         data = api.request("POST", "/v1/orders", json=order_payload, idempotency_key=row["clave_orden"], profile=profile)
-    order = parse(data)
+        operation = "creacion"
+        if not native and _needs_detail(data):
+            # La order ya existe en Mercado Pago: se lee su versión detallada, nunca se crea otra.
+            created = data.get("id") if isinstance(data, dict) else None
+            if not isinstance(created, str) or not ORDER_ID.fullmatch(created):
+                logger.warning("event=order_validation result=rejected product=%s operation=%s fields=id",
+                               product, operation)
+                raise HTTPException(503, "Respuesta de Orders incompleta")
+            known = created
+            data = api.request("GET", "/v1/orders/" + known, profile=profile)
+            operation = "consulta_tras_creacion"
+    order = parse(data, product=product, operation=operation)
     merchant_ok = order.native_merchant_matches(profile) if native else order.merchant_matches(profile)
     if ((known and order.id != known) or not merchant_ok or order.external_reference != row["referencia"]
             or order.total_amount != Decimal(row["solicitud_orden"]["total_amount"])):
+        logger.warning("event=order_validation result=identity_mismatch product=%s operation=%s fields=%s",
+                       product, operation, ",".join(_identity_mismatches(order, row, profile, native, known)))
         raise HTTPException(503, "Order no verificable")
     return order, data
