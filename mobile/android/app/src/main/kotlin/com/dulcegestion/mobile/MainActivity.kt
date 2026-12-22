@@ -129,7 +129,7 @@ class MainActivity : FlutterActivity() {
             "dulcegestion/google_auth",
         )
         googleAuthChannel?.setMethodCallHandler { call, result ->
-            if (BuildConfig.FLAVOR != "production" || packageName != "com.dulcegestion.mobile") {
+            if (BuildConfig.FLAVOR !in setOf("production", "demo") || packageName != "com.dulcegestion.mobile") {
                 result.error("disabled", "Google no disponible", null)
                 return@setMethodCallHandler
             }

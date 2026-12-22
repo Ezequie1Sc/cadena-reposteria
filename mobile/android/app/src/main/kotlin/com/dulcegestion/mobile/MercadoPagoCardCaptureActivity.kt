@@ -73,7 +73,7 @@ class MercadoPagoCardCaptureActivity : ComponentActivity() {
         val sdkCardId = intent.getStringExtra(EXTRA_SDK_CARD_ID).orEmpty()
         val lastFour = intent.getStringExtra(EXTRA_LAST_FOUR).orEmpty()
 
-        if (savedInstanceState != null || BuildConfig.FLAVOR != "staging" ||
+        if (savedInstanceState != null || BuildConfig.FLAVOR !in SANDBOX_FLAVORS ||
             window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0 ||
             mode !in setOf(MODE_NEW_CARD_PAYMENT, MODE_ENROLL_CARD, MODE_SAVED_CARD_CVV) ||
             (mode == MODE_SAVED_CARD_CVV && sdkCardId.isBlank()) ||

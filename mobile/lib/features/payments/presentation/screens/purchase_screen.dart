@@ -794,7 +794,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
     final orderReference = latestTracking?.folio;
 
     final actions = <Widget>[
-      if (AppConfig.isStaging)
+      if (AppConfig.usesSandboxBackend)
         const StagingEnvironmentBanner(isFinancialFlow: true),
     ];
     if (busy && writing) {

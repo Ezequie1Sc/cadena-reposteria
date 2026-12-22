@@ -78,7 +78,7 @@ class SavedCardsNotifier extends Notifier<SavedCardsState> {
     state = state.copyWith(loading: true, clearError: true);
     try {
       var pending = false;
-      if (AppConfig.isStaging) {
+      if (AppConfig.supportsNativeCardFlow) {
         try {
           final coordinator = ref.read(financialCoordinatorProvider);
           await coordinator.restore();
@@ -96,7 +96,16 @@ class SavedCardsNotifier extends Notifier<SavedCardsState> {
               savedCardsEnabled: false,
               checkoutProAvailable: remote.checkoutProAvailable,
             )
-          : remote;
+          : AppConfig.offersCheckoutPro
+              ? remote
+              : NativePaymentCapabilities(
+                  nativePaymentsEnabled: remote.nativePaymentsEnabled,
+                  savedCardsEnabled: remote.savedCardsEnabled,
+                  checkoutProAvailable: false,
+                  publicKey: remote.publicKey,
+                  supportedBrands: remote.supportedBrands,
+                  additionalAuthentication: remote.additionalAuthentication,
+                );
       if (epoch != _epoch) return;
       final cards = capabilities.savedCardsEnabled
           ? await _gateway.listSavedCards()

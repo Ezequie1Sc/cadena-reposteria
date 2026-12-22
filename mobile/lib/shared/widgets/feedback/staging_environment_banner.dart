@@ -3,7 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/config/app_config.dart';
 
-/// Identificación visual discreta para el ambiente Staging / Sandbox QA.
+/// Identificación visual discreta para Staging Sandbox (QA y demo normal).
 /// Nunca se renderiza en Production.
 class StagingEnvironmentBanner extends StatelessWidget {
   const StagingEnvironmentBanner({
@@ -15,7 +15,7 @@ class StagingEnvironmentBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!AppConfig.isStaging) return const SizedBox.shrink();
+    if (!AppConfig.usesSandboxBackend) return const SizedBox.shrink();
 
     return Container(
       width: double.infinity,

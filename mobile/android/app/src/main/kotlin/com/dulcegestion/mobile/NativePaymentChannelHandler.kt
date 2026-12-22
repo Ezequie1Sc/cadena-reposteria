@@ -31,7 +31,7 @@ class NativePaymentChannelHandler(
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method in setOf("initializeSdk","launchSecureCardCapture","presentThreeDsChallenge") && BuildConfig.FLAVOR != "staging") {
+        if (call.method in setOf("initializeSdk","launchSecureCardCapture","presentThreeDsChallenge") && BuildConfig.FLAVOR !in SANDBOX_FLAVORS) {
             result.error("disabled", "Captura no habilitada", null)
             return
         }
@@ -144,7 +144,7 @@ class NativePaymentChannelHandler(
                         "sdkInitialized" to MercadoPagoSdkBridge.isInitialized(),
                         "secureScreenSupported" to true,
                         // Vista segura 3DS incluida solo en Staging, pendiente de homologación.
-                        "threeDsSupported" to (BuildConfig.FLAVOR == "staging"),
+                        "threeDsSupported" to (BuildConfig.FLAVOR in SANDBOX_FLAVORS),
                         "platform" to "android",
                     ),
                 )

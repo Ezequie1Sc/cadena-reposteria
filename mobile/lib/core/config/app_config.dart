@@ -1,6 +1,11 @@
 /// Configuración centralizada mediante --dart-define con aislamiento estricto
-/// de ambientes (Production, Staging, Development).
-enum AppEnvironment { development, staging, production, invalid }
+/// de ambientes (Production, Staging, Demo, Development).
+///
+/// - `production`: app normal comercial contra el backend Production.
+/// - `staging`: app QA interna (`.staging`) contra Staging Sandbox.
+/// - `demo`: app normal (`com.dulcegestion.mobile`) contra Staging Sandbox,
+///   para la entrega de demostración. Nunca usa el backend Production.
+enum AppEnvironment { development, staging, demo, production, invalid }
 
 class EnvironmentValidationResult {
   const EnvironmentValidationResult({
@@ -47,6 +52,8 @@ abstract final class AppConfig {
         return AppEnvironment.development;
       case 'staging':
         return AppEnvironment.staging;
+      case 'demo':
+        return AppEnvironment.demo;
       case 'production':
         return AppEnvironment.production;
       default:
@@ -58,6 +65,32 @@ abstract final class AppConfig {
 
   static bool get isStaging => environment == AppEnvironment.staging;
   static bool get isProduction => environment == AppEnvironment.production;
+  static bool get isDemo => environment == AppEnvironment.demo;
+
+  /// Ambientes que consumen el backend Staging con Mercado Pago Sandbox.
+  static bool get usesSandboxBackend => isStaging || isDemo;
+
+  /// Flujo de tarjeta Checkout API Native (solo Sandbox: QA y demo).
+  static bool get supportsNativeCardFlow => usesSandboxBackend;
+
+  /// Checkout Pro no se ofrece para compras nuevas en la app normal de
+  /// demostración; queda en QA para diagnóstico y en el backend para
+  /// conciliación histórica y la futura tienda web.
+  static bool get offersCheckoutPro => !isDemo;
+
+  /// URL de backend autorizada para cada ambiente.
+  static String? authorizedApiUrlFor(String env) => switch (env) {
+        'production' => productionApiUrl,
+        'staging' || 'demo' => stagingApiUrl,
+        _ => null,
+      };
+
+  /// Package Android autorizado para cada ambiente.
+  static String? authorizedAppIdFor(String env) => switch (env) {
+        'production' || 'demo' => productionAppId,
+        'staging' => stagingAppId,
+        _ => null,
+      };
 
   /// Valida estrictamente la coherencia entre APP_ENV, API_BASE_URL y el
   /// flavor nativo Android (cuando está disponible).
@@ -69,13 +102,13 @@ abstract final class AppConfig {
   }) {
     final name = envOverride ?? envName;
     final env = parseEnvironment(name);
-    final staging = name == 'staging';
-    final valid = (staging || name == 'production') &&
-        (urlOverride ?? apiBaseUrl) ==
-            (staging ? stagingApiUrl : productionApiUrl) &&
+    final url = authorizedApiUrlFor(name);
+    final appId = authorizedAppIdFor(name);
+    final valid = url != null &&
+        appId != null &&
+        (urlOverride ?? apiBaseUrl) == url &&
         (nativeFlavor == null || nativeFlavor == name) &&
-        (nativeAppId == null ||
-            nativeAppId == (staging ? stagingAppId : productionAppId));
+        (nativeAppId == null || nativeAppId == appId);
     return EnvironmentValidationResult(
       isValid: valid,
       environment: env,
@@ -110,9 +143,8 @@ abstract final class AppConfig {
   static const Duration sendTimeout = Duration(seconds: 25);
 
   /// Capacidades auditadas del backend FastAPI V3.6.2 para el rol CLIENTE.
-  /// Google Sign-In está habilitado únicamente en Production (deshabilitado en Staging).
-  static bool get supportsGoogleSignIn =>
-      environment == AppEnvironment.production;
+  /// Google Sign-In: app normal (Production y demo). Deshabilitado en QA.
+  static bool get supportsGoogleSignIn => isProduction || isDemo;
   static const bool supportsRefreshTokens = true;
   static const bool supportsSessionManagement = true;
   static const bool supportsCustomerEmailVerification = false;

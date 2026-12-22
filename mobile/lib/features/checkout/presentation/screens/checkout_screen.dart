@@ -300,8 +300,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 true;
         if (!mounted || ref.read(authProvider).profile?.id != account) return;
         if (mode == PurchaseMode.checkoutPro
-            ? !caps.checkoutProAvailable
-            : !AppConfig.isStaging ||
+            ? !caps.checkoutProAvailable || !AppConfig.offersCheckoutPro
+            : !AppConfig.supportsNativeCardFlow ||
                 !caps.canPayWithNativeCard ||
                 caps.supportedBrands.isEmpty ||
                 !caps.hasKnownAdditionalAuthentication ||

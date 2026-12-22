@@ -48,6 +48,15 @@ android {
             buildConfigField("String", "FLAVOR_ENV", "\"production\"")
             buildConfigField("String", "AUTHORIZED_API_URL", "\"https://cadena-reposteria.onrender.com\"")
         }
+        // App normal de demostración: misma identidad que Production
+        // (com.dulcegestion.mobile, "DulceGestión"), backend Staging Sandbox.
+        create("demo") {
+            dimension = "environment"
+            applicationId = "com.dulcegestion.mobile"
+            resValue("string", "app_name", "DulceGestión")
+            buildConfigField("String", "FLAVOR_ENV", "\"demo\"")
+            buildConfigField("String", "AUTHORIZED_API_URL", "\"https://dulcegestion-staging-v365.onrender.com\"")
+        }
         create("staging") {
             dimension = "environment"
             applicationId = "com.dulcegestion.mobile.staging"

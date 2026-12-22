@@ -71,6 +71,7 @@ class SettingsScreen extends ConsumerWidget {
                   'Entorno: ${switch (AppConfig.environment) {
                     AppEnvironment.development => 'Desarrollo',
                     AppEnvironment.staging => 'Staging (QA)',
+                    AppEnvironment.demo => 'Demostración (Sandbox)',
                     AppEnvironment.production => 'Producción',
                     AppEnvironment.invalid => 'Inválido',
                   }}',
