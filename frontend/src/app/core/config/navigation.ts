@@ -51,6 +51,7 @@ export const ADMIN_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { path: 'profile', label: 'Mi perfil', icon: 'user' },
       { path: 'identity', label: 'Identidad empresarial', icon: 'store' },
+      { path: 'mercado-pago', label: 'Mercado Pago', icon: 'payment' },
     ],
   },
 ];

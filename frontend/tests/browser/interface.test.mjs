@@ -1101,3 +1101,103 @@ test('POS permite reenviar efectivo exacto únicamente en la sesión original', 
   assert.deepEqual(JSON.parse(requests[0].body), operation.body);
   assert.equal(await page.evaluate((key) => sessionStorage.getItem(key), storageKey), raw);
 });
+
+test('OAuth MP local en cuatro temas, confirmación y desconexión', async (t) => {
+  const root = '/administracion/mercado-pago';
+  const state = 'X'.repeat(43);
+  let connected = false;
+  const { page, calls } = await setup(t, 1, ({ path, req }) => {
+    if (!path.startsWith(root)) return;
+    if (path === root + '/autorizar') {
+      const url = new URL('https://auth.mercadopago.com/authorization');
+      url.searchParams.set('state', state);
+      url.searchParams.set('redirect_uri', server.url + '/mp-callback.html');
+      return { json: { url: url.href } };
+    }
+    if (path === root + '/callback') {
+      assert.deepEqual(req.postDataJSON(), { state, code: 'synthetic' });
+      connected = true;
+    }
+    if (path === root + '/desconectar') {
+      assert.deepEqual(req.postDataJSON(), { version: 3 });
+      connected = false;
+    }
+    return { json: { conectado: connected, vendedor: connected ? '12345' : null,
+      ambiente: 'test', configurado: true, version: connected ? 3 : 0 } };
+  });
+  await page.context().route('https://auth.mercadopago.com/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: server.url + '/mp-callback.html?state=' + state + '&code=synthetic' } }),
+  );
+  await login(page);
+  await nav(page, 'Mercado Pago');
+  await visible(page.getByText('Desconectado', { exact: true }));
+  for (const [theme, label] of [['light','Claro'], ['dark','Oscuro'], ['cocoa','Café'], ['burgundy','Borgoña']]) {
+    await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
+    await page.getByRole('menuitemradio', { name: new RegExp(label) }).click();
+    await page.waitForFunction((name) => document.documentElement.dataset.theme === name, theme);
+    await visible(page.getByText(/Ambiente de pruebas/));
+    await visible(page.getByRole('button', { name: 'Conectar Mercado Pago', exact: true }));
+  }
+  await page.getByRole('button', { name: 'Conectar Mercado Pago', exact: true }).click();
+  await visible(page.getByText(/ID 12345/));
+  const disconnect = page.getByRole('button', { name: 'Desconectar Mercado Pago' });
+  await disconnect.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+  assert.equal(connected, true);
+  await disconnect.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Desconectar', exact: true }).click();
+  await visible(page.getByText('Desconectado', { exact: true }));
+  assert.equal(calls.filter((c) => c.path === root + '/callback').length, 1);
+  assert.equal(calls.filter((c) => c.path === root + '/desconectar').length, 1);
+});
+
+test('OAuth MP denegación de acceso y reintento', async (t) => {
+  const { page } = await setup(t, 1, ({ path }) => {
+    if (path === '/administracion/mercado-pago')
+      return { status: 403, json: { detail: 'Solo el propietario puede gestionar Mercado Pago' } };
+  });
+  await login(page);
+  await nav(page, 'Mercado Pago');
+  await visible(page.getByRole('button', { name: 'Reintentar' }));
+  assert.equal(await page.getByRole('button', { name: 'Conectar Mercado Pago' }).count(), 0);
+});
+
+test('OAuth MP descarta la autorización cancelada por el vendedor', async (t) => {
+  const root = '/administracion/mercado-pago';
+  const state = 'Y'.repeat(43);
+  const { page, calls } = await setup(t, 1, ({ path }) => {
+    if (path === root + '/autorizar') {
+      const url = new URL('https://auth.mercadopago.com/authorization');
+      url.searchParams.set('state', state);
+      url.searchParams.set('redirect_uri', server.url + '/mp-callback.html');
+      return { json: { url: url.href } };
+    }
+    if (path.startsWith(root)) return { json: { configurado: true, conectado: false } };
+  });
+  await page.context().route('https://auth.mercadopago.com/**', (route) =>
+    route.fulfill({ status: 302, headers: { location: server.url + '/mp-callback.html?state=' +
+      state + '&error=access_denied&code=ignored' } }),
+  );
+  await login(page);
+  await nav(page, 'Mercado Pago');
+  await page.getByRole('button', { name: 'Conectar Mercado Pago', exact: true }).click();
+  await visible(page.getByText(/Se canceló la autorización/));
+  const callback = calls.find((c) => c.path === root + '/callback');
+  assert.deepEqual(JSON.parse(callback.body), { state, code: null });
+});
+
+test('OAuth MP renueva acceso sin entregar tokens al navegador', async (t) => {
+  const root = '/administracion/mercado-pago';
+  let renewed = false;
+  const { page, calls } = await setup(t, 1, ({ path }) => {
+    if (!path.startsWith(root)) return;
+    if (path === root + '/renovar') renewed = true;
+    return { json: { configurado: true, conectado: renewed, vendedor: '12345',
+      version: renewed ? 5 : 3, requiere_renovacion: !renewed } };
+  });
+  await login(page);
+  await nav(page, 'Mercado Pago');
+  await page.getByRole('button', { name: 'Renovar acceso' }).click();
+  await visible(page.getByText('Conectado', { exact: true }));
+  assert.deepEqual(JSON.parse(calls.find((c) => c.path === root + '/renovar').body), { version: 3 });
+});
