@@ -8,8 +8,6 @@ from app.modules.products.model import Product
 from app.modules.branches.model import Branch
 from app.modules.customers.model import Customer
 from app.modules.orders.model import Order
-from app.modules.sales.model import Sale
-from app.modules.payments.model import Payment
 from app.modules.inventory.model import Inventory
 from app.shared.commerce import DateFilters, utcnow
 
@@ -42,17 +40,12 @@ def dashboard(db, branch, tz_name):
     def scoped(model):
         return [model.sucursal_id == branch] if branch else []
 
-    income = (
-        select(func.coalesce(func.sum(Payment.monto), 0))
-        .join(Sale)
-        .where(
-            Payment.estado == "APROBADO",
-            Sale.estado == "CONFIRMADA",
-            Payment.paid_at >= month,
-            Payment.paid_at <= utcnow(),
-            *scoped(Sale),
-        )
-    )
+    period = DateFilters(desde=month, hasta=now.astimezone(timezone.utc))
+    sales = repository.settlements(period, branch)
+    income, today = db.execute(
+        select(func.coalesce(func.sum(sales.c.net), 0),
+               func.count().filter(sales.c.paid >= day))
+    ).one()
     return dict(
         zona_horaria=tz_name,
         productos_activos=count(Product, Product.activo.is_(True)),
@@ -61,17 +54,9 @@ def dashboard(db, branch, tz_name):
         ),
         clientes_registrados=count(Customer),
         pedidos_pendientes=count(Order, Order.estado == "PENDIENTE", *scoped(Order)),
-        ventas_dia=count(
-            Sale,
-            Sale.estado == "CONFIRMADA",
-            Sale.fecha >= day,
-            Sale.fecha <= utcnow(),
-            *scoped(Sale),
-        ),
-        ingresos_mes=Decimal(db.scalar(income)),
-        productos_mas_vendidos=repository.top_products(
-            db, DateFilters(desde=month, hasta=utcnow()), branch, 10
-        ),
+        ventas_dia=today,
+        ingresos_mes=Decimal(income),
+        productos_mas_vendidos=repository.top_products(db, period, branch, 10),
         alertas_inventario=count(
             Inventory, Inventory.cantidad <= Inventory.stock_minimo, *scoped(Inventory)
         ),

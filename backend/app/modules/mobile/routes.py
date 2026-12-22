@@ -1,7 +1,7 @@
 from typing import Annotated
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, func, case, Numeric
+from sqlalchemy import select, func, Numeric
 from app.core.auth import DbSession, CurrentUser
 from app.core.permissions import StaffUser, AdminUser
 from app.modules.orders.customer_routes import ClientUser
@@ -10,10 +10,8 @@ from app.modules.products.model import Product
 from app.modules.branches.model import Branch
 from app.modules.orders.model import Order
 from app.modules.employees.model import Employee
-from app.modules.sales.model import Sale
-from app.modules.payments.model import Payment
-from app.modules.pos.model import refund
-from app.shared.commerce import Key, Limit, Offset, own_customer, Dates, dated
+from app.modules.reports.repository import settlements
+from app.shared.commerce import Key, Limit, Offset, own_customer, Dates
 from .schemas import (
     Address,
     Policy,
@@ -187,46 +185,20 @@ def reconcile(
 def channels(
     db: DbSession, actor: AdminUser, dates: Dates, sucursal_id: int | None = None
 ):
-    returned = (
-        select(refund.c.venta_id, func.sum(refund.c.importe).label("importe"))
-        .group_by(refund.c.venta_id)
-        .subquery()
-    )
-    payments = (
-        select(
-            Payment.venta_id,
-            func.max(case((Payment.estado == "APROBADO", 1), else_=0)).label(
-                "approved"
-            ),
-        )
-        .where(Payment.estado.in_(["APROBADO", "REEMBOLSADO"]))
-        .group_by(Payment.venta_id)
-        .subquery()
-    )
-    channel = func.coalesce(quote.c.oferta["modalidad"].as_string(), Sale.tipo)
+    sales = settlements(dates, sucursal_id, include_refunded=True)
+    channel = func.coalesce(quote.c.oferta["modalidad"].as_string(), sales.c.tipo)
     fee = func.coalesce(quote.c.oferta["envio"].as_string().cast(Numeric(12, 2)), 0)
-    back = case(
-        (payments.c.approved == 0, Sale.total),
-        else_=func.coalesce(returned.c.importe, 0),
-    )
     stmt = (
         select(
             channel.label("canal"),
-            func.sum(Sale.total - fee).label("productos"),
+            func.sum(sales.c.total - fee).label("productos"),
             func.sum(fee).label("envios"),
-            func.sum(back).label("devoluciones"),
-            func.sum(Sale.total - back).label("neto"),
+            func.sum(sales.c.returned).label("devoluciones"),
+            func.sum(sales.c.net).label("neto"),
         )
-        .select_from(Sale)
-        .join(payments, payments.c.venta_id == Sale.id)
-        .outerjoin(dispatch, dispatch.c.pedido_id == Sale.pedido_id)
+        .select_from(sales)
+        .outerjoin(dispatch, dispatch.c.pedido_id == sales.c.pedido_id)
         .outerjoin(quote, quote.c.id == dispatch.c.cotizacion_id)
-        .outerjoin(returned, returned.c.venta_id == Sale.id)
-        .where(Sale.estado == "CONFIRMADA")
         .group_by(channel)
     )
-    if sucursal_id is not None:
-        stmt = stmt.where(Sale.sucursal_id == sucursal_id)
-    return {
-        row.canal: row._mapping for row in db.execute(dated(stmt, Sale.fecha, dates))
-    }
+    return {row.canal: row._mapping for row in db.execute(stmt)}

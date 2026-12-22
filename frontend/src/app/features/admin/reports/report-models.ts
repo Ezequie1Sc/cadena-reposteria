@@ -2,6 +2,7 @@ import { reportZone } from '../../../core/config/api-config';
 export interface SalesGroup {
   grupo: string;
   ventas: number;
+  total_periodo: string;
   total: string;
 }
 export interface ProductGroup {
@@ -27,6 +28,11 @@ export interface CatalogEntry {
 export type ReportName =
   'ventas' | 'productos' | 'pagos' | 'inventarios' | 'movimientos' | 'canales';
 export const zone = reportZone;
+// Sumar centavos, sin acumular errores de punto flotante.
+export function cents(amount: string | number) {
+  const [units, fraction = ''] = String(amount).split('.');
+  return Number(units + fraction.padEnd(2, '0').slice(0, 2));
+}
 export const formatMoney = (value: string | number) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value));
 

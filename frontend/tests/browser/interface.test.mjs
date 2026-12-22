@@ -1313,3 +1313,65 @@ test('Facturación móvil permite reintentar únicamente el aviso pendiente', as
   assert.equal(calls.filter((c) => c.path === '/facturas/20/notificar').length, 1);
   assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0);
 });
+
+test('Reportes comerciales · mes de Mérida, totales y rankings por sucursal', async (t) => {
+  const queries = [];
+  const { page } = await setup(t, 1, ({ path, req }) => {
+    const q = new URL(req.url()).searchParams;
+    if (path === '/reportes/ventas') {
+      queries.push(q);
+      if (q.get('agrupacion') === 'sucursal')
+        return { json: [{ grupo: '2', total: '0.00', ventas: 0, total_periodo: '100.11' }] };
+      return { json: [{ grupo: '2024-02-05 00:00:00', ventas: 1, total: '30.11', total_periodo: '100.11' }] };
+    }
+    if (path === '/reportes/productos') {
+      queries.push(q);
+      return { json: [{ producto_id: q.get('menos_vendidos') === 'true' ? 8 : 7, cantidad: 2, total: '50.00', total_periodo: '90.10' }] };
+    }
+    if (path === '/productos') return { json: { productos: [{ id: 7, nombre: 'Pastel' }, { id: 8, nombre: 'Tarta' }] } };
+  });
+  await page.route('**/config.json', (route) => route.fulfill({
+    json: { apiBaseUrl: '/api', reportTimeZone: 'America/Merida' },
+  }));
+  await login(page);
+  await nav(page, 'Reportes');
+  const apply = page.getByRole('button', { name: 'Aplicar filtros' });
+  await page.locator('[name=month]').fill('2024-02');
+  await page.locator('[name=group]').selectOption('semana');
+  await apply.click();
+  await visible(page.getByText('Semana del 2024-02-05'));
+  await visible(page.getByText(/Ingreso neto del periodo.*100.11/));
+  const q = queries.at(-1);
+  assert.equal(q.get('agrupacion'), 'semana');
+  assert.equal(q.get('desde'), '2024-02-01T06:00:00.000Z');
+  assert.equal(q.get('hasta'), '2024-03-01T06:00:00.000Z');
+  await page.locator('[name=group]').selectOption('sucursal');
+  await page.locator('[name=order]').selectOption('total_asc');
+  await apply.click();
+  await visible(page.locator('.report-visual').getByText('Norte'));
+  assert.equal(queries.at(-1).get('orden'), 'total_asc');
+  await page.locator('.report-tabs').getByText('Productos').click();
+  await visible(page.getByText(/Productos del periodo.*90.10/));
+  await page.locator('[name=branch]').selectOption('2');
+  await page.locator('[name=least]').check();
+  await apply.click();
+  await visible(page.locator('dg-bar-chart').getByText('Tarta'));
+  await visible(page.locator('dg-data-table').getByText('Tarta'));
+  assert.equal(queries.at(-1).get('menos_vendidos'), 'true');
+  assert.equal(queries.at(-1).get('sucursal_id'), '2');
+  assert.equal(queries.at(-1).get('hasta'), '2024-03-01T06:00:00.000Z');
+});
+
+test('Reportes comerciales · dashboard usa el neto del periodo por canal', async (t) => {
+  const { page } = await setup(t, 1, ({ path }) => {
+    if (path === '/ventas') return { json: { ventas: [
+      { id: 1, tipo: 'FISICA', total: '999.00', estado: 'PENDIENTE' },
+    ] } };
+    if (path === '/reportes/canales') return { json: { DOMICILIO: { neto: '31.03' } } };
+  });
+  await login(page);
+  const chart = page.locator('dg-donut-chart').filter({ hasText: 'DOMICILIO' });
+  await visible(chart);
+  assert.match(await chart.innerText(), /31\.03/);
+  assert.doesNotMatch(await chart.innerText(), /999/);
+});

@@ -18,6 +18,7 @@ import { Api, errorMessage } from '../../../../core/http/api';
 import {
   CatalogEntry,
   ReportName,
+  cents,
   columnTitles,
   currentDay,
   formatMoney,
@@ -81,6 +82,11 @@ export class ReportsPage {
   readonly error = signal('');
   readonly formError = signal('');
 
+  readonly periodTotal = computed(() => {
+    const total = this.rows()[0]?.['total_periodo'];
+    return total == null ? null : formatMoney(total);
+  });
+
   readonly headers = computed(() =>
     this.columns[this.applied().name].map((key) => this.labels[key]),
   );
@@ -98,7 +104,7 @@ export class ReportsPage {
     return this.rows()
       .slice(0, 8)
       .map((row) => {
-        const value = Number(row['total']) || 0;
+        const value = Number(row[filter.name === 'productos' ? 'cantidad' : 'total']) || 0;
         const badge =
           filter.name === 'productos' && row['cantidad'] != null
             ? `${row['cantidad']} uds`
@@ -108,7 +114,7 @@ export class ReportsPage {
         return {
           label: this.format(key, row[key]),
           value,
-          formattedValue: formatMoney(value),
+          formattedValue: formatMoney(row['total'] ?? 0),
           badge,
         };
       });
@@ -116,22 +122,21 @@ export class ReportsPage {
 
   readonly donutSlices = computed<readonly DonutSlice[]>(() => {
     const filter = this.applied();
-    if (filter.name !== 'canales' && filter.name !== 'pagos') return [];
+    if (filter.name !== 'canales' && !(filter.name === 'pagos' && filter.paid)) return [];
     const labelKey = filter.name === 'canales' ? 'canal' : 'metodo';
     const valueKey = filter.name === 'canales' ? 'neto' : 'total';
     const buckets = new Map<string, number>();
     for (const row of this.rows()) {
       const label = this.format(labelKey, row[labelKey] ?? row['estado'] ?? 'Otro');
-      const val = Number(row[valueKey] ?? row['total'] ?? 0) || 0;
+      const val = cents(row[valueKey] ?? 0) || 0;
       if (val > 0) buckets.set(label, (buckets.get(label) ?? 0) + val);
     }
     return Array.from(buckets.entries())
-      .slice(0, 6)
-      .map(([label, value]) => ({ label, value, formatted: formatMoney(value) }));
+      .map(([label, value]) => ({ label, value: value / 100, formatted: formatMoney(value / 100) }));
   });
 
   readonly donutTotalFormatted = computed(() =>
-    formatMoney(this.donutSlices().reduce((sum, s) => sum + s.value, 0)),
+    formatMoney(this.donutSlices().reduce((sum, s) => sum + Math.round(s.value * 100), 0) / 100),
   );
 
   private seq = 0;
@@ -165,6 +170,24 @@ export class ReportsPage {
   select(name: ReportName) {
     this.draft = { ...this.applied(), name };
     this.apply();
+  }
+
+  get selectedMonth() {
+    const from = this.draft.from;
+    return from?.endsWith('-01') && this.draft.to && shiftDay(this.draft.to, 1) === this.nextMonth(from)
+      ? from.slice(0, 7) : '';
+  }
+
+  private nextMonth(first: string) {
+    const next = new Date(first + 'T12:00:00Z');
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    return next.toISOString().slice(0, 10);
+  }
+
+  setMonth(month: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
+    this.draft.from = month + '-01';
+    this.draft.to = shiftDay(this.nextMonth(this.draft.from), -1);
   }
 
   apply() {
@@ -257,7 +280,13 @@ export class ReportsPage {
       return this.branches().find((b) => b.id === Number(value))?.nombre ?? 'Sucursal #' + value;
     if (key === 'grupo' && this.applied().group === 'empleado')
       return value === 'EN_LINEA' ? 'En línea' : 'Empleado #' + value;
-    if (key === 'grupo' && this.applied().name === 'ventas') return String(value).split(' ')[0];
+    if (key === 'grupo' && this.applied().name === 'ventas') {
+      const day = String(value).split(' ')[0];
+      if (this.applied().group === 'mes') return day.slice(0, 7);
+      if (this.applied().group === 'anio') return day.slice(0, 4);
+      if (this.applied().group === 'semana') return 'Semana del ' + day;
+      return day;
+    }
     if (key === 'created_at' || key === 'updated_at')
       return new Date(value).toLocaleString('es-MX', { timeZone: zone });
     return String(value);

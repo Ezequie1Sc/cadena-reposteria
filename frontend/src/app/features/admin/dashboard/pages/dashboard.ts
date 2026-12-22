@@ -23,6 +23,7 @@ import { Api, errorMessage } from '../../../../core/http/api';
 import { AuthService } from '../../../../core/auth/auth';
 import {
   CatalogEntry,
+  cents,
   DashboardData,
   SalesGroup,
   currentDay,
@@ -58,6 +59,7 @@ export class DashboardPage {
   readonly recent = signal<Entry[]>([]);
   readonly recentError = signal('');
   readonly previousTotal = signal<number | null>(null);
+  readonly channels = signal<Record<string, { neto: string }>>({});
   readonly sales = signal<SalesGroup[]>([]);
   readonly productNames = signal<Record<number, string>>({});
   readonly branches = signal<CatalogEntry[]>([]);
@@ -107,7 +109,7 @@ export class DashboardPage {
   readonly countSpark = computed(() => this.series().map((row) => row.ventas));
 
   readonly periodCount = computed(() => this.sales().reduce((n, r) => n + r.ventas, 0));
-  readonly periodSales = computed(() => this.sales().reduce((n, r) => n + Number(r.total), 0));
+  readonly periodSales = computed(() => Number(this.sales()[0]?.total_periodo ?? 0));
   readonly averageTicket = computed(() => {
     const count = this.periodCount();
     return count > 0 ? this.periodSales() / count : 0;
@@ -125,29 +127,24 @@ export class DashboardPage {
     const names = this.productNames();
     return s.productos_mas_vendidos.map((p) => ({
       label: names[p.producto_id] || 'Producto #' + p.producto_id,
-      value: Number(p.total) || 0,
+      value: p.cantidad,
       formattedValue: formatMoney(p.total),
       badge: `${p.cantidad} ${p.cantidad === 1 ? 'ud' : 'uds'}`,
     }));
   });
 
   readonly channelSlices = computed<readonly DonutSlice[]>(() => {
-    const rows = this.recent();
-    if (!rows.length) return [];
-    const totals = new Map<string, number>();
-    for (const row of rows) {
-      const key = row.tipo || 'Sin canal';
-      totals.set(key, (totals.get(key) ?? 0) + (Number(row.total) || 0));
-    }
-    return Array.from(totals.entries()).map(([label, value]) => ({
-      label,
-      value,
-      formatted: formatMoney(value),
-    }));
+    return Object.entries(this.channels())
+      .filter(([, row]) => Number(row.neto) > 0)
+      .map(([label, row]) => ({
+        label,
+        value: Number(row.neto),
+        formatted: formatMoney(row.neto),
+      }));
   });
 
   readonly channelTotalFormatted = computed(() =>
-    formatMoney(this.channelSlices().reduce((sum, item) => sum + item.value, 0)),
+    formatMoney(Object.values(this.channels()).reduce((sum, row) => sum + cents(row.neto), 0) / 100),
   );
 
   readonly firstDay = computed(() => this.label(this.series()[0].date));
@@ -196,6 +193,7 @@ export class DashboardPage {
   private async loadSales(branch: string, days: number) {
     const id = ++this.chartId;
     const today = currentDay();
+    this.channels.set({});
     this.chartBusy.set(true);
     this.chartError.set('');
     try {
@@ -206,7 +204,14 @@ export class DashboardPage {
         limit: 100,
       };
       const from = shiftDay(today, 1 - days);
-      const [rows, prior] = await Promise.all([
+      const [channels, rows, prior] = await Promise.all([
+        this.api
+          .get<Record<string, { neto: string }>>('/reportes/canales', {
+            sucursal_id: branch || undefined,
+            desde: startOfDay(from),
+            hasta: startOfDay(shiftDay(today, 1)),
+          })
+          .catch(() => ({})),
         this.api.get<SalesGroup[]>('/reportes/ventas', {
           ...common,
           desde: startOfDay(from),
@@ -220,10 +225,11 @@ export class DashboardPage {
             hasta: startOfDay(from),
             agrupacion: 'mes',
           })
-          .then((result) => result.reduce((sum, row) => sum + Number(row.total), 0))
+          .then((result) => Number(result[0]?.total_periodo ?? 0))
           .catch(() => null),
       ]);
       if (id === this.chartId) {
+        this.channels.set(channels);
         this.sales.set(rows);
         this.previousTotal.set(prior);
       }
