@@ -67,10 +67,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final pending = ref.read(authProvider).pendingRedirectLocation;
     setState(() => _submitting = true);
     try {
+      final email = _emailCtrl.text.trim();
+      String? proof;
+      if (AppConfig.supportsCustomerEmailVerification) {
+        await ref
+            .read(authRepositoryProvider)
+            .requestCode(email, registration: true);
+        if (!mounted) return;
+        proof = await context.push<String>(AppRoutes.verifyEmail, extra: email);
+        if (!mounted || proof == null) return;
+      }
       await ref.read(authProvider.notifier).registerAndLogin(
+            verification: proof,
             firstName: _firstNameCtrl.text,
             lastName: _lastNameCtrl.text,
-            email: _emailCtrl.text,
+            email: email,
             password: _passwordCtrl.text,
             phone: _phoneCtrl.text,
           );
@@ -88,7 +99,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           'No pudimos crear tu cuenta',
           e.statusCode == 409
               ? 'Verifica si ya tienes una cuenta con ese correo.'
-              : 'Revisa los datos e intenta nuevamente.',
+              : e.message,
         );
       }
     } catch (_) {

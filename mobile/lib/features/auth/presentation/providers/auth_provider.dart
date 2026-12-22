@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/errors/app_exception.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -251,14 +252,23 @@ class AuthNotifier extends Notifier<AuthState> {
     throw _invalid;
   }
 
+  GoogleSignInAdapter _google(AuthRepository repo) {
+    final adapter = ref.read(googleSignInAdapterProvider);
+    if (adapter is AndroidGoogleSignInAdapter &&
+        AppConfig.isDemo &&
+        !AppConfig.hasGoogleClientId &&
+        repo.challengeAudience != null) {
+      return AndroidGoogleSignInAdapter(serverClientId: repo.challengeAudience);
+    }
+    return adapter;
+  }
+
   Future<void> loginWithGoogle() => _run((epoch) async {
         _pending = null;
         final repo = ref.read(authRepositoryProvider);
         final nonce = await repo.requestGoogleChallenge();
         if (nonce.trim().isEmpty) throw _invalid;
-        final identity = await ref
-            .read(googleSignInAdapterProvider)
-            .authenticate(nonce: nonce);
+        final identity = await _google(repo).authenticate(nonce: nonce);
         final subject = _subject(identity, nonce);
         _check(epoch);
         late LoginResult result;
@@ -310,9 +320,7 @@ class AuthNotifier extends Notifier<AuthState> {
             }
             final nonce = await repo.requestGoogleChallenge();
             if (nonce.isEmpty || nonce == request.nonce) throw _invalid;
-            final identity = await ref
-                .read(googleSignInAdapterProvider)
-                .authenticate(nonce: nonce);
+            final identity = await _google(repo).authenticate(nonce: nonce);
             if (_subject(identity, nonce) != request.subject ||
                 identity.email?.trim().toLowerCase() != expected) {
               throw _invalid;
@@ -333,6 +341,7 @@ class AuthNotifier extends Notifier<AuthState> {
     required String email,
     required String password,
     String? phone,
+    String? verification,
   }) async {
     final repo = ref.read(authRepositoryProvider);
     await _run((epoch) async {
@@ -343,6 +352,7 @@ class AuthNotifier extends Notifier<AuthState> {
         email: email,
         password: password,
         phone: phone,
+        verification: verification,
       );
       _check(epoch);
       final result = await repo.login(identifier: email, password: password);

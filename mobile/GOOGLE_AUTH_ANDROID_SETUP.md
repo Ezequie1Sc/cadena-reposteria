@@ -29,20 +29,14 @@ cd android
 ```
 *(No se incluyen huellas SHA-1 ni Client IDs inventados en el repositorio.)*
 
-## 3. Comando de Compilación y Ejecución
+## 3. Aplicación normal contra Staging en V3.8
+
+Reutilizar el proyecto y los clientes OAuth existentes. Confirmar que el paquete `com.dulcegestion.mobile` y la huella SHA-1 de la firma instalada coincidan con el cliente Android y que su ID esté permitido en `GOOGLE_PRESENTER_IDS`. El flavor QA con sufijo `.staging` mantiene Google deshabilitado.
 
 ```bash
-flutter run \
-  --dart-define=API_BASE_URL=https://cadena-reposteria.onrender.com \
-  --dart-define=GOOGLE_WEB_CLIENT_ID=TU_WEB_CLIENT_ID.apps.googleusercontent.com
+flutter run --flavor demo --dart-define=APP_ENV=demo --dart-define=API_BASE_URL=https://dulcegestion-staging-v365.onrender.com
 ```
 
-Para generar APK de pruebas físicas:
-```bash
-flutter build apk --release \
-  --dart-define=API_BASE_URL=https://cadena-reposteria.onrender.com \
-  --dart-define=GOOGLE_WEB_CLIENT_ID=TU_WEB_CLIENT_ID.apps.googleusercontent.com
-```
+En demo se utiliza primero `GOOGLE_WEB_CLIENT_ID` si se indicó al compilar. Si Staging tiene una sola audiencia web en `GOOGLE_CLIENT_IDS`, el desafío incluye su ID público y el cliente puede usarlo automáticamente. Si hay varias, añadir `--dart-define=GOOGLE_WEB_CLIENT_ID=<WEB_CLIENT_ID>` con el cliente web existente. Sin una audiencia disponible se indica `google_client_id_missing`.
 
-## 4. Comportamiento sin `GOOGLE_WEB_CLIENT_ID`
-Si la app se compila sin `--dart-define=GOOGLE_WEB_CLIENT_ID=...`, el adaptador `AndroidGoogleSignInAdapter` falla limpiamente con código `google_client_id_missing` y muestra un aviso claro sin bloquear el acceso por correo y contraseña.
+Probar en un Android con Google Play Services el acceso con cuenta de prueba, la cancelación y la vinculación de un correo local. Mantener activa la validación de nonce.

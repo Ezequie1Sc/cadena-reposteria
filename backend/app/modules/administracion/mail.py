@@ -190,6 +190,16 @@ def queue(
     )
 
 
+def send_resend(payload, key):
+    return httpx.post(
+        "https://api.resend.com/emails",
+        json={**payload, "from": payload.get("from") or settings.correo_remitente},
+        headers={"Authorization": "Bearer " + settings.resend_api_key,
+                 "Idempotency-Key": str(key)},
+        timeout=10,
+    )
+
+
 def dispatch_one(db):
     if (
         not settings.resend_api_key
@@ -229,26 +239,7 @@ def dispatch_one(db):
         )
 
         try:
-            resp = httpx.post(
-                "https://api.resend.com/emails",
-                json={
-                    **payload,
-                    "from": (
-                        payload.get("from")
-                        or settings.correo_remitente
-                    ),
-                },
-                headers={
-                    "Authorization": (
-                        "Bearer "
-                        + settings.resend_api_key
-                    ),
-                    "Idempotency-Key": str(
-                        mail["clave"]
-                    ),
-                },
-                timeout=10,
-            )
+            resp = send_resend(payload, mail["clave"])
 
             if resp.is_success:
                 try:

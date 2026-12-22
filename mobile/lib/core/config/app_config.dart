@@ -37,7 +37,7 @@ abstract final class AppConfig {
   );
 
   /// Web Client ID público de Google Cloud OAuth 2.0 (mismo `aud` que valida
-  /// el backend FastAPI en `GOOGLE_CLIENT_IDS`). Solo habilitado en Production.
+  /// el backend FastAPI en `GOOGLE_CLIENT_IDS`). En demo también se admite la audiencia pública del desafío.
   static const String googleWebClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
     defaultValue: '',
@@ -153,8 +153,8 @@ abstract final class AppConfig {
   static bool get supportsGoogleSignIn => isProduction || isDemo;
   static const bool supportsRefreshTokens = true;
   static const bool supportsSessionManagement = true;
-  static const bool supportsCustomerEmailVerification = false;
-  static const bool supportsCustomerPublicPasswordReset = false;
+  static bool get supportsCustomerEmailVerification => isStaging || isDemo;
+  static bool get supportsCustomerPublicPasswordReset => isStaging || isDemo;
   static const bool supportsPublicGuestCatalog = false;
   static const bool supportsPromoCodes = false;
   static const bool supportsRemoteFavorites = false;

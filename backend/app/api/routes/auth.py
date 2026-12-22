@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from datetime import datetime
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, update
 from app.core.roles import RoleID
@@ -13,7 +13,8 @@ from app.core.auth import CurrentUser, authentication_error
 from app.core.security import hash_password, verify_password
 from app.modules.auth.identity import NewPassword
 from app.modules.auth.audit import record_event
-from app.modules.auth import google, sessions
+from app.core.config import settings
+from app.modules.auth import customer_codes, google, sessions
 from app.modules.auth.credentials import consume_code, invalidate_codes
 from app.modules.auth.profile import SessionProfile, ProfilePatch, build_profile
 from app.modules.users.model import User
@@ -307,16 +308,52 @@ class GoogleLinkRequest(GoogleRequest):
     password: str = Field(min_length=1, max_length=128, repr=False)
 
 
+def customer_limit(request, email, operation, factory, *, sending=False):
+    if settings.app_env == "production":
+        raise HTTPException(404, "No disponible")
+    enforce_credential_rate_limit(request, email, operation, factory, sending=sending)
+
+
+@router.post("/clientes/solicitar-codigo", status_code=202)
+def request_code(data: customer_codes.RequestCode, request: Request, response: Response,
+                 db: DbSession, rate_limit_session_factory: RateLimitSessionFactory, tasks: BackgroundTasks):
+    customer_limit(request, data.email, "cliente_envio", rate_limit_session_factory, sending=True)
+    response.headers["Cache-Control"] = "no-store"
+    customer_codes.issue(db, data, tasks)
+    return {"mensaje": "Si corresponde, recibirás un código por correo."}
+
+
+@router.post("/clientes/verificar-correo")
+def verify_email(data: customer_codes.ConfirmCode, request: Request, response: Response,
+                 db: DbSession, rate_limit_session_factory: RateLimitSessionFactory):
+    customer_limit(request, data.email, "cliente_verificar", rate_limit_session_factory)
+    response.headers["Cache-Control"] = "no-store"
+    return customer_codes.verify(db, data)
+
+
+@router.post("/clientes/restablecer-contrasena", status_code=204)
+def customer_reset(data: customer_codes.Reset, request: Request,
+                   db: DbSession, rate_limit_session_factory: RateLimitSessionFactory):
+    customer_limit(request, data.email, "cliente_reset", rate_limit_session_factory)
+    customer_codes.reset(db, data)
+
+
 class GoogleChallengeResponse(BaseModel):
+    web_client_id: str | None = None
     nonce: str
 
 
-@router.post("/google/challenge", response_model=GoogleChallengeResponse)
+@router.post("/google/challenge", response_model=GoogleChallengeResponse, response_model_exclude_none=True)
 def google_challenge(request: Request, response: Response, db: DbSession,
                      rate_limit_session_factory: RateLimitSessionFactory):
     enforce_exchange_rate_limit(request, "google_challenge", rate_limit_session_factory)
     response.headers["Cache-Control"] = "no-store"
-    return {"nonce": google.challenge(db)}
+    challenge = {"nonce": google.challenge(db)}
+    if settings.app_env == "staging" and len(settings.google_client_ids) == 1:
+        audience = settings.google_client_ids[0]
+        if audience.endswith(".apps.googleusercontent.com"):
+            challenge["web_client_id"] = audience
+    return challenge
 
 
 class RefreshRequest(BaseModel):

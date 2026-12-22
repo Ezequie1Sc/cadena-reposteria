@@ -37,6 +37,7 @@ class CustomerRegistrationRequest(BaseModel):
     )
 
     password: NewPassword
+    verificacion: str | None = Field(default=None, min_length=64, max_length=64, repr=False)
 
     telefono: str | None = Field(
         default=None,

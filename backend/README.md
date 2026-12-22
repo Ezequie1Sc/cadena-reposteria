@@ -19,3 +19,13 @@ FastAPI para administración, mostrador y comercio móvil. Python 3.12, SQLAlche
 Desde esta carpeta, con .env local configurado y una copia migrada de la base, ejecuta `python -m uvicorn app.main:app --reload`. Swagger está en /docs cuando DOCS_ENABLED=true. El script interactivo `python -m scripts.bootstrap_admin` sirve para instalaciones que aún carecen de administrador.
 
 En una base PostgreSQL local vacía utiliza `python -m scripts.init_local` y después `python -m scripts.bootstrap_admin`. Para reproducir la validación en Windows consulta TEST_REPORT.md y ejecuta scripts/validate.ps1. CHANGELOG.md y PERFORMANCE_REPORT.md comparan los resultados con V3.1.
+
+## V3.8 en Staging
+
+Aplicar `alembic upgrade head` en el despliegue autorizado de Staging y verificar la revisión `d38000100001`. El rol de la aplicación debe poder operar en la tabla privada `gestion_interna.codigo_cliente`. Coordinar la actualización de Flutter porque los clientes anteriores carecen de la prueba de correo que exige el registro en Staging.
+
+- `POST /auth/clientes/solicitar-codigo` recibe `email` y `proposito` (`registro` o `recuperacion`). Responde 202 genérico. Límite compartido de 3 solicitudes por correo y 30 por IP en 15 minutos. Reenviar reemplaza el código anterior. Vigencia de 10 minutos y 5 intentos por defecto.
+- `POST /auth/clientes/verificar-correo` recibe `email` y `codigo`. Entregar la `verificacion` de un solo uso a `POST /auth/register` en los siguientes 5 minutos.
+- `POST /auth/clientes/restablecer-contrasena` recibe `email`, `codigo` y `password`. Solo recupera clientes activos con contraseña local. Revoca las sesiones al cambiar la contraseña.
+- Resend requiere `RESEND_API_KEY` y `CORREO_REMITENTE` habilitado. El envío ocurre en segundo plano dentro del proceso. Un 202 confirma recepción de la solicitud. Ante reinicio o `customer_mail_failed`, revisar el proveedor y solicitar un código nuevo. Evitar registrar cuerpos de solicitudes, códigos o tokens.
+- Para entrega, verificar `OSRM_BASE_URL`, `ROUTING_TIMEOUT_SECONDS`, coordenadas, cobertura, tarifas y stock de cada sucursal. Cotizar con `domicilio_id` para asignación por carretera y añadir `sucursal_id` para restringir la búsqueda. Validar distancia, envío y total antes de confirmar.

@@ -237,15 +237,16 @@ def enforce_registration_rate_limit(
         )
 
 
-def enforce_credential_rate_limit(request: Request, identifier: str, action: str, session_factory: SessionFactory) -> None:
+def enforce_credential_rate_limit(request: Request, identifier: str, action: str,
+                                  session_factory: SessionFactory, *, sending: bool = False) -> None:
     """Ventanas independientes por operación, origen y cuenta, incluso entre varios workers."""
     keys = (("ip", _client_ip(request), IP_LIMIT),
-            ("cuenta", identifier.strip().lower(), EMAIL_IP_LIMIT * 2))
+            ("cuenta", identifier.strip().lower(), 3 if sending else EMAIL_IP_LIMIT * 2))
     with _rate_limit_session(session_factory) as db:
         for kind, value, limit in keys:
             result = rate_limit_repository.record_attempt(
                 db, key=_rate_limit_key(category=f"{action}_{kind}", identifier=value),
-                limit=limit, window_seconds=WINDOW_SECONDS,
+                limit=limit, window_seconds=900 if sending else WINDOW_SECONDS,
             )
             if not result.allowed:
                 raise HTTPException(429, "Demasiados intentos. Intenta más tarde.",

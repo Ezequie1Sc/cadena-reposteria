@@ -405,3 +405,37 @@ def test_staff_lists_mobile_order_in_branch_scope(commerce, security_db):
     assert all(p["id"] != oid for p in other["pedidos"])
     assert r("GET", f"/movil/pedidos/{oid}", 5).status_code == 403
     assert r("GET", "/pedidos", 3).status_code == 403
+
+
+def test_osrm_delivery_auto_or_selected(commerce, security_db, monkeypatch):
+    import httpx
+    from app.core.config import settings
+    from app.modules.mobile.routing import OSRM
+
+    for bid in (1, 2):
+        expect(commerce("PUT", f"/administracion/sucursales/{bid}/reparto", 1, CONFIG))
+    aid = expect(commerce("POST", "/mis-domicilios", body=ADDRESS), 201)["id"]
+    monkeypatch.setattr(settings, "osrm_base_url", "https://routing.example.test")
+    calls = []
+
+    def route(request):
+        calls.append(request.url.path)
+        assert request.url.host == "routing.example.test"
+        lat = Decimal(request.url.path.split(",")[1].split(";")[0])
+        return httpx.Response(200, json={"code": "Ok", "routes": [{"distance": 3200 if lat == 1 else 1200}]})
+
+    with httpx.Client(transport=httpx.MockTransport(route)) as client:
+        monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: OSRM(client))
+        automatic = expect(make_quote(commerce, "DOMICILIO", domicilio_id=aid), 201)
+        assert automatic["sucursal_id"] == 2
+        assert Decimal(automatic["distancia_km"]) == Decimal("1.2")
+        assert Decimal(automatic["envio"]) == 20
+        selected = expect(make_quote(commerce, "DOMICILIO", domicilio_id=aid, sucursal_id=1), 201)
+        assert selected["sucursal_id"] == 1
+        assert Decimal(selected["distancia_km"]) == Decimal("3.2")
+        assert Decimal(selected["envio"]) == 30 and Decimal(selected["total"]) == 90
+        assert len(calls) == 3
+        security_db.get(Inventory, 1).cantidad = 0
+        security_db.commit()
+        assert make_quote(commerce, "DOMICILIO", domicilio_id=aid, sucursal_id=1).status_code == 409
+        assert len(calls) == 3

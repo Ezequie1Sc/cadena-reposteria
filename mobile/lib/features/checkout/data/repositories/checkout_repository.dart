@@ -51,7 +51,7 @@ class CheckoutRepository {
         'modalidad': modality,
         'metodo': paymentMethod,
         'productos': products,
-        if (modality == 'RECOGIDA' && branchId != null) 'sucursal_id': branchId,
+        if (branchId != null) 'sucursal_id': branchId,
         if (modality == 'DOMICILIO' && addressId != null)
           'domicilio_id': addressId,
       };

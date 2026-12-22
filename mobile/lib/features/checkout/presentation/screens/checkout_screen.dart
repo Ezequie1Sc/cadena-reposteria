@@ -69,6 +69,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   int? _selectedAddressId;
 
   Quotation? _quotation;
+  int? _deliveryBranch;
   bool _loadingQuote = false;
   bool _confirming = false;
   String? _quoteError;
@@ -143,11 +144,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               modality: _modality,
               paymentMethod: method,
               products: cart.toQuotePayload(),
-              branchId: _modality == 'RECOGIDA' ? branch?.id : null,
+              branchId: _modality == 'RECOGIDA' ? branch?.id : _deliveryBranch,
               addressId: _modality == 'DOMICILIO' ? _selectedAddressId : null,
             );
             if (q.modality == _modality &&
                 q.paymentMethod == method &&
+                (_modality != 'DOMICILIO' ||
+                    ((_deliveryBranch == null ||
+                            _deliveryBranch == q.branchId) &&
+                        (q.distanceKm ?? -1) >= 0)) &&
                 !q.isExpired) {
               offers[method] = q;
             } else if (q.isExpired) {
@@ -453,6 +458,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final selectedAddress =
         addresses.where((a) => a.id == _selectedAddressId).firstOrNull;
     final quote = _quotation;
+    final availableBranches =
+        ref.watch(branchesProvider).valueOrNull ?? const [];
+    final assigned =
+        availableBranches.where((b) => b.id == quote?.branchId).firstOrNull;
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -678,6 +687,35 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     },
                   ),
                 ),
+                if (homeDelivery && availableBranches.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  DropdownButton<int>(
+                    isExpanded: true,
+                    value: availableBranches
+                            .any((b) => b.active && b.id == _deliveryBranch)
+                        ? _deliveryBranch
+                        : 0,
+                    items: [
+                      const DropdownMenuItem(
+                        value: 0,
+                        child: Text('Sucursal más cercana disponible'),
+                      ),
+                      for (final b in availableBranches.where((b) => b.active))
+                        DropdownMenuItem(
+                          value: b.id,
+                          child: Text(b.name, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: _confirming
+                        ? null
+                        : (id) {
+                            setState(
+                              () => _deliveryBranch = id == 0 ? null : id,
+                            );
+                            _fetchQuotation();
+                          },
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.xl),
 
                 Text(
@@ -807,6 +845,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ),
                     ),
                 ] else if (quote != null) ...[
+                  if (homeDelivery && quote.distanceKm != null)
+                    Text(
+                      "${assigned?.name ?? 'Sucursal #${quote.branchId}'} · ${quote.distanceKm!.toStringAsFixed(2)} km por carretera",
+                    ),
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
