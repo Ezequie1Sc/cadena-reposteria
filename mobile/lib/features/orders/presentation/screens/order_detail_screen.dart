@@ -24,6 +24,7 @@ import '../../../notifications/presentation/providers/notifications_provider.dar
 import '../../../payments/data/commercial_payment.dart';
 import '../../../payments/data/financial_coordinator.dart';
 import '../providers/orders_provider.dart';
+import 'invoice_request_screen.dart';
 
 class OrderDetailScreen extends ConsumerStatefulWidget {
   const OrderDetailScreen({super.key, required this.orderId});
@@ -343,8 +344,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                               Expanded(
                                 child: Text(
                                   switch (order.paymentMethod) {
-                                    'MERCADO_PAGO' =>
-                                      'Tarjeta · Mercado Pago',
+                                    'MERCADO_PAGO' => 'Tarjeta · Mercado Pago',
                                     'CONTRA_ENTREGA' => 'Efectivo al recibir',
                                     'SPEI' => 'Transferencia SPEI',
                                     _ => 'Método de pago por confirmar'
@@ -477,8 +477,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                                   const SizedBox(width: AppSpacing.sm),
                                   Text(
                                     order.items[i].amount.format(),
-                                    style:
-                                        theme.textTheme.titleSmall?.copyWith(
+                                    style: theme.textTheme.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -567,6 +566,51 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                           extra: order.total.toApiDecimal(),
                         ),
                       ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+                    if (order.billing case final billing?) ...[
+                      if (billing.status == null)
+                        AppOutlinedButton(
+                          label: 'Solicitar factura',
+                          icon: LucideIcons.fileText,
+                          onPressed: () async {
+                            final account = ref.read(authProvider).profile?.id;
+                            if (account == null) return;
+                            final sent = await Navigator.of(context).push<bool>(
+                              MaterialPageRoute<bool>(
+                                builder: (_) => InvoiceRequestScreen(
+                                  accountId: account,
+                                  billing: billing,
+                                  orderId: order.orderId,
+                                ),
+                              ),
+                            );
+                            if (!context.mounted ||
+                                ref.read(authProvider).profile?.id != account) {
+                              return;
+                            }
+                            ref.invalidate(
+                              orderTrackingProvider(order.orderId),
+                            );
+                            if (sent == true) {
+                              AppToast.success(
+                                context,
+                                'Solicitud registrada',
+                                'Consulta el estado en este pedido.',
+                              );
+                            }
+                          },
+                        )
+                      else
+                        Text(
+                          switch (billing.status) {
+                            'EMITIDA' =>
+                              'Factura emitida. Contacta a la repostería para obtener los archivos fiscales.',
+                            'CANCELADA' => 'Solicitud de factura cancelada',
+                            _ => 'Factura pendiente de emisión',
+                          },
+                          style: theme.textTheme.titleSmall,
+                        ),
                       const SizedBox(height: AppSpacing.md),
                     ],
                     if (order.ticketId != null) ...[

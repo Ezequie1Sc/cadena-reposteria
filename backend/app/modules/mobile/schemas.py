@@ -166,7 +166,14 @@ class DeliveryEvent(BaseModel):
     created_at: datetime
 
 
+class OrderBilling(StrictModel):
+    venta_id: PositiveID
+    cliente_id: PositiveID
+    estado: Literal["PENDIENTE", "EMITIDA", "CANCELADA"] | None
+
+
 class Tracking(Offer):
+    facturacion: OrderBilling | None = None
     pedido_id: int
     folio: str
     estado: str

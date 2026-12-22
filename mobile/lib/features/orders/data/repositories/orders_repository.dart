@@ -60,6 +60,40 @@ class OrdersRepository {
     }
   }
 
+  Future<void> requestInvoice(
+    BillingInfo billing,
+    Map<String, String> fields,
+    String key,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        ApiEndpoints.invoices,
+        data: {
+          ...fields,
+          'venta_id': billing.saleId,
+          'cliente_id': billing.customerId,
+        },
+        options: Options(
+          headers: {'Idempotency-Key': key},
+          followRedirects: false,
+        ),
+      );
+      final data = response.data;
+      if (data?['venta_id'] != billing.saleId ||
+          data?['cliente_id'] != billing.customerId ||
+          data?['id'] is! int ||
+          !const {'PENDIENTE', 'EMITIDA', 'CANCELADA'}
+              .contains(data?['estado'])) {
+        throw const AppException(
+          type: AppErrorType.ambiguousCommercial,
+          message: 'No pudimos confirmar la solicitud. Actualiza tu pedido.',
+        );
+      }
+    } on DioException catch (e) {
+      throw ErrorInterceptor.mapDioError(e);
+    }
+  }
+
   Future<TicketRecord> getTicket(int ticketId) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(

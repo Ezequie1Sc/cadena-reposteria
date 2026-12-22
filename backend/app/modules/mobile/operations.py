@@ -6,6 +6,7 @@ from app.modules.employees.model import Employee
 from app.modules.users.model import User
 from app.modules.orders.model import Order
 from app.modules.sales.model import Sale
+from app.modules.invoices.repository import order_billing
 from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.tickets.model import Ticket
 from app.modules.pos.model import ledger
@@ -279,6 +280,7 @@ def tracking(db, oid, actor, courier=False):
         "folio": order.numero_pedido,
         "estado": row["fase"],
         "estado_pago": payment or "SIN_PAGO",
+        "facturacion": order_billing(db, sale, order) if actor.rol_id == RoleID.CLIENTE else None,
         "ticket_id": db.scalar(select(Ticket.id).where(Ticket.venta_id == sale.id)),
         "historial": events,
         "cambio": row["cambio"],

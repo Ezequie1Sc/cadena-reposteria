@@ -1266,3 +1266,50 @@ test('POS clientes, pausa con respuesta perdida, edición y cobro único', async
     efectivo_recibido: '90.00', edicion: { cliente_id: 10, productos: [{ producto_id: 1, cantidad: 3 }] },
   });
 });
+
+test('Facturación móvil muestra al administrador los datos de la solicitud y sus acciones', async (t) => {
+  const invoice = {
+    id: 18, venta_id: 22, cliente_id: 10, tipo_persona: 'FISICA', rfc: 'XAXX010101000',
+    razon_social: 'Receptor de prueba', regimen_fiscal: '616', codigo_postal_fiscal: '24000',
+    direccion_fiscal: 'Calle de prueba 1', uso_cfdi: 'G03', email_fiscal: 'customer@example.com',
+    estado: 'PENDIENTE', created_at: '2026-10-02T12:00:00Z',
+  };
+  const { page, calls } = await setup(t, 1, ({ path }) => {
+    if (path === '/facturas') return { json: [invoice] };
+    if (path === '/facturas/18') return { json: invoice };
+    if (path === '/facturas/18/historial') return { json: [] };
+  });
+  await login(page);
+  await nav(page, 'Facturas');
+  await page.getByRole('button', { name: /Ver detalle de/ }).first().click();
+  await visible(page.getByText(invoice.email_fiscal));
+  await visible(page.getByText(invoice.direccion_fiscal));
+  await visible(page.getByRole('button', { name: 'Cancelar solicitud' }));
+  assert.equal(await page.getByRole('button', { name: 'Enviar aviso de factura' }).count(), 0);
+  await page.getByRole('button', { name: 'Registrar emisión externa' }).click();
+  await visible(page.getByText('UUID del documento externo', { exact: false }));
+  assert.equal(calls.filter((c) => c.path.startsWith('/facturas') && c.method !== 'GET').length, 0);
+});
+
+test('Facturación móvil permite reintentar únicamente el aviso pendiente', async (t) => {
+  const invoice = {
+    id: 20, venta_id: 12, cliente_id: 10, estado: 'EMITIDA', aviso_enviado: false,
+    razon_social: 'Receptor de prueba', email_fiscal: 'customer@example.com',
+  };
+  const { page, calls } = await setup(t, 1, ({ path }) => {
+    if (path === '/facturas') return { json: [invoice] };
+    if (path === '/facturas/20') return { json: invoice };
+    if (path === '/facturas/20/historial') return { json: [] };
+    if (path === '/facturas/20/notificar') {
+      invoice.aviso_enviado = true;
+      return { json: invoice };
+    }
+  });
+  await login(page);
+  await nav(page, 'Facturas');
+  await page.getByRole('button', { name: /Ver detalle de/ }).first().click();
+  await page.getByRole('button', { name: 'Enviar aviso de factura' }).click();
+  await visible(page.getByText('Aviso de disponibilidad aceptado por Resend.'));
+  assert.equal(calls.filter((c) => c.path === '/facturas/20/notificar').length, 1);
+  assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0);
+});
