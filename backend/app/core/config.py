@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     mercado_pago_native_payments_enabled: bool = False
     mercado_pago_saved_cards_enabled: bool = False
 
+    # Vinculación del propietario, aislada de los perfiles de cobro
+    mp_oauth_owner_id: int | None = Field(None, gt=0)
+    mp_oauth_client_id: int | None = Field(None, gt=0)
+    mp_oauth_client_secret: SecretStr | None = Field(None, repr=False)
+    mp_oauth_redirect_uri: str | None = None
+    mp_oauth_encryption_key: SecretStr | None = Field(None, repr=False)
+
     # Perfil Checkout Pro explícito (V3.6.2)
     mp_pro_access_token: SecretStr | None = Field(None, repr=False)
     mp_pro_public_key: str | None = Field(None, repr=False)

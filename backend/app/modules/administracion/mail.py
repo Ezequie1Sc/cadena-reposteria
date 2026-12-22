@@ -13,6 +13,10 @@ from .common import execute, row
 from .email_templates import render_email
 
 
+def private_cipher(key: str) -> Fernet:
+    return Fernet(key.encode())
+
+
 def cipher():
     if not settings.correo_clave_cifrado:
         raise HTTPException(
@@ -20,9 +24,7 @@ def cipher():
             "Falta configurar el cifrado de correo",
         )
 
-    return Fernet(
-        settings.correo_clave_cifrado.encode()
-    )
+    return private_cipher(settings.correo_clave_cifrado)
 
 
 def portal():

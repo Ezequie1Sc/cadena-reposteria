@@ -176,6 +176,7 @@ if settings.administracion_habilitada:
     from app.modules.administracion import (
         catalog,
         company,
+        mp_oauth,
         images,
     )
 
@@ -188,6 +189,7 @@ if settings.administracion_habilitada:
     for administrative_router in (
         catalog.router,
         company.router,
+        mp_oauth.router,
         images.router,
     ):
         app.include_router(administrative_router, dependencies=catalog_access)

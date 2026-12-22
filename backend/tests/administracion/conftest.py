@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.core.errors import register_error_handlers
 from app.core.jwt import create_access_token
 from app.db.session import Base, get_db
-from app.modules.administracion import catalog, company, images
+from app.modules.administracion import catalog, company, images, mp_oauth
 from app.modules.administracion.upload_limit import UploadLimit
 from app.modules.staff.routes import router as staff
 from app.modules.inventory.routes import router as inventory
@@ -149,6 +149,7 @@ def api(factory, monkeypatch):
     for r in (
         catalog.router,
         company.router,
+        mp_oauth.router,
         images.router,
         staff,
         users,
