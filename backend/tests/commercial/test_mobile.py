@@ -439,3 +439,45 @@ def test_osrm_delivery_auto_or_selected(commerce, security_db, monkeypatch):
         security_db.commit()
         assert make_quote(commerce, "DOMICILIO", domicilio_id=aid, sucursal_id=1).status_code == 409
         assert len(calls) == 3
+
+
+def test_mobile_invoice_visibility_and_duplicate_control(commerce, security_db):
+    from app.modules.invoices.model import Invoice
+    from app.modules.payments.model import Payment
+    from app.modules.sales.model import Sale
+    from .test_workflows import invoice_data
+
+    r = commerce
+    quote_id = expect(make_quote(r, sucursal_id=1), 201)["cotizacion_id"]
+    oid = expect(r("POST", "/movil/checkout", body={"cotizacion_id": quote_id},
+                   key="invoice-checkout"), 201)["pedido_id"]
+    path = f"/movil/pedidos/{oid}"
+    assert expect(r("GET", path))["facturacion"] is None
+    sale = security_db.scalar(select(Sale).where(Sale.pedido_id == oid))
+    data = invoice_data(sale.id)
+    assert r("POST", "/facturas", body=data, key="invoice-unpaid").status_code == 409
+    pay = expect(r("POST", "/pagos", body=dict(pedido_id=oid, metodo="SPEI", monto="60",
+                 referencia="Pago de prueba"), key="invoice-payment"), 201)
+    expect(r("PATCH", f"/pagos/{pay['id']}/estado", 2, dict(estado="APROBADO", motivo="Verificado")))
+    assert r("GET", path, 4).status_code == 404
+    assert expect(r("GET", path, 1))["facturacion"] is None
+    assert expect(r("GET", path))["facturacion"] == dict(venta_id=sale.id, cliente_id=10, estado=None)
+    assert r("POST", "/facturas", 4, data, "invoice-foreign").status_code == 403
+    assert r("POST", "/facturas", 3, dict(data, cliente_id=11), "invoice-forged").status_code == 403
+    request = expect(r("POST", "/facturas", 3, data, "invoice-first"), 201)
+    assert request["uuid"] is None and request["estado"] == "PENDIENTE"
+    assert expect(r("POST", "/facturas", 3, data, "invoice-first"), 201)["id"] == request["id"]
+    assert r("POST", "/facturas", 3, data, "invoice-second").status_code == 409
+    assert len(security_db.scalars(select(Invoice)).all()) == 1
+    summary = expect(r("GET", path))["facturacion"]
+    assert set(summary) == {"estado", "venta_id", "cliente_id"} and summary["estado"] == "PENDIENTE"
+    detail = f"/facturas/{request['id']}"
+    assert r("GET", detail, 4).status_code == 403
+    assert expect(r("GET", "/facturas", 4)) == []
+    assert expect(r("GET", "/facturas?estado=PENDIENTE", 1))[0]["email_fiscal"] == data["email_fiscal"]
+    assert r("POST", detail + "/notificar", 3).status_code == 403
+    assert r("POST", detail + "/notificar", 1).status_code == 409
+    expect(r("PATCH", detail + "/estado", 1, dict(estado="CANCELADA", motivo="A petición del cliente")))
+    assert expect(r("GET", path))["facturacion"]["estado"] == "CANCELADA"
+    assert security_db.get(Payment, pay["id"]).estado == "APROBADO"
+    assert security_db.get(Inventory, 1).cantidad == 18

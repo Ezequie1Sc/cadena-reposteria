@@ -15,7 +15,7 @@ class InvoiceCreate(StrictModel):
     regimen_fiscal: str = Field(pattern=r"^[0-9]{3}$")
     tipo_persona: Literal["FISICA", "MORAL"]
     direccion_fiscal: str = Field(min_length=5, max_length=500)
-    email_fiscal: EmailStr
+    email_fiscal: EmailStr = Field(max_length=254)
 
     @model_validator(mode="after")
     def rfc_length(self):
@@ -34,6 +34,8 @@ class InvoiceTransition(StrictModel):
 
     @model_validator(mode="after")
     def evidence(self):
+        if self.uuid is not None and not self.uuid.int:
+            raise ValueError("Se requiere el UUID del documento externo")
         if self.estado == "EMITIDA" and not all(
             (self.uuid, self.proveedor, self.referencia_proveedor, self.fecha_emision)
         ):
@@ -66,3 +68,4 @@ class InvoiceResponse(ORMModel):
     tipo_persona: str | None
     direccion_fiscal: str | None
     email_fiscal: str | None
+    aviso_enviado: bool | None = None

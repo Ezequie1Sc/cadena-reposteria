@@ -643,6 +643,19 @@ export class CommercePage {
     );
   }
 
+  async retryInvoiceNotice(row: Entry) {
+    if (!this.auth.isAdmin() || this.processing() || row.estado !== 'EMITIDA' || row.aviso_enviado !== false) return;
+    this.processing.set(true);
+    try {
+      await this.service.api.post<Entry>('/facturas/' + row.id + '/notificar', {});
+      this.toast.show('success', 'Aviso aceptado por Resend', 'Factura de la venta #' + row.venta_id);
+    } catch (error) {
+      this.toast.show('error', 'Aviso pendiente', errorMessage(error));
+    } finally {
+      this.processing.set(false);
+    }
+  }
+
   invoiceState(state: string) {
     this.task.set(
       transition(
@@ -652,7 +665,7 @@ export class CommercePage {
           ? 'Registrar emisión externa'
           : 'Cancelar solicitud',
         state === 'EMITIDA'
-          ? 'Acredita el documento fiscal emitido por el proveedor externo.'
+          ? 'Registra únicamente un documento ya emitido por el proveedor externo. Se enviará un aviso al correo fiscal.'
           : 'Se cerrará la solicitud fiscal y se conservará su historial.',
         state === 'CANCELADA',
       ),

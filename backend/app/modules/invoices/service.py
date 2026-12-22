@@ -3,10 +3,9 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from app.modules.invoices.model import Invoice
 from app.modules.invoices.schemas import InvoiceResponse
-from app.modules.invoices.repository import get_invoice
+from app.modules.invoices.repository import eligible, get_invoice
 from app.modules.sales.repository import get_sale
 from app.modules.customers.model import Customer
-from app.modules.payments.model import Payment
 from app.shared.commerce import (
     atomic,
     record,
@@ -24,11 +23,7 @@ def create_invoice(db, actor, data, key):
     if prior:
         return InvoiceResponse.model_validate(get_invoice(db, actor, prior)[0])
     sale = get_sale(db, actor, data.venta_id, lock=True)
-    if sale.estado != "CONFIRMADA" or not db.scalar(
-        select(Payment.id).where(
-            Payment.venta_id == sale.id, Payment.estado == "APROBADO"
-        )
-    ):
+    if not eligible(db, sale, lock=True):
         raise HTTPException(409, "Se requiere venta pagada")
     if sale.cliente_id is not None and sale.cliente_id != data.cliente_id:
         raise HTTPException(403, "Cliente distinto al de la venta")
@@ -67,8 +62,8 @@ def transition_invoice(db, actor, invoice_id, data):
     if invoice.estado == "CANCELADA" or invoice.estado == data.estado:
         raise HTTPException(409, "Transición no permitida")
     if data.estado == "EMITIDA":
-        if sale.estado != "CONFIRMADA":
-            raise HTTPException(409, "Venta no confirmada")
+        if invoice.cliente_id != sale.cliente_id or not eligible(db, sale, lock=True):
+            raise HTTPException(409, "Verifica cliente, pedido y pago de la venta")
         if data.fecha_emision > utcnow():
             raise HTTPException(422, "Fecha de emisión futura")
         invoice.uuid = data.uuid

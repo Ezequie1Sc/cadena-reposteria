@@ -59,6 +59,7 @@ export interface Entry {
   tipo_persona?: string;
   direccion_fiscal?: string;
   email_fiscal?: string;
+  aviso_enviado?: boolean | null;
   regimen_fiscal?: string;
   codigo_postal_fiscal?: string;
   referencia_proveedor?: string | null;

@@ -543,6 +543,16 @@
           }
 
           @case ('facturas') {
+            @if (auth.isAdmin() && row.estado === 'EMITIDA' && row.email_fiscal) {
+              @if (row.aviso_enviado === true) {
+                <p role="status">Aviso de disponibilidad aceptado por Resend.</p>
+              } @else if (row.aviso_enviado === false) {
+                <p role="status">Emisión registrada. Falta confirmar el aviso al correo fiscal.</p>
+                <button class="btn" [disabled]="processing()" (click)="retryInvoiceNotice(row)">
+                  {{ processing() ? 'Enviando aviso…' : 'Enviar aviso de factura' }}
+                </button>
+              }
+            }
             @if (
               auth.isAdmin() &&
               row.estado === 'PENDIENTE'
