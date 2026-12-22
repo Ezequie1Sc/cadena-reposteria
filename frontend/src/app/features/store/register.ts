@@ -43,6 +43,7 @@ import { DgBadge } from '../../shared/ui/badge';
 import { PosStepperComponent } from '../../shared/ui/pos-stepper';
 
 interface Basket {
+  cliente_id?: number;
   productos: {
     producto_id: number;
     cantidad: number;
@@ -53,6 +54,8 @@ interface Charge {
   sesion_id: number;
   compra?: Basket;
   carrito_id?: number;
+  edicion?: Basket;
+  total_esperado?: string;
   metodo: string;
   efectivo_recibido?: string;
   referencia?: string;
@@ -75,7 +78,19 @@ interface Intent {
   quotedTotal?: string;
 }
 
+interface PauseIntent {
+  key: string;
+  previous: number | null;
+  body: Basket;
+}
+
+interface CartDetail extends Held {
+  catalogo: Item[];
+  cliente: Named | null;
+}
+
 interface Held {
+  estado: string;
   id: number;
   contenido: Basket;
 }
@@ -196,6 +211,46 @@ export class RegisterPage extends StorePage {
   readonly heldId = signal<number | null>(null);
   readonly heldVisible = signal(false);
   heldOffset = 0;
+  readonly saving = signal<PauseIntent | null>(null);
+  readonly customer = signal<Named | null>(null);
+  readonly customerMissing = signal(false);
+  readonly matches = signal<Named[]>([]);
+  readonly searching = signal(false);
+  readonly searchError = signal('');
+  readonly customerTerm = signal('');
+  private customerSearch = new Subject<string>();
+  readonly cartInvalid = computed(() =>
+    !this.lines().length || this.customerMissing() ||
+    this.lines().some(({ p, n }) => n > p.cantidad),
+  );
+
+  search(term: string) {
+    this.customerTerm.set(term);
+    this.matches.set([]);
+    this.searchError.set('');
+    this.searching.set(term.trim().length >= 2);
+    this.customerSearch.next(term.trim());
+  }
+
+  selectCustomer(person: Named | null) {
+    this.customer.set(person);
+    this.customerMissing.set(false);
+    this.search('');
+  }
+
+  private basket(): Basket {
+    const customer = this.customer();
+    return {
+      productos: this.lines().map(({ p, n }) => ({ producto_id: p.id, cantidad: n })),
+      ...(customer ? { cliente_id: customer.id } : {}),
+    };
+  }
+
+  private resetTender() {
+    this.tender.set(emptyTenderState());
+    this.reference = '';
+    this.verified = false;
+  }
 
   // ========================================
   // FOTOGRAFÍAS Y FILTROS
@@ -219,6 +274,23 @@ export class RegisterPage extends StorePage {
 
   constructor() {
     super();
+
+    this.customerSearch.pipe(
+      switchMap((q) => {
+        const shift = this.shift();
+        if (q.length < 2 || !shift) return of({ items: [] as Named[], error: '' });
+        return timer(250).pipe(
+          switchMap(() => this.api.read$<Named[]>('/pos/sesiones/' + shift.id + '/clientes', { q })),
+          map((items) => ({ items, error: '' })),
+          catchError((e) => of({ items: [] as Named[], error: errorMessage(e) })),
+        );
+      }),
+      takeUntilDestroyed(),
+    ).subscribe(({ items, error }) => {
+      this.matches.set(items);
+      this.searchError.set(error);
+      this.searching.set(false);
+    });
 
     this.filters
       .pipe(
@@ -326,6 +398,19 @@ export class RegisterPage extends StorePage {
       ]);
 
       this.shift.set(shift);
+      if (shift && !this.pending()) {
+        try {
+          const raw = sessionStorage.getItem(this.pauseKey);
+          if (raw) {
+            const pause: PauseIntent = JSON.parse(raw);
+            if (!pause.key || !pause.body?.productos?.length ||
+                (pause.previous !== null && !Number.isSafeInteger(pause.previous))) throw Error();
+            this.saving.set(pause);
+          }
+        } catch {
+          this.blocked.set(true);
+        }
+      }
       this.categories.set(categories);
       this.methods.set(
         methods.filter((method) =>
@@ -368,14 +453,19 @@ export class RegisterPage extends StorePage {
       this.pending() ||
       this.busy() ||
       this.paying() ||
-      this.heldId() ||
+      this.saving() ||
       this.blocked()
     ) {
       return;
     }
 
     const quantity = this.qty(product.id) + step;
-    if (quantity < 0 || quantity > product.cantidad) return;
+    if (quantity < 0 || (step > 0 && quantity > product.cantidad)) return;
+    if (this.qty(product.id) === 0 && this.lines().length >= 100) {
+      this.error.set('La venta admite hasta 100 productos distintos.');
+      return;
+    }
+    this.resetTender();
 
     this.lines.update((lines) => {
       if (!quantity) return lines.filter((line) => line.p.id !== product.id);
@@ -419,7 +509,7 @@ export class RegisterPage extends StorePage {
   valid() {
     return (
       !!this.shift() &&
-      this.lines().length > 0 &&
+      !this.cartInvalid() && !this.saving() &&
       this.methods().some((method) => method.codigo === this.method) &&
       (this.method === 'EFECTIVO'
         ? this.tenderSummary().valid && this.tenderSummary().sufficient
@@ -493,6 +583,7 @@ export class RegisterPage extends StorePage {
   }
 
   async charge() {
+    if (this.confirmed() || this.ticket() || this.saving()) return;
     if (this.pending() ? !this.canRecover() : this.blocked() || !this.valid()) return;
 
     await this.run(async () => {
@@ -503,15 +594,9 @@ export class RegisterPage extends StorePage {
         body: {
           sesion_id: this.shift()!.id,
           ...(this.heldId()
-            ? { carrito_id: this.heldId()! }
-            : {
-                compra: {
-                  productos: this.lines().map((line) => ({
-                    producto_id: line.p.id,
-                    cantidad: line.n,
-                  })),
-                },
-              }),
+            ? { carrito_id: this.heldId()!, edicion: this.basket(),
+                total_esperado: formatCentsValue(this.total()) }
+            : { compra: this.basket() }),
           metodo: this.method,
           ...(this.method === 'EFECTIVO'
             ? { efectivo_recibido: cashPayload }
@@ -530,6 +615,7 @@ export class RegisterPage extends StorePage {
         );
         sessionStorage.removeItem(this.key);
         this.pending.set(null);
+        this.held.set([]);
         this.confirmed.set(receipt);
         this.successTimer = setTimeout(() => {
           this.ticket.set(receipt);
@@ -548,6 +634,10 @@ export class RegisterPage extends StorePage {
           this.paying.set(false);
           this.lines.set([]);
           this.heldId.set(null);
+          this.selectCustomer(null);
+          this.resetTender();
+          this.held.set([]);
+          this.heldVisible.set(false);
           this.rejected.set(true);
           this.filter(0, 0);
         }
@@ -585,84 +675,67 @@ export class RegisterPage extends StorePage {
     return this.run(() => this.loadHeld(offset));
   }
 
+  private get pauseKey() {
+    return this.key + '.pause.' + this.shift()!.id;
+  }
+
   hold() {
-    if (
-      !this.shift() ||
-      this.heldId() ||
-      !this.lines().length ||
-      this.pending() ||
-      this.blocked() ||
-      this.paying()
-    ) {
-      return;
-    }
+    if (!this.shift() || this.pending() || this.blocked() || this.paying() ||
+        (!this.saving() && this.cartInvalid())) return;
 
     return this.run(async () => {
-      await this.api.post(this.cartPath, {
-        productos: this.lines().map((line) => ({
-          producto_id: line.p.id,
-          cantidad: line.n,
-        })),
-      });
+      const intent = this.saving() ?? {
+        key: crypto.randomUUID(), previous: this.heldId(), body: this.basket(),
+      };
+      sessionStorage.setItem(this.pauseKey, JSON.stringify(intent));
+      this.saving.set(intent);
+      const path = this.cartPath + (intent.previous ? '/' + intent.previous + '/pausar' : '');
+      let saved: Held;
+      try {
+        saved = await this.api.post<Held>(path, intent.body, intent.key);
+      } catch (error) {
+        if (error instanceof HttpErrorResponse &&
+            [400, 404, 409, 422].includes(error.status) &&
+            !/idempoten|clave/i.test(String(error.error?.detail))) {
+          sessionStorage.removeItem(this.pauseKey);
+          this.saving.set(null);
+        }
+        throw error;
+      }
+      sessionStorage.removeItem(this.pauseKey);
+      this.saving.set(null);
+      this.heldId.set(null);
       this.lines.set([]);
-      this.tender.set(emptyTenderState());
-      this.reference = '';
-      this.verified = false;
-      this.notice.set(
-        'Venta pausada correctamente. Puedes atender a otro cliente.',
-      );
+      this.selectCustomer(null);
+      this.resetTender();
+      this.notice.set(saved.estado === 'EN_ESPERA'
+        ? 'Venta pausada correctamente. Puedes atender a otro cliente.'
+        : 'Esta venta ya no está en espera. Consulta las ventas de caja.');
       await this.loadHeld();
     });
   }
 
   resume(cart: Held) {
-    if (
-      !this.shift() ||
-      this.lines().length ||
-      this.pending() ||
-      this.blocked() ||
-      this.paying()
-    ) {
-      return;
-    }
+    if (!this.shift() || this.lines().length || this.heldId() || this.saving() ||
+        this.pending() || this.blocked() || this.paying()) return;
 
     return this.run(async () => {
-      const fresh = await this.api.get<Held>(this.cartPath + '/' + cart.id);
-      const lines = await Promise.all(
-        fresh.contenido.productos.map(async (line) => {
-          const product = await this.api.get<
-            Item & { imagen_url?: string | null }
-          >('/productos/' + line.producto_id);
-          const candidates = await this.api.get<Item[]>('/pos/catalogo', {
-            q: product.sku,
-            agotados: false,
-            limit: 100,
-          });
-          const item = candidates.find(
-            (candidate) => candidate.id === line.producto_id,
-          );
-          if (!item || item.cantidad < line.cantidad) {
-            throw Error('Existencias insuficientes para recuperar la venta.');
-          }
-          if (product.imagen_url?.startsWith('https://')) {
-            this.images.update((previous) => ({
-              ...previous,
-              [product.id]: product.imagen_url!,
-            }));
-          }
-          return { p: item, n: line.cantidad };
-        }),
-      );
-
+      const fresh = await this.api.get<CartDetail>(this.cartPath + '/' + cart.id);
+      const items = new Map(fresh.catalogo.map((item) => [item.id, item]));
+      const lines = fresh.contenido.productos.map(({ producto_id, cantidad }) => ({
+        p: items.get(producto_id) ?? {
+          id: producto_id, nombre: 'Producto no disponible #' + producto_id,
+          cantidad: 0, precio: '0', sku: '', categoria_id: 0,
+        },
+        n: cantidad,
+      }));
+      this.selectCustomer(fresh.cliente);
+      this.customerMissing.set(!!fresh.contenido.cliente_id && !fresh.cliente);
       this.lines.set(lines);
       this.heldId.set(cart.id);
       this.heldVisible.set(false);
-      this.tender.set(emptyTenderState());
-      this.reference = '';
-      this.verified = false;
-      this.notice.set(
-        'Venta recuperada con los precios y existencias actuales.',
-      );
+      this.resetTender();
+      this.notice.set('Venta recuperada con los precios y existencias actuales.');
     });
   }
 
@@ -690,24 +763,22 @@ export class RegisterPage extends StorePage {
     if (this.busy() || this.pending() || this.paying() || !this.heldId()) {
       return;
     }
+    this.selectCustomer(null);
     this.heldId.set(null);
     this.lines.set([]);
-    this.tender.set(emptyTenderState());
-    this.reference = '';
-    this.verified = false;
-    this.notice.set('La venta sigue pausada. Puedes recuperarla más tarde.');
+    this.resetTender();
+    this.notice.set('La venta original sigue pausada sin cambios.');
   }
 
   next() {
     if (this.busy() || this.pending() || this.blocked()) return;
+    this.selectCustomer(null);
     this.heldId.set(null);
     this.heldVisible.set(false);
     this.notice.set('');
     this.ticket.set(null);
     this.lines.set([]);
-    this.tender.set(emptyTenderState());
-    this.reference = '';
-    this.verified = false;
+    this.resetTender();
     this.paying.set(false);
     void this.reload();
   }

@@ -1201,3 +1201,68 @@ test('OAuth MP renueva acceso sin entregar tokens al navegador', async (t) => {
   await visible(page.getByText('Conectado', { exact: true }));
   assert.deepEqual(JSON.parse(calls.find((c) => c.path === root + '/renovar').body), { version: 3 });
 });
+
+test('POS clientes, pausa con respuesta perdida, edición y cobro único', async (t) => {
+  const base = '/pos/sesiones/1/carritos';
+  const customer = { id: 10, nombre: 'Ana Pérez' };
+  const item = { id: 1, nombre: 'Pastel', sku: 'TEST-1', precio: '30.00', cantidad: 8, categoria_id: 1 };
+  let held;
+  let lost = true;
+  const { page, calls } = await setup(t, 2, ({ path, req }) => {
+    if (path === '/pos/sesiones/activa') return { json: { id: 1 } };
+    if (path === '/pos/categorias') return { json: [] };
+    if (path === '/pagos/metodos') return { json: [{ id: 1, codigo: 'EFECTIVO', nombre: 'Efectivo' }] };
+    if (path === '/pos/catalogo') return { json: [item] };
+    if (path === '/pos/sesiones/1/clientes') return { json: [customer] };
+    if (path === base && req.method() === 'GET') return { json: held ? [held] : [] };
+    if (path === base || path === base + '/1/pausar') {
+      held = { id: path === base ? 1 : 2, contenido: req.postDataJSON(), estado: 'EN_ESPERA' };
+      if (lost) {
+        lost = false;
+        return { status: 503, json: { detail: 'Respuesta perdida' } };
+      }
+      return { status: 201, json: held };
+    }
+    if (path === base + '/' + held?.id)
+      return { json: { ...held, cliente: customer, catalogo: [item] } };
+    if (path === '/pos/checkout') return { status: 201, json: {
+      id: 9, numero_ticket: 'T-9', cambio: '0.00', efectivo_recibido: '90.00',
+      venta: { total: '90.00', detalles: [] }, pagos: [{ id: 2, metodo_pago_id: 1, estado: 'APROBADO' }],
+      metodos: { 1: 'Efectivo' },
+    } };
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await login(page);
+  await button('Agregar Pastel').click();
+  await page.getByPlaceholder('Nombre, teléfono o correo').fill('Ana');
+  await button('Seleccionar Ana Pérez #10').click();
+  await button('Pausar venta').click();
+  await visible(button('Recuperar guardado'));
+  await page.reload();
+  await login(page);
+  await button('Recuperar guardado').click();
+  await visible(button('Recuperar'));
+  const pauses = calls.filter((c) => c.path === base && c.method === 'POST');
+  assert.equal(pauses.length, 2);
+  assert.ok(pauses[0].headers['idempotency-key']);
+  assert.equal(pauses[0].headers['idempotency-key'], pauses[1].headers['idempotency-key']);
+  assert.equal(pauses[0].body, pauses[1].body);
+  assert.equal(held.contenido.cliente_id, 10);
+  await button('Recuperar').click();
+  await visible(button('Quitar cliente'));
+  await page.locator('.stepper').getByRole('button', { name: 'Agregar Pastel' }).click();
+  await button('Guardar y pausar').click();
+  await button('Recuperar').click();
+  await page.locator('.stepper').getByRole('button', { name: 'Agregar Pastel' }).click();
+  await page.getByRole('button', { name: /^Cobrar/ }).click();
+  await visible(page.getByText('Ana Pérez', { exact: true }));
+  await page.getByRole('button', { name: /Importe exacto/ }).click();
+  await page.getByRole('button', { name: /Confirmar cobro/ }).evaluate((el) => { el.click(); el.click(); });
+  await visible(page.getByText('Ticket T-9'));
+  const charges = calls.filter((c) => c.path === '/pos/checkout');
+  assert.equal(charges.length, 1);
+  assert.deepEqual(JSON.parse(charges[0].body), {
+    sesion_id: 1, carrito_id: 2, total_esperado: '90.00', metodo: 'EFECTIVO',
+    efectivo_recibido: '90.00', edicion: { cliente_id: 10, productos: [{ producto_id: 1, cantidad: 3 }] },
+  });
+});

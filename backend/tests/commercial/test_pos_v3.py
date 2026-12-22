@@ -245,3 +245,64 @@ def test_multiples_pagos_no_multiplican_venta(
     security_db.commit()
     row = security_client.get("/reportes/canales", headers=headers(1)).json()["FISICA"]
     assert Decimal(row["productos"]) == Decimal(row["neto"]) == 30
+
+
+def test_customer_lookup_and_counter_sale(security_client, security_db, headers, counter):
+    from app.modules.customers.model import Customer
+
+    c = security_client
+    path = f"/pos/sesiones/{counter}/clientes"
+    person = security_db.get(Customer, 10)
+    person.telefono = "9991234567"
+    security_db.commit()
+    for term in ("999123", "user3@", "Cliente Prueba"):
+        response = c.get(path, params={"q": term}, headers=headers(2))
+        assert response.status_code == 200, response.text
+        assert response.json()[0] == {"id": 10, "nombre": "Cliente Prueba"}
+    assert c.get(path+"?q=Prueba", headers=headers(5)).status_code == 404
+    assert c.get(path+"?q=Prueba", headers=headers(3)).status_code == 403
+    basket = {"cliente_id": 10, "productos": [{"producto_id": 1, "cantidad": 1}]}
+    assert charge(c, headers, counter, compra=basket).status_code == 201
+    assert security_db.scalar(select(Sale.cliente_id)) == 10
+    person.activo = False
+    security_db.commit()
+    assert c.get(path+"?q=user3", headers=headers(2)).json() == []
+    assert charge(c, headers, counter, key="otro-cliente", compra=basket).status_code == 409
+
+
+def test_edited_cart_is_single_use(security_client, security_db, headers, counter):
+    from app.modules.tickets.model import Ticket
+    from app.modules.inventory.model import InventoryMovement
+
+    c = security_client
+    path = f"/pos/sesiones/{counter}/carritos"
+    basket = {"cliente_id": 10, "productos": [{"producto_id": 1, "cantidad": 1}]}
+    h = {**headers(2), "Idempotency-Key": "pausar-unico"}
+    saved = c.post(path, headers=h, json=basket)
+    assert saved.status_code == 201, saved.text
+    cid = saved.json()["id"]
+    assert c.post(path, headers=h, json=basket).json()["id"] == cid
+    assert c.post(path, headers=h, json=dict(basket, cliente_id=None)).status_code == 409
+    detail = c.get(f"{path}/{cid}", headers=headers(2)).json()
+    assert detail["cliente"]["id"] == 10 and detail["catalogo"][0]["cantidad"] == 20
+    update = f"{path}/{cid}/pausar"
+    h["Idempotency-Key"] = "actualizar-unico"
+    basket["productos"][0]["cantidad"] = 2
+    newer = c.post(update, headers=h, json=basket).json()["id"]
+    assert c.post(update, headers=h, json=basket).json()["id"] == newer
+    assert len(c.get(path, headers=headers(2)).json()) == 1
+    assert charge(c, headers, counter, compra=None, carrito_id=cid).status_code == 409
+    assert security_db.get(Inventory, 1).cantidad == 20
+    basket["productos"][0]["cantidad"] = 3
+    edit = dict(compra=None, carrito_id=newer, edicion=basket, total_esperado="90.00")
+    assert charge(c, headers, counter, **dict(edit, total_esperado="80")).status_code == 409
+    assert security_db.get(Inventory, 1).cantidad == 20
+    paid = charge(c, headers, counter, **edit)
+    assert paid.status_code == 201, paid.text
+    assert charge(c, headers, counter, **edit).json()["id"] == paid.json()["id"]
+    assert charge(c, headers, counter, key="otro-intento", **edit).status_code == 409
+    assert c.get(path, headers=headers(2)).json() == []
+    assert security_db.get(Inventory, 1).cantidad == 17
+    assert security_db.scalar(select(Sale.cliente_id)) == 10
+    for table in (Sale, Ticket, InventoryMovement, ledger):
+        assert security_db.scalar(select(func.count()).select_from(table)) == 1

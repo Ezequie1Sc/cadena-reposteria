@@ -77,6 +77,8 @@ class Checkout(StrictModel):
     sesion_id: PositiveID
     carrito_id: PositiveID | None = None
     compra: Basket | None = None
+    edicion: Basket | None = None
+    total_esperado: Money | None = None
     metodo: Literal["EFECTIVO", "TARJETA", "SPEI"]
     efectivo_recibido: Money | None = None
     referencia: str | None = Field(None, min_length=3, max_length=255)
@@ -86,6 +88,8 @@ class Checkout(StrictModel):
     def consistent(self):
         if (self.carrito_id is None) == (self.compra is None):
             raise ValueError("Indica compra o carrito_id")
+        if self.edicion and (not self.carrito_id or self.total_esperado is None):
+            raise ValueError("Editar requiere carrito_id y total_esperado")
         if self.metodo == "EFECTIVO":
             if self.efectivo_recibido is None or self.verificado or self.referencia:
                 raise ValueError("En efectivo indica únicamente efectivo_recibido")
@@ -188,6 +192,16 @@ class CatalogItem(CategoryOut):
     codigo_barras: str | None
     categoria_id: int
     cantidad: int
+
+
+class PosCustomer(BaseModel):
+    id: int
+    nombre: str
+
+
+class CartDetail(CartOut):
+    cliente: PosCustomer | None
+    catalogo: list[CatalogItem]
 
 
 class Assignment(BaseModel):
