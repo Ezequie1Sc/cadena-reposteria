@@ -51,7 +51,7 @@
           <dg-animated-number [value]="numeric(s.ingresos_mes)" format="currency" />
         </strong>
         <div class="kpi-foot">
-          <small>Pagos aprobados · MXN</small>
+          <small>Cobros netos de devoluciones · MXN</small>
           @if (periodDeltaPct(); as pct) {
             <dg-badge [tone]="pct >= 0 ? 'positive' : 'negative'">
               {{ pct >= 0 ? '+' : '' }}{{ pct }}%
@@ -298,15 +298,15 @@
           <article class="panel">
             <div class="card-head">
               <div>
-                <p class="eyebrow">Muestra reciente</p>
+                <p class="eyebrow">Últimos {{ days() }} días</p>
                 <h2>Distribución por canal</h2>
               </div>
             </div>
             <dg-donut-chart
               [slices]="channelSlices()"
-              totalLabel="Recientes"
+              totalLabel="Ingreso neto"
               [totalFormatted]="channelTotalFormatted()"
-              ariaLabel="Distribución de ventas recientes por canal"
+              ariaLabel="Distribución de ingresos netos por canal"
             />
           </article>
         }

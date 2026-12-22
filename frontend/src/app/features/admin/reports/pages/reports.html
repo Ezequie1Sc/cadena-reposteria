@@ -34,6 +34,10 @@
     }
 
     @if (draft.name !== 'inventarios') {
+      <label class="field">
+        Mes completo
+        <input type="month" name="month" [ngModel]="selectedMonth" (ngModelChange)="setMonth($event)" />
+      </label>
       <label class="field">Desde<input type="date" name="from" [(ngModel)]="draft.from" /></label>
       <label class="field">
         Hasta (inclusive)<input type="date" name="to" [(ngModel)]="draft.to" />
@@ -123,12 +127,26 @@
         icon="chart"
       />
     } @else {
+      @if (periodTotal(); as total) {
+        <div class="report-visual">
+          @if (applied().name === 'productos') {
+            <strong>Productos del periodo · {{ total }} MXN</strong>
+            <small>Unidades netas de devoluciones. El importe excluye envíos.</small>
+          } @else {
+            <strong>Ingreso neto del periodo · {{ total }} MXN</strong>
+            <small>Cobros confirmados menos devoluciones, por fecha de cobro. Las semanas inician el lunes.</small>
+          }
+        </div>
+      }
+      @if (applied().name === 'pagos' && !applied().paid) {
+        <p class="report-visual">Intentos por fecha de registro e importe original. No representan ingresos.</p>
+      }
       @if (barItems().length) {
         <div class="report-visual">
-          <p class="eyebrow">Comparativa visual (primeros {{ barItems().length }} grupos)</p>
+          <p class="eyebrow">{{ applied().name === 'productos' ? 'Unidades vendidas' : 'Ingreso neto' }} · primeros {{ barItems().length }} grupos de esta página</p>
           <dg-bar-chart
             [items]="barItems()"
-            [ranked]="applied().name === 'productos'"
+            [ranked]="page() === 1 && (applied().name === 'productos' || (applied().group === 'sucursal' && applied().order !== 'grupo'))"
             [ariaLabel]="'Gráfica de barras de ' + titles[applied().name]"
           />
         </div>
