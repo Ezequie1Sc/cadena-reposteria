@@ -1,0 +1,42 @@
+<section class="page" aria-label="Mercado Pago">
+  @if (read.loading()) {
+    <dg-skeleton shape="detail" />
+  } @else if (read.error()) {
+    <p role="alert">{{ read.error() }} <button class="btn" (click)="load()">Reintentar</button></p>
+  } @else if (read.data(); as link) {
+    <section class="panel page" [attr.aria-busy]="work.busy()">
+      <div>
+        <h2>Cuenta de Mercado Pago</h2>
+        <p>Ambiente de pruebas · Los cobros reales están deshabilitados.</p>
+      </div>
+      <div aria-live="polite">
+        <strong>{{ link.conectado ? 'Conectado' : 'Desconectado' }}</strong>
+        @if (link.vendedor) {
+          <p>Cuenta vinculada para toda la cadena · ID {{ link.vendedor }}</p>
+          <p>Vencimiento del acceso · {{ link.vence | date: 'dd/MM/yyyy HH:mm' }}</p>
+        }
+      </div>
+      @if (!link.configurado) {
+        <p role="alert">Falta completar la configuración de la aplicación integradora en el servidor.</p>
+      }
+      @if (work.busy()) { <p role="status">Actualizando vinculación…</p> }
+      @if (waiting()) {
+        <p role="status">Autoriza el acceso en Mercado Pago y vuelve a esta pestaña.</p>
+        <div><button class="btn" (click)="cancel()">Cancelar autorización</button></div>
+      } @else if (link.vendedor) {
+        @if (link.requiere_renovacion) {
+          <div><button class="btn btn-primary" [disabled]="work.busy()" (click)="renew(link)">Renovar acceso</button></div>
+        } @else if (!link.conectado) {
+          <p role="alert">El acceso no está disponible. Actualiza el estado antes de desconectar y vincular de nuevo.</p>
+        }
+        <div><button class="btn" [disabled]="work.busy()" (click)="disconnect(link)">Desconectar Mercado Pago</button></div>
+      } @else {
+        <div><button class="btn btn-primary" [disabled]="work.busy() || !link.configurado" (click)="connect()">Conectar Mercado Pago</button></div>
+      }
+      @if (!waiting()) {
+        <div><button class="btn" [disabled]="work.busy()" (click)="load()">Actualizar estado</button></div>
+      }
+    </section>
+  }
+  @if (work.error()) { <p role="alert">{{ work.error() }}</p> }
+</section>

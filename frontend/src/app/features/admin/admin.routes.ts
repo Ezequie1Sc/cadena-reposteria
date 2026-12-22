@@ -44,6 +44,11 @@ export const ADMIN_ROUTES: Routes = [
         loadComponent: () => import('../administration/product-entry').then((m) => m.ProductEntry),
       },
       {
+        path: 'mercado-pago',
+        title: 'Mercado Pago · DulceGestión',
+        loadComponent: () => import('../administration/mercado-pago').then((m) => m.MercadoPagoPage),
+      },
+      {
         path: 'identity',
         title: 'Identidad empresarial · DulceGestión',
         loadComponent: () => import('../administration/company').then((m) => m.IdentityPage),
