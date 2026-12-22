@@ -306,3 +306,98 @@ def test_edited_cart_is_single_use(security_client, security_db, headers, counte
     assert security_db.scalar(select(Sale.cliente_id)) == 10
     for table in (Sale, Ticket, InventoryMovement, ledger):
         assert security_db.scalar(select(func.count()).select_from(table)) == 1
+
+
+def test_reportes_netos_por_sucursal(security_client, headers, counter, security_db):
+    from app.modules.payments.model import Payment
+
+    c = security_client
+    security_db.get(Product, 1).precio = Decimal("30.13")
+    security_db.commit()
+    ticket = charge(c, headers, counter, compra={
+        "productos": [{"producto_id": 1, "cantidad": 3}]
+    }).json()
+    vid = ticket["venta"]["id"]
+    stock = security_db.get(Inventory, 1).cantidad
+
+    def report(path):
+        response = c.get("/reportes/" + path, headers=headers(1))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for i in range(1, 4):
+        response = c.post(
+            f"/pos/ventas/{vid}/devoluciones",
+            headers={**headers(1), "Idempotency-Key": f"retorno-parcial-{i}"},
+            json={"sesion_id": counter, "motivo": "Devolución parcial",
+                  "productos": [{"producto_id": 1, "cantidad": 1}]},
+        )
+        assert response.status_code == 201, response.text
+        net = Decimal("30.13") * (3 - i)
+        assert Decimal(report("dashboard?zona_horaria=UTC")["ingresos_mes"]) == net
+        assert Decimal(report("canales")["FISICA"]["neto"]) == net
+        assert Decimal(report("pagos?solo_confirmados=true")[0]["total"]) == net
+        rows = report("ventas?zona_horaria=UTC&agrupacion=sucursal&orden=total_asc")
+        assert rows[0]["ventas"] == 0 or net == 0
+        assert Decimal(rows[0]["total_periodo"]) == net
+        products = report("productos?sucursal_id=1")
+        if net:
+            assert products[0]["cantidad"] == 3 - i
+            assert Decimal(products[0]["total"]) == net
+        else:
+            assert products == []
+        assert security_db.get(Inventory, 1).cantidad == stock
+
+    payment = security_db.scalar(select(Payment).where(Payment.venta_id == vid))
+    for state in ["EN_PROCESO", "REEMBOLSADO"]:
+        payment.estado = state
+        security_db.commit()
+        assert report("ventas?zona_horaria=UTC") == []
+        assert report("pagos?solo_confirmados=true") == []
+        assert report("productos") == []
+        assert Decimal(report("dashboard?zona_horaria=UTC")["ingresos_mes"]) == 0
+    assert Decimal(report("canales")["FISICA"]["neto"]) == 0
+
+
+def test_reportes_excluyen_cancelaciones_y_pagos_incompatibles(
+    security_client, headers, counter, security_db
+):
+    from app.modules.payments.model import Payment
+
+    c = security_client
+    vid = charge(c, headers, counter).json()["venta"]["id"]
+    sale = security_db.get(Sale, vid)
+    payment = security_db.scalar(select(Payment).where(Payment.venta_id == vid))
+    for state, currency, amount in [
+        ("CANCELADA", "MXN", 30),
+        ("CONFIRMADA", "USD", 30),
+        ("CONFIRMADA", "MXN", 29),
+    ]:
+        sale.estado, payment.moneda, payment.monto = state, currency, amount
+        security_db.commit()
+        for path in ("ventas?zona_horaria=UTC", "productos", "pagos?solo_confirmados=true"):
+            assert c.get("/reportes/" + path, headers=headers(1)).json() == []
+        assert c.get("/reportes/canales", headers=headers(1)).json() == {}
+
+
+def test_ranking_productos_por_inventario_y_unidades(security_client, headers, counter, security_db):
+    c = security_client
+    for i in (2, 3):
+        security_db.add(Product(id=i, categoria_id=1, nombre=f"Pan {i}", sku=f"REP-{i}",
+                                precio=Decimal("2.01"), activo=True))
+    security_db.flush()
+    for bid in (1, 2):
+        security_db.add(Inventory(producto_id=bid + 1, sucursal_id=bid, cantidad=5, stock_minimo=0))
+    security_db.commit()
+    result = charge(c, headers, counter, compra={"productos": [
+        {"producto_id": 1, "cantidad": 1}, {"producto_id": 2, "cantidad": 2},
+    ]})
+    assert result.status_code == 201, result.text
+    url = "/reportes/productos?sucursal_id=1"
+    top = c.get(url + "&limit=1", headers=headers(1)).json()[0]
+    assert top["producto_id"] == 2 and Decimal(top["total_periodo"]) == Decimal("34.02")
+    low = c.get(url + "&menos_vendidos=true", headers=headers(1)).json()
+    assert [row["producto_id"] for row in low] == [1, 2]
+    other = c.get("/reportes/productos?sucursal_id=2&menos_vendidos=true", headers=headers(1))
+    assert [row["producto_id"] for row in other.json()] == [1, 3]
+    assert all(row["cantidad"] == 0 for row in other.json())

@@ -6,12 +6,14 @@ class SalesAggregate(ORMModel):
     grupo: str
     ventas: int
     total: Decimal
+    total_periodo: Decimal
 
 
 class ProductAggregate(ORMModel):
     producto_id: int
     cantidad: int
     total: Decimal
+    total_periodo: Decimal
 
 
 class PaymentAggregate(ORMModel):
