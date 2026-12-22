@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from uuid import uuid4
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ from app.modules.products.model import Product
 from app.modules.orders.model import Order
 from app.modules.sales.model import Sale, SaleDetail
 from app.modules.sales.repository import get_sale
-from app.modules.payments.model import Payment
+from app.modules.payments.model import Payment, PaymentMethod
 from app.modules.invoices.model import Invoice
 from app.modules.inventory.commercial import price_lines, move_stock
 from app.shared.commerce import (
@@ -162,7 +163,7 @@ def sale_for_order(db, actor, order):
     return sale
 
 
-def cancel_locked(db, actor, sale, data, *, expiring=False):
+def cancel_locked(db, actor, sale, data, *, expiration_evidence=None):
     if sale.estado == "CONFIRMADA" and sale.tipo == "FISICA":
         raise HTTPException(409, "Una venta presencial cobrada requiere una devolución")
     from app.modules.mobile.operations import info, event
@@ -201,26 +202,17 @@ def cancel_locked(db, actor, sale, data, *, expiring=False):
             select(Payment)
             .where(Payment.venta_id == sale.id)
             .order_by(Payment.id)
+            .execution_options(populate_existing=expiration_evidence is not None)
             .with_for_update()
         )
     )
+    if expiration_evidence is not None:
+        if (sale.estado != "PENDIENTE" or not expired(sale.vence_at)
+                or (order and order.estado != "PENDIENTE")
+                or (mobile and mobile["fase"] != "RECIBIDO")
+                or not _unpaid(db, sale.id, payments, expiration_evidence)):
+            return None
     for p in payments:
-        if expiring and mobile and p.proveedor == "MERCADO_PAGO":
-            if p.estado in {"PENDIENTE", "EN_PROCESO"}:
-                ordinary = (mobile["fase"] == "RECIBIDO" and invoice is None
-                            and not any(other.estado in {"APROBADO","REEMBOLSADO"} for other in payments))
-                reason = ("Reserva vencida; conciliar con Mercado Pago" if ordinary
-                          else "Reserva vencida; revisión comercial y financiera")
-                record(db, "PAGO", p, actor, p.estado, reason)
-                if ordinary:
-                    from app.shared.commerce_models import CommercialEvent
-                    db.add(CommercialEvent(recurso="RESERVA_MP", recurso_id=p.id, anterior="ACTIVA",
-                                           estado="LIBERADA", origen="SISTEMA", motivo=reason))
-                continue
-            if p.estado == "APROBADO":
-                from app.modules.payments.checkout import needs_review
-                if needs_review(db, sale.id):
-                    continue
         if p.proveedor == "MERCADO_PAGO" and p.estado == "EN_PROCESO" and p.paid_at:
             raise HTTPException(409, "Revisa el incidente financiero antes de cancelar")
         if p.estado == "APROBADO":
@@ -277,51 +269,103 @@ def cancel_sale(db, actor, sale_id, data):
     return cancel_locked(db, actor, get_sale(db, actor, sale_id, lock=True), data)
 
 
-@atomic
-def expire_sales(db, actor, limit=100):
-    from app.shared.commerce import CancelRequest
-    ids = list(
-        db.scalars(
-            select(Sale.id)
-            .where(Sale.estado == "PENDIENTE", Sale.vence_at <= utcnow())
-            .order_by(Sale.id)
-            .limit(limit)
-        )
-    )
-    cancelled = []
-    for sid in ids:
-        from app.modules.sales.repository import load_sale
-        from app.modules.payments.checkout import reconcile_attempt
-        from app.modules.mobile.model import mp_attempt
+def _unpaid(db, sid, payments, evidence):
+    """Con pedido, venta y pagos bloqueados, verificar cada intento contra el diario."""
+    from app.modules.mobile.model import mp_attempt, mp_event
+    from app.modules.payments.checkout import needs_review
 
+    if needs_review(db, sid):
+        return False
+    for pay in payments:
+        if pay.paid_at:
+            return False
+        # Una solicitud interna de efectivo sin referencia no inicia un cargo externo.
+        if (pay.proveedor == "INTERNO" and pay.estado == "PENDIENTE"
+                and not pay.referencia and not pay.proveedor_payment_id
+                and db.scalar(select(PaymentMethod.codigo).where(
+                    PaymentMethod.id == pay.metodo_pago_id)) == "EFECTIVO"):
+            continue
+        if pay.estado not in {"RECHAZADO", "CANCELADO", "VENCIDO"}:
+            return False
+        if pay.proveedor == "INTERNO":
+            continue
+        if pay.proveedor != "MERCADO_PAGO" or pay.id not in evidence:
+            return False
+        resource, version, state = evidence[pay.id]
+        if state != pay.estado or not db.scalar(
+            select(mp_attempt.c.pago_id)
+            .join(mp_event, mp_event.c.pago_id == mp_attempt.c.pago_id)
+            .where(mp_attempt.c.pago_id == pay.id, mp_attempt.c.estado == state,
+                   mp_attempt.c.orden_externa == resource, mp_attempt.c.actualizado == version,
+                   mp_event.c.pago_externo == resource, mp_event.c.version == version,
+                   mp_event.c.estado == state, mp_event.c.resultado == "APLICADO",
+                   mp_event.c.reembolsado == 0)
+        ):
+            return False
+    return True
+
+
+def _expire_one(db, actor, sid):
+    from app.shared.commerce import CancelRequest
+    from app.modules.sales.repository import load_sale
+    from app.modules.payments.checkout import reconcile_attempt, needs_review
+    from app.modules.mobile.model import mp_attempt
+
+    if needs_review(db, sid):
+        return False
+    attempts = list(db.scalars(
+        select(Payment.id).join(mp_attempt, mp_attempt.c.pago_id == Payment.id)
+        .where(Payment.venta_id == sid, Payment.proveedor == "MERCADO_PAGO",
+               Payment.estado.not_in(["APROBADO", "REEMBOLSADO"]))
+        .order_by(Payment.id)
+    ))
+    db.commit()
+    # Nunca mantener bloqueos comerciales durante la consulta al proveedor.
+    evidence = {}
+    for pid in attempts:
+        result = reconcile_attempt(db, pid, close_expired=True)
+        if result:
+            evidence[pid] = result
+
+    sale = load_sale(db, sid, lock=True) if actor is None else get_sale(db, actor, sid, lock=True)
+    if sale.estado != "PENDIENTE" or not expired(sale.vence_at):
+        return False
+    return cancel_locked(
+        db, actor, sale, CancelRequest(motivo="Vencimiento de reserva sin pago"),
+        expiration_evidence=evidence,
+    ) is not None
+
+
+@atomic
+def expire_sales(db, actor, limit=100, *, after_id=0, through_id=None):
+    query = select(Sale.id).where(
+        Sale.estado == "PENDIENTE", Sale.vence_at <= utcnow(), Sale.id > after_id
+    )
+    if through_id is not None:
+        query = query.where(Sale.id <= through_id)
+    ids = list(db.scalars(query.order_by(Sale.id).limit(limit)))
+    cancelled, deferred, errors = [], [], 0
+    for sid in ids:
         if actor:
             get_sale(db, actor, sid)
-        pending = list(db.scalars(select(Payment.id).join(mp_attempt, mp_attempt.c.pago_id == Payment.id)
-                       .where(Payment.venta_id == sid, Payment.estado.in_(["PENDIENTE", "EN_PROCESO"]))))
-        db.commit()
-        for pid in pending:
-            try:
-                reconcile_attempt(db, pid, close_expired=True)
-            except HTTPException as exc:
-                db.rollback()
-                if exc.status_code != 503:
-                    raise
-
-        sale = (
-            load_sale(db, sid, lock=True)
-            if actor is None
-            else get_sale(db, actor, sid, lock=True)
-        )
-        if sale.estado == "PENDIENTE" and expired(sale.vence_at):
-            from app.modules.payments.checkout import needs_review
-            confirmed = db.scalar(select(Payment.id).where(Payment.venta_id == sid,
-                                  Payment.proveedor == "MERCADO_PAGO", Payment.estado == "APROBADO").limit(1))
-            if confirmed and not needs_review(db, sid):
-                db.commit()
-                continue
-            cancel_locked(
-                db, actor, sale, CancelRequest(motivo="Vencimiento de reserva sin pago"), expiring=True
+        try:
+            changed = _expire_one(db, actor, sid)
+            db.commit()
+            if changed:
+                cancelled.append(sid)
+            elif db.scalar(select(Sale.estado).where(Sale.id == sid)) == "PENDIENTE":
+                deferred.append(sid)
+        except HTTPException as exc:
+            db.rollback()
+            if exc.status_code not in {404, 409, 503}:
+                raise
+            deferred.append(sid)
+            errors += 1
+            logging.getLogger(__name__).warning(
+                "event=expiration_deferred sale_id=%s status=%s", sid, exc.status_code
             )
-            cancelled.append(sid)
-        db.commit()
-    return {"ventas_canceladas": cancelled}
+    result = {"ventas_canceladas": cancelled}
+    if through_id is not None:
+        result.update(revisadas=len(ids), diferidas=deferred, errores=errors,
+                      ultimo_id=ids[-1] if ids else None)
+    return result

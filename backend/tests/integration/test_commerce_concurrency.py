@@ -284,6 +284,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                                 collector_id=42, transaction_amount="20.00")
             db.commit()
         cancellations = []
+        pending_version = (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()
         def lookup(method, path, **kwargs):
             if scenario == "legacy_lookup":
                 assert method == "GET"
@@ -306,7 +307,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                             if k not in {"status_detail", "total_paid_amount", "transactions"}}
                 return {**verified, "status":status, "status_detail":"expired" if cancellations else "processing",
                         "total_paid_amount":"0", "transactions":{},
-                        "last_updated_date": (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()}
+                        "last_updated_date": pending_version}
             assert method == "GET"
             raise HTTPException(503, "Proveedor simulado sin confirmación")
         monkeypatch.setattr(mercado_pago, "request", lookup)
@@ -327,8 +328,9 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                     assert db.scalar(select(func.count()).select_from(Ticket)) == 1
                     assert db.get(Inventory, ids["inventory"]).cantidad == 8
                     return
-                assert db.scalar(select(Sale.estado)) == "CANCELADA"
-                assert db.get(Inventory, ids["inventory"]).cantidad == 10
+                released = scenario in {"cancel_confirmed", "manual"}
+                assert db.scalar(select(Sale.estado)) == ("CANCELADA" if released else "PENDIENTE")
+                assert db.get(Inventory, ids["inventory"]).cantidad == (10 if released else 8)
                 if scenario == "cancel_confirmed":
                     assert len(cancellations) == 1
                     assert db.get(Payment, a[0]).estado == "CANCELADO"
@@ -337,6 +339,13 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                 expected = {"pending":"EN_PROCESO", "manual":"CANCELADO"}.get(scenario, "PENDIENTE")
                 assert db.get(Payment, a[0]).estado == expected
                 if scenario == "sold_out":
+                    # Recrear una liberación histórica de la versión previa.
+                    from app.shared.commerce_models import CommercialEvent
+                    sale = db.scalar(select(Sale))
+                    cancel_sale(db, db.get(User, uid), sale.id, CancelRequest(motivo="Reserva histórica"))
+                    db.get(Payment, a[0]).estado = "PENDIENTE"
+                    db.add(CommercialEvent(recurso="RESERVA_MP", recurso_id=a[0], anterior="ACTIVA",
+                                           estado="LIBERADA", origen="SISTEMA", motivo="Histórica"))
                     db.get(Inventory, ids["inventory"]).cantidad = 0
                     db.commit()
     def deliver(i):
@@ -351,9 +360,9 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         assert db.get(Payment, a[0]).estado == "APROBADO"
         if scenario in {"sold_out","delivery","manual"}:
             assert db.scalar(select(mp_event.c.resultado)) == "APROBACION_NO_APLICABLE"
-            assert db.scalar(select(Sale.estado)) == "CANCELADA"
+            assert db.scalar(select(Sale.estado)) == ("PENDIENTE" if scenario == "delivery" else "CANCELADA")
             assert not db.scalar(select(func.count()).select_from(Ticket))
-            assert db.get(Inventory, ids["inventory"]).cantidad == (0 if scenario == "sold_out" else 10)
+            assert db.get(Inventory, ids["inventory"]).cantidad == ({"sold_out": 0, "delivery": 8, "manual": 10}[scenario])
             return
         for table in (Sale, Payment, Ticket):
             assert db.scalar(select(func.count()).select_from(table)) == 1
@@ -362,7 +371,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         moves = list(db.scalars(select(InventoryMovement).where(
             InventoryMovement.inventario_id == ids["inventory"]).order_by(InventoryMovement.id)))
         assert all(m.cantidad_nueva >= 0 for m in moves)
-        assert len(moves) in ({1, 3} if scenario == "race" else {1 if scenario in {"active", "native_resolution", "native_reconcile"} else 3})
+        assert len(moves) == 1
 
 
 @pytest.mark.parametrize("same_key", [False, True])

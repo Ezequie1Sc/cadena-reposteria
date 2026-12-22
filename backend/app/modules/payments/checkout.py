@@ -305,6 +305,9 @@ def reconcile_attempt(db, pid, *, close_expired=False):
     """Consulta por identidad persistida, sin crear un checkout."""
     row = attempt(db, pid)
     profile = attempt_profile(db, row)
+    if close_expired and settings.app_env == "staging":
+        db.commit()
+        sandbox_identity.verify(settings, profile)
     pay = db.get(Payment, pid)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
     sale = db.get(Sale, pay.venta_id)
@@ -312,14 +315,18 @@ def reconcile_attempt(db, pid, *, close_expired=False):
     db.commit()
     if row["clave_orden"]:
         order, data = mp_orders.obtain(row, first_send=False, created_at=created_at, profile=profile)
-        if (close and row["producto"] == "CHECKOUT_PRO" and order.status == "created" and not order.total_paid_amount
-                and not order.transactions.payments):
+        if (close and row["producto"] == "CHECKOUT_PRO" and order.unpaid_creation):
             key = str(uuid5(NAMESPACE_URL, "mercadopago/order/cancel/" + order.id))
             provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key, profile=profile)
             data = provider.request("GET", "/v1/orders/" + order.id, profile=profile)
         if data.get("external_reference") != row["referencia"]:
             raise HTTPException(503, "Referencia de order no verificable")
         apply_payment(db, order.id, data, profile=profile)
+        if close:
+            # La respuesta posterior a /cancel puede diferir de la consulta inicial.
+            final = mp_orders.parse(data, product=row["producto"], operation="conciliacion")
+            if final.payment_state() in {"RECHAZADO", "CANCELADO"}:
+                return final.id, final.last_updated_date, final.payment_state()
     else:
         if not payment_id:
             result = provider.request("GET", "/v1/payments/search",

@@ -142,6 +142,7 @@ def test_late_approval(order, commerce, security_client, security_db, network):
     assert notify(security_client).is_success
     assert security_db.scalar(select(mp_event.c.resultado)) == "APROBACION_NO_APLICABLE"
     assert security_db.scalar(select(Sale.estado)) == "PENDIENTE"
+    assert expect(commerce("GET", "/reportes/canales", uid=1)) == {}
     path = "/administracion/pagos/mercado-pago/"
     assert commerce("GET", path + "eventos").status_code == 403
     row = expect(commerce("GET", path + "eventos", uid=1))[0]
@@ -378,3 +379,104 @@ def test_checkout_pro_without_customer_email_is_rejected_before_provider(order, 
     calls, _ = network
     assert calls == []
     assert security_db.scalar(select(func.count()).select_from(Payment)) == 0
+
+
+@pytest.mark.parametrize("outcome", ["failed", "processing", "conflict", "unavailable", "review"])
+def test_scheduled_expiration(order, commerce, security_client, security_db, network, outcome):
+    from scripts.expire_mobile_reservations import _sweep
+    from app.modules.orders.model import Order
+
+    oid, path = order
+    expect(commerce("POST", path, key="expiration-attempt"))
+    calls, snapshot = network
+    approval = snapshot.copy()
+    snapshot.update(status="failed", status_detail="failed", total_paid_amount="0.00", transactions={})
+    if outcome == "processing":
+        snapshot.update(status="processing", status_detail="processing")
+    if outcome == "conflict":
+        snapshot["transactions"] = approval["transactions"]
+    if outcome == "unavailable":
+        snapshot.pop("user_id")
+    if outcome == "review":
+        snapshot["currency"] = "USD"
+    if outcome == "failed":
+        assert notify(security_client).is_success
+        assert _sweep(security_db, 0, 1)["revisadas"] == 0
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    reserved = security_db.get(Inventory, 1).cantidad
+    assert _sweep(security_db, sale.id, 1)["revisadas"] == 0
+    first = _sweep(security_db, 0, 1)
+    assert _sweep(security_db, 0, 1)["canceladas"] == 0
+    security_db.expire_all()
+    assert sum(req.method == "POST" for req in calls) == 1
+    if outcome == "failed":
+        assert first["canceladas"] == 1
+        assert sale.estado == "CANCELADA"
+        assert security_db.get(Order, oid).estado == "CANCELADO"
+        assert security_db.get(Inventory, 1).cantidad == 20
+        snapshot.update(approval, last_updated_date=utcnow().isoformat())
+        for _ in range(2):
+            assert notify(security_client).is_success
+        security_db.expire_all()
+        assert sale.estado == "CANCELADA"
+        assert security_db.get(Inventory, 1).cantidad == 20
+        assert security_db.scalar(select(func.count()).select_from(mp_event).where(
+            mp_event.c.resultado == "APROBACION_NO_APLICABLE")) == 1
+        assert expect(commerce("GET", "/reportes/canales", uid=1)) == {}
+        assert expect(commerce("GET", "/reportes/pagos?solo_confirmados=true", uid=1)) == []
+    else:
+        assert first["diferidas"] == 1
+        assert sale.estado == security_db.get(Order, oid).estado == "PENDIENTE"
+        assert security_db.get(Inventory, 1).cantidad == reserved
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+
+
+@pytest.mark.parametrize("env,mp,target,allowed", [
+    ("production", "production", "direct", False),
+    ("production", "test", "direct", False),
+    ("staging", "production", "direct", False),
+    ("development", "test", "direct", False),
+    ("staging", "test", "wrong", False),
+    ("staging", "test", "override", False),
+    ("staging", "test", "direct", True),
+    ("staging", "test", "pooler", True),
+])
+def test_scheduled_cli_isolation(monkeypatch, env, mp, target, allowed):
+    from unittest.mock import Mock
+    from scripts import expire_mobile_reservations as job
+
+    project = "a" * 20
+    direct = f"postgresql+psycopg://db.{project}.supabase.co/postgres"
+    urls = dict(direct=direct, wrong=direct.replace(project, "b" * 20),
+                override=direct + "?host=other.example",
+                pooler=f"postgresql+psycopg://postgres.{project}@aws-0-test.pooler.supabase.com/postgres")
+    monkeypatch.setenv("EXPIRATION_STAGING_PROJECT_REF", project)
+    monkeypatch.setattr(settings, "app_env", env)
+    monkeypatch.setattr(settings, "mercado_pago_environment", mp)
+    monkeypatch.setattr(settings, "database_url", urls[target])
+    monkeypatch.setattr("sys.argv", ["job", "--scheduled-after-id", "10", "--limit", "25"])
+    session = Mock(side_effect=RuntimeError("verified"))
+    monkeypatch.setattr(job, "SessionLocal", session)
+    if allowed:
+        with pytest.raises(RuntimeError, match="verified"):
+            job.main()
+        session.assert_called_once()
+    else:
+        with pytest.raises(SystemExit) as exc:
+            job.main()
+        assert exc.value.code == 2
+        session.assert_not_called()
+
+
+def test_staging_expiration_refuses_unknown_seller(order, commerce, security_db, network, monkeypatch):
+    from app.modules.payments.checkout import reconcile_attempt
+    from fastapi import HTTPException
+
+    pid = expect(commerce("POST", order[1], key="expiration-seller"))["pago_id"]
+    monkeypatch.setattr(settings, "app_env", "staging")
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    with pytest.raises(HTTPException, match="Sandbox"):
+        reconcile_attempt(security_db, pid, close_expired=True)
+    assert len(network[0]) == 1

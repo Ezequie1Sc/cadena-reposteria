@@ -125,7 +125,7 @@ class OrderSnapshot(BaseModel):
             return "DESCONOCIDO"
         if self.status == "action_required":
             return "AUTORIZADO" if self.status_detail == "waiting_capture" else "PENDIENTE"
-        if self.status in {"failed", "canceled"} and (self.total_paid_amount or (payment and payment.paid_amount)):
+        if self.status in {"failed", "canceled"} and not self.closed_without_charge():
             return "DESCONOCIDO"
         return {"created": "PENDIENTE", "processing": "EN_PROCESO", "failed": "RECHAZADO",
                 "canceled": "CANCELADO"}.get(self.status, "DESCONOCIDO")
@@ -135,7 +135,10 @@ class OrderSnapshot(BaseModel):
 
     def closed_without_charge(self):
         """Evidencia del proveedor de que la order terminó sin cobro."""
-        if any(p.paid_amount for p in self.transactions.payments):
+        if self.transactions.refunds or self.transactions.chargebacks:
+            return False
+        if any(p.paid_amount or p.status not in {"failed", "canceled", "rejected"}
+               for p in self.transactions.payments):
             return False
         if self.total_paid_amount is None:
             # Sin total_paid_amount solo cuenta como evidencia una order sin transacciones de pago.

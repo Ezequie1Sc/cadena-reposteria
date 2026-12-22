@@ -51,7 +51,7 @@ const initial = (): Filter => ({
   group: 'dia',
   order: 'grupo',
   least: false,
-  paid: false,
+  paid: true,
   low: false,
   movement: '',
 });

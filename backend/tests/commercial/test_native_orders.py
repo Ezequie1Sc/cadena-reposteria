@@ -400,3 +400,38 @@ def test_cancelled_sale_with_uncertain_attempt_is_released_without_side_effects(
     before = len(calls)
     commerce("GET", path + "/recuperacion", key=key)
     assert len(calls) == before, "A resolved attempt is not queried again"
+
+
+def test_native_rejected_reservation_expires_once(order, commerce, security_db, monkeypatch):
+    from datetime import timedelta
+    from app.modules.inventory.model import Inventory
+    from app.modules.orders.model import Order
+    from app.modules.sales.model import Sale
+    from app.modules.sales.service import expire_sales
+    from app.shared.commerce import utcnow
+
+    oid, _ = order
+    monkeypatch.setitem(app.dependency_overrides, native_enabled, lambda: None)
+    calls, response = [], {}
+
+    def provider(method, path, *, json=None, profile=None, **kwargs):
+        calls.append((method, path))
+        assert profile.product == "CHECKOUT_API"
+        if method == "POST":
+            response.update(_found_order(json, **FAILED))
+        return response
+
+    monkeypatch.setattr(mercado_pago, "request", provider)
+    result = commerce("POST", f"/movil/pedidos/{oid}/pagos-nativos", key=str(uuid4()),
+                      body={"token": "syntheticBadCardToken", "marca": "visa", "tipo": "credit_card"})
+    assert result.json()["puede_reintentar"]
+    assert expire_sales(security_db, None)["ventas_canceladas"] == []
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    assert expire_sales(security_db, None)["ventas_canceladas"] == [sale.id]
+    assert expire_sales(security_db, None)["ventas_canceladas"] == []
+    assert calls == [("POST", "/v1/orders"), ("GET", "/v1/orders/" + response["id"])]
+    assert security_db.get(Order, oid).estado == "CANCELADO"
+    assert security_db.get(Inventory, 1).cantidad == 20
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0

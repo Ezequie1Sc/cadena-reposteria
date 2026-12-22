@@ -222,6 +222,7 @@ def channels(
         .outerjoin(dispatch, dispatch.c.pedido_id == Sale.pedido_id)
         .outerjoin(quote, quote.c.id == dispatch.c.cotizacion_id)
         .outerjoin(returned, returned.c.venta_id == Sale.id)
+        .where(Sale.estado == "CONFIRMADA")
         .group_by(channel)
     )
     if sucursal_id is not None:
