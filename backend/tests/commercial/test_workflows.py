@@ -302,6 +302,28 @@ def test_expiration(security_client, security_db, headers):
     )
 
 
+def test_deferred_transfer_does_not_block_next_page(security_client, security_db, headers):
+    from scripts.expire_mobile_reservations import _sweep
+
+    stock = security_db.get(Inventory, 1)
+    stock.cantidad = 60
+    security_db.commit()
+    ids = []
+    for i in range(26):
+        sid = sale(security_client, headers, key=f"page-sale-{i}")["id"]
+        if i < 25:
+            payment(security_client, headers, sid, method="SPEI", key=f"page-payment-{i}")
+        ids.append(sid)
+    for sid in ids:
+        security_db.get(Sale, sid).vence_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    security_db.commit()
+    assert _sweep(security_db, 0, 25) == dict(revisadas=26, diferidas=25, canceladas=1, errores=0)
+    assert _sweep(security_db, 0, 25) == dict(revisadas=25, diferidas=25, canceladas=0, errores=0)
+    assert all(security_db.get(Sale, sid).estado == "PENDIENTE" for sid in ids[:-1])
+    assert security_db.get(Sale, ids[-1]).estado == "CANCELADA"
+    assert stock.cantidad == 10
+
+
 def test_client_order_to_delivery(security_client, security_db, headers):
     c = security_client
     data = {

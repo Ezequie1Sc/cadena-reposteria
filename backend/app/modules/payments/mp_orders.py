@@ -70,6 +70,15 @@ class Transactions(BaseModel):
     chargebacks: list[dict] = Field(default_factory=list)
 
 
+# Detalles terminales conocidos. Un reintento programado sigue en action_required.
+FAILURE_DETAILS = frozenset({
+    "failed", "expired", "bad_filled_card_data", "invalid_card_token", "high_risk",
+    "rejected_by_issuer", "required_call_for_authorize", "max_attempts_exceeded",
+    "card_disabled", "insufficient_amount", "amount_limit_exceeded", "invalid_installments",
+})
+CANCEL_DETAILS = frozenset({"canceled", "expired", "canceled_transaction"})
+
+
 class OrderSnapshot(BaseModel):
     id: str = Field(pattern=r"^ORD[A-Z0-9]{1,61}$")
     type: str
@@ -125,7 +134,7 @@ class OrderSnapshot(BaseModel):
             return "DESCONOCIDO"
         if self.status == "action_required":
             return "AUTORIZADO" if self.status_detail == "waiting_capture" else "PENDIENTE"
-        if self.status in {"failed", "canceled"} and (self.total_paid_amount or (payment and payment.paid_amount)):
+        if self.status in {"failed", "canceled"} and not self.closed_without_charge():
             return "DESCONOCIDO"
         return {"created": "PENDIENTE", "processing": "EN_PROCESO", "failed": "RECHAZADO",
                 "canceled": "CANCELADO"}.get(self.status, "DESCONOCIDO")
@@ -133,14 +142,25 @@ class OrderSnapshot(BaseModel):
     def refunded(self):
         return sum((r.amount for r in self.transactions.refunds if r.status == "processed"), Decimal(0))
 
+    def explicit_zero(self):
+        tx = self.transactions
+        return (self.total_paid_amount == 0 and "payments" in tx.model_fields_set
+                and not tx.refunds and not tx.chargebacks)
+
     def closed_without_charge(self):
-        """Evidencia del proveedor de que la order terminó sin cobro."""
-        if any(p.paid_amount for p in self.transactions.payments):
+        """El estado de la order y el detalle financiero deben coincidir."""
+        details = {"failed": FAILURE_DETAILS, "canceled": CANCEL_DETAILS}
+        if self.status_detail not in details.get(self.status, ()) or not self.explicit_zero():
             return False
-        if self.total_paid_amount is None:
-            # Sin total_paid_amount solo cuenta como evidencia una order sin transacciones de pago.
-            return not self.transactions.payments
-        return self.total_paid_amount == 0
+        payments = self.transactions.payments
+        if not payments:
+            return True
+        if len(payments) != 1:
+            return False
+        payment = payments[0]
+        return (payment.amount == self.total_amount and "paid_amount" in payment.model_fields_set
+                and payment.paid_amount == 0
+                and payment.status_detail in details.get(payment.status, ()))
 
 
 # Metadato local del intento. No pertenece al cuerpo de creación de la order.
@@ -204,7 +224,7 @@ class HostedOrderSnapshot(OrderSnapshot):
 
     Mercado Pago omite total_paid_amount en las orders de Checkout Pro que aún no registran
     cobros (verificado en Sandbox). Su ausencia no prueba que no hubo cargo: payment_state no
-    aprueba sin ese importe y closed_without_charge exige además cero transacciones.
+    aprueba sin ese importe. El cierre requiere cero explícito y pagos informados.
     Solo las orders created sin actividad financiera pueden omitir status_detail.
     """
 

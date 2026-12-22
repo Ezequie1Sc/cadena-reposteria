@@ -284,6 +284,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                                 collector_id=42, transaction_amount="20.00")
             db.commit()
         cancellations = []
+        pending_version = (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()
         def lookup(method, path, **kwargs):
             if scenario == "legacy_lookup":
                 assert method == "GET"
@@ -300,13 +301,12 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                     return {}
                 status = ("canceled" if cancellations else "created") if scenario == "cancel_confirmed" else "processing"
                 if status == "created":
-                    expired_order = dict(verified, status=status, created_date="2020-01-01T00:00:00Z",
-                                         expiration_time="PT1794S")
-                    return {k: v for k, v in expired_order.items()
-                            if k not in {"status_detail", "total_paid_amount", "transactions"}}
+                    return dict(verified, status=status, status_detail="created",
+                                total_paid_amount="0", transactions={"payments": []},
+                                last_updated_date=(datetime.now(timezone.utc)-timedelta(minutes=3)).isoformat())
                 return {**verified, "status":status, "status_detail":"expired" if cancellations else "processing",
-                        "total_paid_amount":"0", "transactions":{},
-                        "last_updated_date": (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()}
+                        "total_paid_amount":"0", "transactions":{"payments":[]},
+                        "last_updated_date": pending_version}
             assert method == "GET"
             raise HTTPException(503, "Proveedor simulado sin confirmación")
         monkeypatch.setattr(mercado_pago, "request", lookup)
@@ -317,7 +317,8 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
             if scenario == "manual":
                 with factory() as db:
                     sale = db.scalar(select(Sale))
-                    cancel_sale(db, db.get(User, uid), sale.id, CancelRequest(motivo="Cancelación por el cliente"))
+                    with pytest.raises(HTTPException, match="Conciliar"):
+                        cancel_sale(db, db.get(User, uid), sale.id, CancelRequest(motivo="Cancelación por el cliente"))
             sweep()
             sweep()
             with factory() as db:
@@ -327,16 +328,26 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                     assert db.scalar(select(func.count()).select_from(Ticket)) == 1
                     assert db.get(Inventory, ids["inventory"]).cantidad == 8
                     return
-                assert db.scalar(select(Sale.estado)) == "CANCELADA"
-                assert db.get(Inventory, ids["inventory"]).cantidad == 10
+                released = scenario == "cancel_confirmed"
+                assert db.scalar(select(Sale.estado)) == ("CANCELADA" if released else "PENDIENTE")
+                assert db.get(Inventory, ids["inventory"]).cantidad == (10 if released else 8)
                 if scenario == "cancel_confirmed":
                     assert len(cancellations) == 1
                     assert db.get(Payment, a[0]).estado == "CANCELADO"
                     assert not db.scalar(select(func.count()).select_from(Ticket))
                     return
-                expected = {"pending":"EN_PROCESO", "manual":"CANCELADO"}.get(scenario, "PENDIENTE")
+                expected = {"pending":"EN_PROCESO"}.get(scenario, "PENDIENTE")
                 assert db.get(Payment, a[0]).estado == expected
                 if scenario == "sold_out":
+                    # Recrear una liberación histórica de la versión previa.
+                    from app.shared.commerce_models import CommercialEvent
+                    sale = db.scalar(select(Sale))
+                    from app.modules.orders.model import Order
+                    sale.estado = "CANCELADA"
+                    db.get(Order, oid).estado = "CANCELADO"
+                    db.execute(update(dispatch).where(dispatch.c.pedido_id == oid).values(fase="CANCELADO"))
+                    db.add(CommercialEvent(recurso="RESERVA_MP", recurso_id=a[0], anterior="ACTIVA",
+                                           estado="LIBERADA", origen="SISTEMA", motivo="Histórica"))
                     db.get(Inventory, ids["inventory"]).cantidad = 0
                     db.commit()
     def deliver(i):
@@ -349,11 +360,11 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
     assert simultaneous(deliver) == [200, 200]
     with factory() as db:
         assert db.get(Payment, a[0]).estado == "APROBADO"
-        if scenario in {"sold_out","delivery","manual"}:
+        if scenario in {"sold_out","delivery"}:
             assert db.scalar(select(mp_event.c.resultado)) == "APROBACION_NO_APLICABLE"
-            assert db.scalar(select(Sale.estado)) == "CANCELADA"
+            assert db.scalar(select(Sale.estado)) == ("PENDIENTE" if scenario == "delivery" else "CANCELADA")
             assert not db.scalar(select(func.count()).select_from(Ticket))
-            assert db.get(Inventory, ids["inventory"]).cantidad == (0 if scenario == "sold_out" else 10)
+            assert db.get(Inventory, ids["inventory"]).cantidad == ({"sold_out": 0, "delivery": 8}[scenario])
             return
         for table in (Sale, Payment, Ticket):
             assert db.scalar(select(func.count()).select_from(table)) == 1
@@ -362,7 +373,7 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         moves = list(db.scalars(select(InventoryMovement).where(
             InventoryMovement.inventario_id == ids["inventory"]).order_by(InventoryMovement.id)))
         assert all(m.cantidad_nueva >= 0 for m in moves)
-        assert len(moves) in ({1, 3} if scenario == "race" else {1 if scenario in {"active", "native_resolution", "native_reconcile"} else 3})
+        assert len(moves) == 1
 
 
 @pytest.mark.parametrize("same_key", [False, True])
@@ -796,3 +807,39 @@ def test_revocacion_y_checkout(commerce_pg):
         assert db.get(Inventory, ids["inventory"]).cantidad == (
             9 if results[0] == 201 else 10
         )
+
+
+def test_interrupted_sweep_releases_locks_and_resumes(commerce_pg, monkeypatch):
+    from app.modules.sales import service
+    from scripts.expire_mobile_reservations import _sweep
+
+    factory, ids, actors = commerce_pg
+    with factory() as db:
+        sales = [create_sale(db, db.get(User, actors[0]), data(ids), f"sweep-resume-{i}")
+                 for i in range(3)]
+        for sale in sales:
+            db.get(Sale, sale.id).vence_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    cutoff = sales[0].id
+    move = service.move_stock
+
+    def interrupt(*args, **kwargs):
+        move(*args, **kwargs)
+        if kwargs["resource_id"] == sales[2].id:
+            raise RuntimeError("interrupted")
+
+    with factory() as failed:
+        with monkeypatch.context() as changes:
+            changes.setattr(service, "move_stock", interrupt)
+            with pytest.raises(RuntimeError, match="interrupted"):
+                _sweep(failed, cutoff, 25)
+        assert not failed.in_transaction()
+        with factory() as other:
+            other.execute(text("SET LOCAL lock_timeout = '2s'"))
+            assert list(other.scalars(select(Sale.estado).order_by(Sale.id).with_for_update(nowait=True))) == [
+                "PENDIENTE", "CANCELADA", "PENDIENTE"]
+            assert other.scalar(select(Inventory.cantidad).with_for_update(nowait=True)) == 6
+            assert _sweep(other, cutoff, 25)["canceladas"] == 1
+            assert _sweep(other, cutoff, 25)["revisadas"] == 0
+            assert other.get(Inventory, ids["inventory"]).cantidad == 8
+            assert other.scalar(select(func.count()).select_from(InventoryMovement)) == 5

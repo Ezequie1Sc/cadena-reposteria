@@ -247,7 +247,7 @@ def test_checkout_api_native_contract_is_unchanged():
 
 def test_closed_without_charge_requires_provider_evidence():
     base = detail({"external_reference": "dg-x", "total_amount": "10.00"}, status="canceled", status_detail="expired")
-    assert mp_orders.parse(base, product="CHECKOUT_PRO").closed_without_charge()
+    assert not mp_orders.parse(base, product="CHECKOUT_PRO").closed_without_charge()
     pending_payment = {**base, "transactions": {"payments": [dict(id="PAY1", amount="10.00", paid_amount=None,
                                                                   status="failed", status_detail="expired")]}}
     # Sin total_paid_amount, una transacción registrada impide concluir que no hubo cargo.
@@ -255,7 +255,7 @@ def test_closed_without_charge_requires_provider_evidence():
     paid = {**base, "total_paid_amount": "0.00", "transactions": {"payments": [dict(
         id="PAY1", amount="10.00", paid_amount="10.00", status="processed", status_detail="accredited")]}}
     assert not mp_orders.parse(paid, product="CHECKOUT_PRO").closed_without_charge()
-    assert mp_orders.parse({**base, "total_paid_amount": "0.00"}, product="CHECKOUT_PRO").closed_without_charge()
+    assert not mp_orders.parse({**base, "total_paid_amount": "0.00"}, product="CHECKOUT_PRO").closed_without_charge()
     assert Decimal(base["total_amount"]) == Decimal("10.00")
 
 
@@ -378,3 +378,49 @@ def test_blocked_link_still_allows_reconciliation(order, commerce, security_db, 
     assert security_db.scalar(select(Payment.estado)) == "PENDIENTE"
     assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
     assert len(posts(calls)) == 1
+
+
+@pytest.mark.parametrize("product", ["CHECKOUT_PRO", "CHECKOUT_API"])
+@pytest.mark.parametrize("status", ["failed", "canceled"])
+@pytest.mark.parametrize("total", [None, "0", "10"])
+@pytest.mark.parametrize("kind", ["missing", "empty", "failed", "incomplete", "processing"])
+def test_terminal_evidence_matrix(product, status, total, kind):
+    payload = detail({"external_reference": "dg-matrix", "total_amount": "10"},
+                     status=status, status_detail=status, total_paid_amount=total,
+                     processing_mode="automatic" if product == "CHECKOUT_API" else "manual")
+    if kind != "missing":
+        payments = []
+        if kind != "empty":
+            tx = dict(id="PAY1", amount="10", status="failed", status_detail="rejected_by_issuer")
+            if kind != "incomplete":
+                tx["paid_amount"] = "0"
+            if kind == "processing":
+                tx.update(status="processing", status_detail="in_process")
+            payments.append(tx)
+        payload["transactions"] = {"payments": payments}
+    if total is None and product == "CHECKOUT_API":
+        with pytest.raises(HTTPException) as exc:
+            mp_orders.parse(payload, product=product)
+        assert exc.value.status_code == 503
+        return
+    snapshot = mp_orders.parse(payload, product=product)
+    closed = total == "0" and kind in {"empty", "failed"}
+    assert snapshot.closed_without_charge() is closed
+    terminal = "CANCELADO" if status == "canceled" else "RECHAZADO"
+    assert snapshot.payment_state() == (terminal if closed else "DESCONOCIDO")
+
+
+@pytest.mark.parametrize("change", [
+    {"status": "action_required", "status_detail": "waiting_retry"},
+    {"status": "failed", "status_detail": "waiting_retry"},
+    {"status": "canceled", "status_detail": "accredited"},
+    {"status": "processing", "status_detail": "in_process"},
+    {"status": "failed", "status_detail": "processing_error"},
+])
+def test_rejected_transaction_does_not_prove_terminal_order(change):
+    data = detail({"external_reference": "dg-retry", "total_amount": "10"}, **change,
+                  total_paid_amount="0", transactions={"payments": [
+                      dict(id="PAY1", amount="10", status="failed", status_detail="failed", paid_amount="0")]})
+    snapshot = mp_orders.parse(data, product="CHECKOUT_PRO")
+    assert not snapshot.closed_without_charge()
+    assert snapshot.payment_state() not in {"RECHAZADO", "CANCELADO"}

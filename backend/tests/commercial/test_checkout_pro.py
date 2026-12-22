@@ -142,6 +142,7 @@ def test_late_approval(order, commerce, security_client, security_db, network):
     assert notify(security_client).is_success
     assert security_db.scalar(select(mp_event.c.resultado)) == "APROBACION_NO_APLICABLE"
     assert security_db.scalar(select(Sale.estado)) == "PENDIENTE"
+    assert expect(commerce("GET", "/reportes/canales", uid=1)) == {}
     path = "/administracion/pagos/mercado-pago/"
     assert commerce("GET", path + "eventos").status_code == 403
     row = expect(commerce("GET", path + "eventos", uid=1))[0]
@@ -378,3 +379,252 @@ def test_checkout_pro_without_customer_email_is_rejected_before_provider(order, 
     calls, _ = network
     assert calls == []
     assert security_db.scalar(select(func.count()).select_from(Payment)) == 0
+
+
+@pytest.mark.parametrize("outcome", ["failed", "processing", "conflict", "unavailable", "review"])
+def test_scheduled_expiration(order, commerce, security_client, security_db, network, outcome):
+    from scripts.expire_mobile_reservations import _sweep
+    from app.modules.orders.model import Order
+
+    oid, path = order
+    expect(commerce("POST", path, key="expiration-attempt"))
+    calls, snapshot = network
+    approval = snapshot.copy()
+    snapshot.update(status="failed", status_detail="failed", total_paid_amount="0.00", transactions={"payments": []})
+    if outcome == "processing":
+        snapshot.update(status="processing", status_detail="processing")
+    if outcome == "conflict":
+        snapshot["transactions"] = approval["transactions"]
+    if outcome == "unavailable":
+        snapshot.pop("user_id")
+    if outcome == "review":
+        snapshot["currency"] = "USD"
+    if outcome == "failed":
+        assert notify(security_client).is_success
+        assert _sweep(security_db, 0, 1)["revisadas"] == 0
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    reserved = security_db.get(Inventory, 1).cantidad
+    assert _sweep(security_db, sale.id, 1)["revisadas"] == 0
+    first = _sweep(security_db, 0, 1)
+    assert _sweep(security_db, 0, 1)["canceladas"] == 0
+    security_db.expire_all()
+    assert sum(req.method == "POST" for req in calls) == 1
+    if outcome == "failed":
+        assert first["canceladas"] == 1
+        assert sale.estado == "CANCELADA"
+        assert security_db.get(Order, oid).estado == "CANCELADO"
+        assert security_db.get(Inventory, 1).cantidad == 20
+        snapshot.update(approval, last_updated_date=utcnow().isoformat())
+        for _ in range(2):
+            assert notify(security_client).is_success
+        security_db.expire_all()
+        assert sale.estado == "CANCELADA"
+        assert security_db.get(Inventory, 1).cantidad == 20
+        assert security_db.scalar(select(func.count()).select_from(mp_event).where(
+            mp_event.c.resultado == "APROBACION_NO_APLICABLE")) == 1
+        assert expect(commerce("GET", "/reportes/canales", uid=1)) == {}
+        assert expect(commerce("GET", "/reportes/pagos?solo_confirmados=true", uid=1)) == []
+    else:
+        assert first["diferidas"] == 1
+        assert sale.estado == security_db.get(Order, oid).estado == "PENDIENTE"
+        assert security_db.get(Inventory, 1).cantidad == reserved
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 0
+
+
+@pytest.mark.parametrize("env,mp,target,allowed", [
+    ("production", "production", "direct", False),
+    ("production", "test", "direct", False),
+    ("staging", "production", "direct", False),
+    ("development", "test", "direct", False),
+    ("staging", "test", "wrong", False),
+    ("staging", "test", "override", False),
+    ("staging", "test", "direct", True),
+    ("staging", "test", "pooler", True),
+])
+def test_scheduled_cli_isolation(monkeypatch, env, mp, target, allowed):
+    from unittest.mock import Mock
+    from scripts import expire_mobile_reservations as job
+
+    project = "a" * 20
+    direct = f"postgresql+psycopg://db.{project}.supabase.co/postgres"
+    urls = dict(direct=direct, wrong=direct.replace(project, "b" * 20),
+                override=direct + "?host=other.example",
+                pooler=f"postgresql+psycopg://postgres.{project}@aws-0-test.pooler.supabase.com/postgres")
+    monkeypatch.setenv("EXPIRATION_STAGING_PROJECT_REF", project)
+    monkeypatch.setattr(settings, "app_env", env)
+    monkeypatch.setattr(settings, "mercado_pago_environment", mp)
+    monkeypatch.setattr(settings, "database_url", urls[target])
+    monkeypatch.setattr("sys.argv", ["job", "--scheduled-after-id", "10", "--limit", "25"])
+    session = Mock(side_effect=RuntimeError("verified"))
+    monkeypatch.setattr(job, "SessionLocal", session)
+    if allowed:
+        with pytest.raises(RuntimeError, match="verified"):
+            job.main()
+        session.assert_called_once()
+    else:
+        with pytest.raises(SystemExit) as exc:
+            job.main()
+        assert exc.value.code == 2
+        session.assert_not_called()
+
+
+def test_staging_expiration_refuses_unknown_seller(order, commerce, security_db, network, monkeypatch):
+    from app.modules.payments.checkout import reconcile_attempt
+    from fastapi import HTTPException
+
+    pid = expect(commerce("POST", order[1], key="expiration-seller"))["pago_id"]
+    monkeypatch.setattr(settings, "app_env", "staging")
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    with pytest.raises(HTTPException, match="Sandbox"):
+        reconcile_attempt(security_db, pid, close_expired=True)
+    assert len(network[0]) == 1
+
+
+@pytest.mark.parametrize("case", ["clean", "no_total", "no_transactions", "paid", "authorization",
+                                  "refund", "chargeback", "different_id", "stale", "retry"])
+def test_remote_cancel_requires_inactive_order(order, commerce, network, security_db, monkeypatch, case):
+    from app.modules.sales.service import expire_sales
+
+    expect(commerce("POST", order[1], key="cancel-expired-pro"))
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    snapshot = dict(network[1], status="created", status_detail="created", total_paid_amount="0",
+                    transactions={"payments": []})
+    if case == "no_total":
+        snapshot.pop("total_paid_amount")
+    if case == "no_transactions":
+        snapshot.pop("transactions")
+    if case == "paid":
+        snapshot["total_paid_amount"] = "1"
+    if case == "authorization":
+        snapshot["transactions"]["payments"] = [dict(id="PAY1", amount=snapshot["total_amount"],
+            status="action_required", status_detail="waiting_capture", paid_amount="0")]
+    if case == "refund":
+        snapshot["transactions"]["refunds"] = [dict(id="REF1", transaction_id="PAY1", amount="1", status="processed")]
+    if case == "chargeback":
+        snapshot["transactions"]["chargebacks"] = [{"status": "in_process"}]
+    if case == "retry":
+        snapshot.update(status="action_required", status_detail="waiting_retry")
+    calls = []
+
+    def lookup(method, path, **kwargs):
+        calls.append((method, path))
+        if method == "POST":
+            assert path == "/v1/orders/ORDTST123/cancel" and kwargs["idempotency_key"]
+            return {}
+        assert path == "/v1/orders/ORDTST123"
+        if len(calls) == 1:
+            return snapshot
+        return dict(snapshot, status="canceled", status_detail="expired",
+                    id="ORDOTHER" if case == "different_id" else snapshot["id"],
+                    last_updated_date=(utcnow() - timedelta(days=1) if case == "stale" else utcnow()).isoformat())
+
+    monkeypatch.setattr(mercado_pago, "request", lookup)
+    result = expire_sales(security_db, None)
+    expected = ["GET", "POST", "GET"] if case in {"clean", "different_id", "stale"} else ["GET"]
+    assert [method for method, _ in calls] == expected
+    if case == "stale":
+        assert expire_sales(security_db, None)["ventas_canceladas"] == []
+        assert [method for method, _ in calls] == [*expected, "GET"]
+    assert result["ventas_canceladas"] == ([sale.id] if case == "clean" else [])
+    assert security_db.get(Inventory, 1).cantidad == (20 if case == "clean" else 18)
+
+
+def test_manual_and_admin_paths_preserve_uncertain_payment(order, commerce, network, security_db):
+    expect(commerce("POST", order[1], key="manual-open-order"))
+    sale = security_db.scalar(select(Sale))
+    for uid in (1, 2):
+        assert commerce("POST", f"/ventas/{sale.id}/cancelar", uid=uid,
+                        body={"motivo": "Solicitud manual"}).status_code == 409
+    assert commerce("POST", f"/mis-pedidos/{order[0]}/cancelar").status_code == 409
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    network[1].update(status="action_required", status_detail="waiting_retry", total_paid_amount="0",
+                      transactions={"payments": []})
+    assert expect(commerce("POST", "/ventas/expirar?limit=25", uid=1)) == {"ventas_canceladas": []}
+    assert security_db.get(Inventory, 1).cantidad == 18
+    assert security_db.scalar(select(Payment.estado)) == "PENDIENTE"
+
+
+@pytest.mark.parametrize("case", ["same_version_other_payment", "newer_event"])
+def test_replayed_closure_cannot_override_new_evidence(order, commerce, network, security_client, security_db, case):
+    from app.modules.sales.service import expire_sales
+
+    expect(commerce("POST", order[1], key="replay-expiration"))
+    snapshot = network[1]
+    snapshot.update(status="failed", status_detail="rejected_by_issuer", total_paid_amount="0")
+    payment = snapshot["transactions"]["payments"][0]
+    payment.update(status="failed", status_detail="rejected_by_issuer", paid_amount="0")
+    assert notify(security_client).is_success
+    assert security_db.scalar(select(Payment.estado)) == "RECHAZADO"
+    if case == "same_version_other_payment":
+        payment["id"] = "PAYOTHER"
+    else:
+        terminal = snapshot.copy()
+        snapshot.update(status="action_required", status_detail="waiting_retry",
+                        last_updated_date=(utcnow() + timedelta(seconds=2)).isoformat())
+        assert notify(security_client).is_success
+        snapshot.update(terminal)
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    assert expire_sales(security_db, None) == {"ventas_canceladas": []}
+    assert security_db.get(Inventory, 1).cantidad == 18
+
+
+def test_verified_historical_preference_can_reconcile_in_staging(order, commerce, network, monkeypatch, security_db):
+    from sqlalchemy import update
+    from app.core import sandbox_identity
+    from app.modules.mobile.model import mp_attempt
+    from app.modules.payments.checkout import reconcile_attempt
+
+    pid = expect(commerce("POST", order[1], key="legacy-identity"))["pago_id"]
+    security_db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
+        orden_externa=None, clave_orden=None, solicitud_orden=None, preferencia="legacy-pref"))
+    security_db.get(Payment, pid).proveedor_payment_id = "987"
+    security_db.commit()
+    seller, app_id = next(iter(sandbox_identity.AUTHORIZED["CHECKOUT_PRO"]))
+    monkeypatch.setattr(settings, "app_env", "staging")
+    monkeypatch.setattr(settings, "mercado_pago_environment", "test")
+    monkeypatch.setattr(settings, "mercado_pago_collector_id", seller)
+    monkeypatch.setattr(settings, "mercado_pago_application_id", app_id)
+    monkeypatch.setattr(sandbox_identity, "_verified", {})
+    monkeypatch.setattr(sandbox_identity, "account_owner", lambda profile: seller)
+
+    def lookup(method, path, **kwargs):
+        assert (method, path) == ("GET", "/v1/payments/987")
+        return dict(id=987, status="approved", date_last_updated=utcnow().isoformat(),
+                    collector_id=seller, currency_id="MXN", transaction_amount=network[1]["total_amount"],
+                    external_reference=network[1]["external_reference"])
+
+    monkeypatch.setattr(mercado_pago, "request", lookup)
+    assert reconcile_attempt(security_db, pid, close_expired=True) is None
+    assert security_db.scalar(select(Sale.estado)) == "CONFIRMADA"
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
+
+
+def test_approval_during_created_lookup_prevents_cancel(order, commerce, network, security_db, monkeypatch):
+    from app.modules.payments.checkout import apply_payment
+    from app.modules.sales.service import expire_sales
+
+    expect(commerce("POST", order[1], key="cancel-approval-race"))
+    sale = security_db.scalar(select(Sale))
+    sale.vence_at = security_db.scalar(select(Payment)).fecha_vencimiento = utcnow() - timedelta(minutes=1)
+    security_db.commit()
+    approval = network[1]
+    created = dict(approval, status="created", status_detail="created", total_paid_amount="0",
+                   last_updated_date=(utcnow() - timedelta(minutes=2)).isoformat(), transactions={"payments": []})
+
+    def lookup(method, path, **kwargs):
+        assert method == "GET"
+        apply_payment(security_db, approval["id"], approval, profile=kwargs["profile"])
+        return created
+
+    monkeypatch.setattr(mercado_pago, "request", lookup)
+    assert expire_sales(security_db, None) == {"ventas_canceladas": []}
+    assert security_db.scalar(select(Sale.estado)) == "CONFIRMADA"
+    assert security_db.scalar(select(func.count()).select_from(Ticket)) == 1
+    assert security_db.get(Inventory, 1).cantidad == 18
