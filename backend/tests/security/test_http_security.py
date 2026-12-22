@@ -25,6 +25,9 @@ PUBLIC = {
     ("POST", "/auth/google/challenge"),
     ("POST", "/auth/refresh"),
     ("POST", "/auth/register"),
+    ("POST", "/auth/clientes/solicitar-codigo"),
+    ("POST", "/auth/clientes/verificar-correo"),
+    ("POST", "/auth/clientes/restablecer-contrasena"),
     ("POST", "/auth/activar-cuenta"),
     ("POST", "/auth/restablecer-contrasena"),
 }

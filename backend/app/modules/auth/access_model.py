@@ -34,3 +34,13 @@ class AccessAudit(PrivateBase):
     usuario_id: Mapped[int] = mapped_column(BigInteger)
     accion: Mapped[str] = mapped_column(String, nullable=False)
     fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CustomerCode(PrivateBase):
+    __tablename__ = "codigo_cliente"
+
+    clave: Mapped[str] = mapped_column(String(64), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    vence: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    intentos: Mapped[int] = mapped_column(Integer, default=0)
+    verificado: Mapped[bool] = mapped_column(default=False)

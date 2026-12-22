@@ -61,6 +61,11 @@ class CustomerRegistrationService:
 
             normalized_email = str(data.email).strip().lower()
 
+            from app.core.config import settings
+            from app.modules.auth.customer_codes import consume_proof
+
+            if settings.app_env == "staging" or (settings.app_env != "production" and data.verificacion is not None):
+                consume_proof(db, normalized_email, data.verificacion)
             self._validate_unique_email(
                 db,
                 normalized_email,

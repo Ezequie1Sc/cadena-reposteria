@@ -85,9 +85,7 @@ class QuoteRequest(Lines):
             not self.sucursal_id or self.domicilio_id or self.metodo == "CONTRA_ENTREGA"
         ):
             raise ValueError("Recogida requiere sucursal y pago electrónico")
-        if self.modalidad == "DOMICILIO" and (
-            not self.domicilio_id or self.sucursal_id
-        ):
+        if self.modalidad == "DOMICILIO" and not self.domicilio_id:
             raise ValueError("Indica domicilio para elegir sucursal")
         return self
 
