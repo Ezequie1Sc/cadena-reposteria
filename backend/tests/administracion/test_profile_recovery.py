@@ -149,6 +149,11 @@ def test_historical_order_exact_binding_and_webhook(factory, monkeypatch, cutove
         recovery.recover_order(db, **args, transaction_id="PAY365")
         current = api.checkout.attempt(db, pid)
         assert current["estado"] == "CHALLENGE_PENDIENTE"
+        # La conciliación usa el perfil Sandbox verificado, sin confiar en el ID legado.
+        from app.core import sandbox_identity
+        monkeypatch.setattr(sandbox_identity, "_verified", {})
+        monkeypatch.setattr(sandbox_identity, "account_owner", lambda active: SANDBOX_SELLER)
+        assert api.checkout.reconcile_attempt(db, pid, close_expired=True) is None
         assert current["solicitud_orden"] == row["solicitud_orden"]
         assert not recovery.compatible(db, dict(current, referencia="changed"), profile)
         recovered = api.recover_payment(oid, db, actor, key)

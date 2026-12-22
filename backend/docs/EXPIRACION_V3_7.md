@@ -35,6 +35,21 @@ El límite es por página. El cron recorre IDs ascendentes hasta el máximo inic
 * Solo se libera sin pagos, con una solicitud interna de efectivo pendiente sin referencia o con todos los intentos cerrados sin cargo. Un rechazo recuperable permite reintentar antes del vencimiento. En Orders se vuelve a consultar cada intento y se contrasta versión, estado e identidad con el evento aplicado. Solo Pro en estado `created` sin actividad admite solicitar cancelación idempotente remota y consultar de nuevo. Nunca se crea una order desde el barrido.
 * Una preferencia histórica puede admitir varios pagos. La consulta de un pago rechazado aislado no prueba el cierre de toda la preferencia. Mantener estos casos, SPEI pendiente, inconsistencias y aprobaciones no aplicables en [conciliación](MERCADO_PAGO_RECOVERY_GUIDE.md). Una aprobación tardía elegible con reserva aún materializada puede confirmar recogida. Una aprobación posterior al cierre definitivo queda para revisión sin reponer ni descontar otra vez. Las marcas históricas de liberación conservan su recuperación previa.
 
+## Evidencia de cierre y conciliación
+
+Los estados de [Checkout Pro](https://www.mercadopago.com.mx/developers/es/docs/checkout-pro-orders/payment-management/status/order-status) y [Checkout API](https://www.mercadopago.com.mx/developers/en/docs/checkout-api-orders/payment-management/status/order-status) corresponden a la order completa. Una transacción rechazada puede coexistir con una order que espera otro intento. La [consulta por ID](https://www.mercadopago.com.mx/developers/en/reference/online-payments/checkout-api/get-order/get) distingue el importe pagado acumulado del importe de cada transacción.
+
+La siguiente política local es deliberadamente conservadora.
+
+| Respuesta verificada | Acción del barrido |
+| --- | --- |
+| `failed` o `canceled` con detalle terminal reconocido, `total_paid_amount=0` y `transactions.payments=[]` | Contrastar el diario y todos los intentos antes de liberar. |
+| Mismo caso con un pago fallido o cancelado | Exigir además ID, importe coincidente, detalle terminal y campo `paid_amount` informado sin cargo. Se conserva la representación histórica de Native con `paid_amount=null` y total explícito cero. |
+| Total ausente, pagos omitidos, varios pagos, detalle desconocido o contradictorio, reembolso o disputa | Conservar stock y revisar. La ausencia de un campo no equivale a cero. |
+| `action_required/waiting_retry`, autorización o procesamiento pendiente | Mantener la reserva, incluso si un intento individual falló. |
+| Pro `created/created` vencida, total pagado cero, lista de pagos explícitamente vacía y sin actividad financiera | Registrar la versión consultada antes de [solicitar cancelación](https://www.mercadopago.com.mx/developers/es/reference/online-payments/checkout-pro/cancel-order/post). Consultar nuevamente el mismo recurso. Exigir una versión posterior para aceptar el cierre. |
+
+Una respuesta parcial de creación puede seguir permitiendo abrir el checkout dentro de su ventana. Si la consulta detallada continúa omitiendo la evidencia exigida, la reserva queda diferida. En una venta pendiente con intentos MP, las rutas de cancelación manual devuelven 409 sin evidencia financiera. Usar conciliación y expiración verificadas. El endpoint administrativo de expiración conserva su respuesta `ventas_canceladas`. Un fallo inesperado revierte la venta en curso. Las ventas anteriores quedan confirmadas en la base y el próximo barrido con el mismo corte retoma las pendientes.
 
 ## Incorporación posterior del histórico
 

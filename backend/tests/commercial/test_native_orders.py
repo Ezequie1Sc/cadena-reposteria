@@ -31,6 +31,7 @@ def native_profile_fixture(monkeypatch):
 
 def native_order_response(body):
     res = order_response(body)
+    res["transactions"] = {"payments": []}
     res["user_id"] = settings.mp_native_collector_id
     res["integration_data"] = {"application_id": str(settings.mp_native_application_id)}
     return res

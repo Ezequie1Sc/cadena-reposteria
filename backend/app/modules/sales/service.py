@@ -206,6 +206,9 @@ def cancel_locked(db, actor, sale, data, *, expiration_evidence=None):
             .with_for_update()
         )
     )
+    # La cancelación manual no aporta una consulta terminal de Orders.
+    if expiration_evidence is None and sale.estado == "PENDIENTE" and not _unpaid(db, sale.id, payments, {}):
+        raise HTTPException(409, "Conciliar los pagos pendientes antes de cancelar")
     if expiration_evidence is not None:
         if (sale.estado != "PENDIENTE" or not expired(sale.vence_at)
                 or (order and order.estado != "PENDIENTE")
@@ -291,14 +294,26 @@ def _unpaid(db, sid, payments, evidence):
             continue
         if pay.proveedor != "MERCADO_PAGO" or pay.id not in evidence:
             return False
-        resource, version, state = evidence[pay.id]
+        snapshot = evidence[pay.id]
+        resource, version, state = snapshot.id, snapshot.last_updated_date, snapshot.payment_state()
+        transactions = snapshot.transactions.payments
+        if (not snapshot.closed_without_charge() or snapshot.external_reference != pay.referencia
+                or snapshot.total_amount != pay.monto or snapshot.currency != pay.moneda
+                or (transactions[0].id if transactions else None) != pay.proveedor_payment_id):
+            return False
+        if db.scalar(select(mp_event.c.pago_externo).where(
+            mp_event.c.pago_id == pay.id, mp_event.c.version > version
+        ).limit(1)):
+            return False
         if state != pay.estado or not db.scalar(
             select(mp_attempt.c.pago_id)
             .join(mp_event, mp_event.c.pago_id == mp_attempt.c.pago_id)
             .where(mp_attempt.c.pago_id == pay.id, mp_attempt.c.estado == state,
                    mp_attempt.c.orden_externa == resource, mp_attempt.c.actualizado == version,
+                   mp_attempt.c.referencia == snapshot.external_reference,
                    mp_event.c.pago_externo == resource, mp_event.c.version == version,
                    mp_event.c.estado == state, mp_event.c.resultado == "APLICADO",
+                   mp_event.c.monto == pay.monto, mp_event.c.moneda == pay.moneda,
                    mp_event.c.reembolsado == 0)
         ):
             return False

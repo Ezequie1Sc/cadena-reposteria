@@ -308,25 +308,50 @@ def reconcile_attempt(db, pid, *, close_expired=False):
     if close_expired and settings.app_env == "staging":
         db.commit()
         sandbox_identity.verify(settings, profile)
-    pay = db.get(Payment, pid)
+    pay = db.get(Payment, pid, populate_existing=True)
     created_at, payment_id = pay.created_at, pay.proveedor_payment_id
-    sale = db.get(Sale, pay.venta_id)
+    sale = db.get(Sale, pay.venta_id, populate_existing=True)
     close = close_expired and sale.estado == "PENDIENTE" and expired(sale.vence_at)
+    can_cancel = (close and row["producto"] == "CHECKOUT_PRO" and row["clave_orden"]
+                  and pay.estado == "PENDIENTE" and not pay.paid_at and not payment_id
+                  and pay.referencia == row["referencia"] and pay.monto == sale.total and pay.moneda == "MXN"
+                  and row["estado"] in {"CREANDO", "CONCILIACION", "PENDIENTE"}
+                  and not needs_review(db, sale.id)
+                  and not db.scalar(select(mp_event.c.pago_externo).where(
+                      mp_event.c.pago_id == pid, mp_event.c.estado != "PENDIENTE").limit(1)))
     db.commit()
     if row["clave_orden"]:
         order, data = mp_orders.obtain(row, first_send=False, created_at=created_at, profile=profile)
-        if (close and row["producto"] == "CHECKOUT_PRO" and order.unpaid_creation):
+        last = row["actualizado"]
+        if (can_cancel and order.unpaid_creation and order.explicit_zero()
+                and order.status_detail == "created"
+                and (not last or order.last_updated_date >= last.replace(tzinfo=last.tzinfo or timezone.utc))):
+            # Conservar la versión previa incluso si el proceso cae tras el POST.
+            # Un webhook concurrente puede haber cambiado la reserva durante el GET.
+            apply_payment(db, order.id, data, profile=profile)
+            current = attempt(db, pid)
+            current_pay = db.get(Payment, pid, populate_existing=True)
+            current_sale = db.get(Sale, current_pay.venta_id, populate_existing=True)
+            version = current["actualizado"]
+            if (current["orden_externa"] != order.id or not version
+                    or version.replace(tzinfo=version.tzinfo or timezone.utc) != order.last_updated_date
+                    or current["estado"] != "PENDIENTE" or current_pay.estado != "PENDIENTE"
+                    or current_pay.proveedor_payment_id or current_pay.paid_at
+                    or current_sale.estado != "PENDIENTE" or not expired(current_sale.vence_at)
+                    or needs_review(db, current_sale.id)):
+                raise HTTPException(409, "La reserva cambió durante la conciliación")
+            db.commit()
             key = str(uuid5(NAMESPACE_URL, "mercadopago/order/cancel/" + order.id))
             provider.request("POST", f"/v1/orders/{order.id}/cancel", idempotency_key=key, profile=profile)
-            data = provider.request("GET", "/v1/orders/" + order.id, profile=profile)
-        if data.get("external_reference") != row["referencia"]:
-            raise HTTPException(503, "Referencia de order no verificable")
+            before_cancel = order.last_updated_date
+            # Revalidar el mismo ID, referencia, comercio e importe después del POST.
+            order, data = mp_orders.obtain({**row, "orden_externa": order.id}, first_send=False,
+                                           created_at=created_at, profile=profile)
+            if order.last_updated_date <= before_cancel and order.closed_without_charge():
+                raise HTTPException(503, "Cierre de order sin versión posterior verificable")
         apply_payment(db, order.id, data, profile=profile)
-        if close:
-            # La respuesta posterior a /cancel puede diferir de la consulta inicial.
-            final = mp_orders.parse(data, product=row["producto"], operation="conciliacion")
-            if final.payment_state() in {"RECHAZADO", "CANCELADO"}:
-                return final.id, final.last_updated_date, final.payment_state()
+        if close and order.closed_without_charge():
+            return order
     else:
         if not payment_id:
             result = provider.request("GET", "/v1/payments/search",
