@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import pytest
 from fastapi import HTTPException
@@ -104,7 +104,7 @@ def simultaneous(fn):
         return list(pool.map(run, range(2)))
 
 
-@pytest.mark.parametrize("scenario", ["active", "expired", "sold_out", "delivery", "race",
+@pytest.mark.parametrize("scenario", ["created", "active", "expired", "sold_out", "delivery", "race",
                                       "cancel_confirmed", "legacy", "pending", "ambiguous",
                                       "manual", "legacy_lookup", "mixed_products", "native_distinct", "native_late", "native_resolution", "native_reconcile"])
 def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch, scenario):
@@ -148,6 +148,45 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
         quote = service.estimate(db, actor, QuoteRequest(modalidad="RECOGIDA", metodo="MERCADO_PAGO",
             sucursal_id=ids["branch"], productos=[dict(producto_id=ids["product"], cantidad=2)]), None)
         oid = service.checkout(db, actor, Confirm(cotizacion_id=quote["cotizacion_id"]), "order-key")["pedido_id"]
+
+    if scenario == "created":
+        from app.modules.mobile.model import mp_attempt
+        from app.modules.payments import checkout, mercado_pago, mp_orders
+
+        now = [datetime(2030, 1, 1, tzinfo=timezone.utc)]
+        monkeypatch.setattr(mp_orders, "utcnow", lambda: now[0])
+        monkeypatch.setattr("app.shared.commerce.utcnow", lambda: now[0])
+        with factory() as db:
+            db.scalar(select(Sale)).vence_at = now[0] + timedelta(hours=1)
+            db.commit()
+        calls = []
+        url = "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=ORDTST765"
+
+        def create(method, path, **kwargs):
+            calls.append((method, path))
+            body = kwargs["json"]
+            assert kwargs["idempotency_key"] and body["processing_mode"] == "manual"
+            return dict(id="ORDTST765", type="online", processing_mode="manual", status="created",
+                        external_reference=body["external_reference"], total_amount="20.00",
+                        currency="MXN", country_code="MEX", integration_data={"application_id": "99"},
+                        user_id="42", last_updated_date=now[0].isoformat(), checkout_url=url,
+                        created_date=now[0].isoformat(), expiration_time="PT1794S")
+
+        monkeypatch.setattr(mercado_pago, "request", create)
+        for _ in range(2):
+            with factory() as db:
+                result = checkout.start(db, db.get(User, uid), oid, "checkout-created")
+                assert result["accion"] == "ABRIR_CHECKOUT" and result["checkout_url"] == url
+        with factory() as db:
+            attempt = db.execute(select(mp_attempt)).mappings().one()
+            assert attempt["orden_externa"] == "ORDTST765" and attempt["checkout_url"] == url
+            now[0] += timedelta(seconds=1794)
+            assert checkout.overview(db, attempt["pago_id"])["checkout_url"] is None
+            assert db.scalars(select(Payment)).one().estado == "PENDIENTE"
+            assert db.scalar(select(func.count()).select_from(Ticket)) == 0
+        assert calls == [("POST", "/v1/orders")]
+        return
+
     def start(i):
         with factory() as db:
             if scenario == "native_distinct":
@@ -209,7 +248,6 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
 
         assert simultaneous(compete) == ([409, 200] if scenario == "native_resolution" else [200, 200])
     elif scenario != "active":
-        from datetime import timedelta
         from sqlalchemy import update
         from app.modules.mobile.model import mp_attempt, quote as quotes, dispatch
         from app.modules.payments import mercado_pago
@@ -261,7 +299,12 @@ def test_checkout_pro_concurrent_attempts_and_webhooks(commerce_pg, monkeypatch,
                     cancellations.append(kwargs["idempotency_key"])
                     return {}
                 status = ("canceled" if cancellations else "created") if scenario == "cancel_confirmed" else "processing"
-                return {**verified, "status":status,
+                if status == "created":
+                    expired_order = dict(verified, status=status, created_date="2020-01-01T00:00:00Z",
+                                         expiration_time="PT1794S")
+                    return {k: v for k, v in expired_order.items()
+                            if k not in {"status_detail", "total_paid_amount", "transactions"}}
+                return {**verified, "status":status, "status_detail":"expired" if cancellations else "processing",
                         "total_paid_amount":"0", "transactions":{},
                         "last_updated_date": (datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat()}
             assert method == "GET"

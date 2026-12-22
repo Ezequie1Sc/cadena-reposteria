@@ -1,5 +1,5 @@
 """Contratos de Orders para el checkout alojado en México."""
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 from decimal import Decimal
@@ -7,7 +7,9 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
+from pydantic import (AwareDatetime, BaseModel, Field, PrivateAttr, TypeAdapter, ValidationError,
+                      field_validator, model_validator)
+from pydantic_core import PydanticCustomError
 
 from app.core.config import settings
 from app.shared.commerce import utcnow
@@ -141,16 +143,118 @@ class OrderSnapshot(BaseModel):
         return self.total_paid_amount == 0
 
 
+# Metadato local del intento. No pertenece al cuerpo de creación de la order.
+CHECKOUT_WINDOW = "_checkout_window"
+_DURATION = re.compile(
+    r"P(?:(?P<days>[0-9]+)D)?(?:T(?:(?P<hours>[0-9]+)H)?(?:(?P<minutes>[0-9]+)M)?"
+    r"(?:(?P<seconds>[0-9]+)(?:[.,](?P<fraction>[0-9]{1,6}))?S)?)?"
+)
+
+
+def _duration(value):
+    # Duraciones fijas ISO 8601. No aproximar meses ni años como días.
+    match = _DURATION.fullmatch(value) if isinstance(value, str) else None
+    if not match or value.endswith("T"):
+        raise ValueError
+    parts = match.groupdict(default="0")
+    micros = int(parts.pop("fraction").ljust(6, "0"))
+    delta = timedelta(microseconds=micros, **{k: int(v) for k, v in parts.items()})
+    if delta <= timedelta(0):
+        raise ValueError
+    return delta
+
+
+_DATE = TypeAdapter(AwareDatetime)
+
+
+def checkout_window_from_response(fields):
+    if "created_date" not in fields and "expiration_time" not in fields:
+        return None
+    try:
+        value = fields.get("created_date")
+        if not isinstance(value, str) or "T" not in value:
+            raise ValueError
+        start = _DATE.validate_python(value).astimezone(timezone.utc)
+        end = start + _duration(fields.get("expiration_time"))
+        return {"start": start.isoformat(), "end": end.isoformat()}
+    except (ValueError, OverflowError):
+        return {"invalid": True}
+
+
+def merge_window(previous, current):
+    """Sin datos se conserva la vigencia previa. Un conflicto bloquea solo el enlace."""
+    if previous is None:
+        return current
+    if current is None or previous == current:
+        return previous
+    return {"invalid": True}
+
+
+def window_allows_open(window):
+    if window is None:
+        return True
+    try:
+        return datetime.fromisoformat(window["start"]) <= utcnow() < datetime.fromisoformat(window["end"])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 class HostedOrderSnapshot(OrderSnapshot):
     """Order de Checkout Pro vía Orders API, según la consulta detallada GET /v1/orders/{id}.
 
     Mercado Pago omite total_paid_amount en las orders de Checkout Pro que aún no registran
     cobros (verificado en Sandbox). Su ausencia no prueba que no hubo cargo: payment_state no
     aprueba sin ese importe y closed_without_charge exige además cero transacciones.
-    Los demás campos siguen siendo obligatorios, como en Checkout API.
+    Solo las orders created sin actividad financiera pueden omitir status_detail.
     """
 
     total_paid_amount: Money | None = None
+    status_detail: str | None = Field(default=None, min_length=1)
+
+    # Interpretar la ventana solo al abrir. Ni su ausencia ni su invalidez
+    # deben impedir leer estados financieros o cancelar una order vencida.
+    created_date: object | None = None
+    expiration_time: object | None = None
+
+    _creation_window: dict | None = PrivateAttr(default=None)
+
+    @property
+    def checkout_window(self):
+        fields = self.model_dump(include={"created_date", "expiration_time"}, exclude_unset=True)
+        return merge_window(self._creation_window, checkout_window_from_response(fields))
+
+    @property
+    def can_open(self):
+        return self.unpaid_creation and window_allows_open(self.checkout_window)
+
+    @property
+    def unpaid_creation(self):
+        tx = self.transactions
+        return (self.status == "created" and self.status_detail in (None, "created")
+                and self.total_paid_amount in (None, 0)
+                and not (tx.payments or tx.refunds or tx.chargebacks))
+
+    @model_validator(mode="after")
+    def validate_detail(self):
+        if self.status_detail is None and ("status_detail" in self.model_fields_set or not self.unpaid_creation):
+            raise PydanticCustomError("hosted_status_detail", "status_detail requerido o incompatible")
+        return self
+
+    def payment_state(self):
+        if self.status == "created" and not self.unpaid_creation:
+            return "DESCONOCIDO"
+        return super().payment_state()
+
+
+def _field_presence(data):
+    def kind(key):
+        if not isinstance(data, dict) or key not in data:
+            return "absent"
+        return "null" if data[key] is None else type(data[key]).__name__
+
+    return " ".join(f"{key}={kind(key)}" for key in (
+        "status_detail", "total_paid_amount", "transactions", "checkout_url"
+    ))
 
 
 def parse(data, *, product="CHECKOUT_API", operation="consulta"):
@@ -158,15 +262,17 @@ def parse(data, *, product="CHECKOUT_API", operation="consulta"):
     try:
         return model.model_validate(data)
     except ValidationError as exc:
-        fields = sorted({".".join(map(str, e["loc"])) or "respuesta"
-                         for e in exc.errors(include_input=False, include_url=False)})
-        logger.warning("event=order_validation result=rejected product=%s operation=%s fields=%s",
-                       product, operation, ",".join(fields))
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+        fields = sorted({"status_detail" if e["type"] == "hosted_status_detail"
+                         else ".".join(map(str, e["loc"])) or "respuesta" for e in errors})
+        kinds = sorted({e["type"] for e in errors})
+        logger.warning("event=order_validation result=rejected product=%s operation=%s fields=%s error_types=%s %s",
+                       product, operation, ",".join(fields), ",".join(kinds), _field_presence(data))
         raise HTTPException(503, "Respuesta de Orders incompleta") from None
 
 
 def _identity_mismatches(order, row, profile, native, known):
-    """Nombres de los controles de identidad que fallan; solo para el registro de diagnóstico."""
+    """Controles de identidad que fallan, sin exponer valores del proveedor."""
     checks = {
         "id": not known or order.id == known,
         "type": order.type == "online",
@@ -214,11 +320,12 @@ def obtain(row, *, first_send, created_at, profile):
                 or not ORDER_ID.fullmatch(str(items[0].get("id", "")))):
             raise HTTPException(503, "Order pendiente de conciliación")
         known = items[0]["id"]
+    creation = None
     operation = "consulta"
     if known:
         data = api.request("GET", "/v1/orders/" + known, profile=profile)
     else:
-        order_payload = {k: v for k, v in row["solicitud_orden"].items() if k != "contexto"}
+        order_payload = {k: v for k, v in row["solicitud_orden"].items() if k not in ("contexto", CHECKOUT_WINDOW)}
         data = api.request("POST", "/v1/orders", json=order_payload, idempotency_key=row["clave_orden"], profile=profile)
         operation = "creacion"
         if not native and _needs_detail(data):
@@ -228,6 +335,7 @@ def obtain(row, *, first_send, created_at, profile):
                 logger.warning("event=order_validation result=rejected product=%s operation=%s fields=id",
                                product, operation)
                 raise HTTPException(503, "Respuesta de Orders incompleta")
+            creation = data
             known = created
             data = api.request("GET", "/v1/orders/" + known, profile=profile)
             operation = "consulta_tras_creacion"
@@ -238,4 +346,21 @@ def obtain(row, *, first_send, created_at, profile):
         logger.warning("event=order_validation result=identity_mismatch product=%s operation=%s fields=%s",
                        product, operation, ",".join(_identity_mismatches(order, row, profile, native, known)))
         raise HTTPException(503, "Order no verificable")
+    if not native and order.status == "created":
+        if not order.unpaid_creation:
+            raise HTTPException(503, "Order pendiente de conciliación")
+        if creation is not None:
+            # El GET es la fuente de identidad. Ninguna evidencia contradictoria
+            # del POST puede quedar oculta al completar campos ausentes.
+            initial = parse({**data, **creation}, product=product, operation="creacion")
+            if not initial.unpaid_creation or _identity_mismatches(initial, row, profile, False, order.id):
+                raise HTTPException(503, "Order no verificable")
+            # Comparar las ventanas originales sin completar una fecha con la otra respuesta.
+            order._creation_window = checkout_window_from_response(creation)
+            if creation.get("checkout_url") is not None:
+                link = api.checkout_link(creation["checkout_url"])
+                if "checkout_url" not in data:
+                    data = {**data, "checkout_url": link}
+                elif data["checkout_url"] != link:
+                    raise HTTPException(503, "Enlaces de checkout inconsistentes")
     return order, data

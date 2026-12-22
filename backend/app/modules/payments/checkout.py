@@ -1,5 +1,5 @@
 """Intentos de Checkout Pro asociados a la venta reservada por el checkout móvil."""
-from datetime import timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -37,6 +37,18 @@ def needs_review(db, sale_id):
     return db.scalar(unresolved.limit(1)) is not None
 
 
+def _save_window(db, pid, window):
+    """Serializar con la recuperación y conservar la ventana al reutilizar la URL."""
+    if window is None:
+        return
+    request = db.scalar(select(mp_attempt.c.solicitud_orden).where(mp_attempt.c.pago_id == pid).with_for_update())
+    key = mp_orders.CHECKOUT_WINDOW
+    merged = mp_orders.merge_window(request.get(key), window)
+    if merged != request.get(key):
+        db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(
+            solicitud_orden={**request, key: merged}))
+
+
 def overview(db, pid):
     row = attempt(db, pid)
     pay = db.get(Payment, pid, populate_existing=True)
@@ -51,6 +63,14 @@ def overview(db, pid):
     else:
         reservation = "ACTIVA"
     url = None
+    due = pay.fecha_vencimiento
+    window = None
+    if row["producto"] == "CHECKOUT_PRO" and row["clave_orden"]:
+        window = (row["solicitud_orden"] or {}).get(mp_orders.CHECKOUT_WINDOW)
+        if window and "end" in window:
+            limits = [datetime.fromisoformat(window["end"])]
+            limits.extend(d.replace(tzinfo=d.tzinfo or timezone.utc) for d in (due, sale.vence_at) if d)
+            due = min(limits)
     if needs_review(db, pay.venta_id):
         action = "REVISION"
     elif pay.estado not in {"PENDIENTE", "EN_PROCESO"}:
@@ -60,6 +80,8 @@ def overview(db, pid):
     elif expired(pay.fecha_vencimiento) or reservation == "VENCIDA":
         action = "RESERVA_VENCIDA"
     elif pay.estado == "EN_PROCESO":
+        action = "CONSULTAR"
+    elif not mp_orders.window_allows_open(window):
         action = "CONSULTAR"
     elif row["checkout_url"]:
         try:
@@ -71,7 +93,7 @@ def overview(db, pid):
     else:
         action = "RECUPERAR_CHECKOUT"
     return dict(pago_id=pid, estado=pay.estado, estado_checkout=row["estado"],
-                checkout_url=url, vence=pay.fecha_vencimiento, accion=action,
+                checkout_url=url, vence=due, accion=action,
                 estado_pedido=order.estado, estado_reserva=reservation)
 
 
@@ -195,9 +217,12 @@ def start(db, actor, oid, key):
         ).values(orden_externa=order.id))
         if not saved.rowcount:
             raise HTTPException(503, "Identidad de order inconsistente")
+        _save_window(db, pid, order.checkout_window)
         db.commit()
         if order.status != "created" or order.total_paid_amount or order.transactions.payments:
             apply_payment(db, order.id, data, profile=profile)
+            return overview(db, pid)
+        if not order.can_open:
             return overview(db, pid)
         link = provider.checkout_link(data.get("checkout_url"))
         provider.logger.info("event=checkout_url_validation pedido_id=%s pago_id=%s result=valid", oid, pid)
@@ -377,6 +402,8 @@ def apply_payment(db, resource, data, *, expected_product=None, profile=None):
                            else order_data.merchant_matches(active_profile))
             associated = (associated and bool(row["clave_orden"]) and merchant_ok
                           and row["orden_externa"] in (None, resource))
+            if associated and row["producto"] == "CHECKOUT_PRO":
+                _save_window(db, pid, mp_orders.checkout_window_from_response(data))
             if associated and not row["orden_externa"]:
                 db.execute(update(mp_attempt).where(mp_attempt.c.pago_id == pid).values(orden_externa=resource))
         else:
