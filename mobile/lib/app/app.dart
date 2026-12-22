@@ -41,7 +41,7 @@ class DulceGestionApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      builder: (context, child) => AppConfig.isStaging
+      builder: (context, child) => AppConfig.usesSandboxBackend
           ? Banner(
               message: 'DEMO',
               location: BannerLocation.topEnd,

@@ -227,20 +227,24 @@ void main() {
   late _Bridge bridge;
   late _Server server;
   var generation = 1;
+  var env = 'staging';
 
   setUp(() {
     storage = _MemStorage();
     bridge = _Bridge();
     server = _Server();
     generation = 1;
+    env = 'staging';
   });
 
   FinancialRecoveryJournal journalFor([int account = 8]) =>
       FinancialRecoveryJournal(
         storage,
         account,
-        environmentOverride: 'staging',
-        apiBaseUrlOverride: AppConfig.stagingApiUrl,
+        environmentOverride: env,
+        apiBaseUrlOverride: env == 'production'
+            ? AppConfig.productionApiUrl
+            : AppConfig.stagingApiUrl,
       );
 
   FinancialCoordinator make([int account = 8]) {
@@ -1212,5 +1216,48 @@ void main() {
       expect(await journalFor(9).findPendingForOrder(45), isNull);
       expect(await journalFor().findPendingForOrder(45), isNotNull);
     });
+  });
+
+  group('Ambiente de captura Native (staging y demo)', () {
+    test('AppConfig.isSandboxEnvironment acepta solo staging y demo', () {
+      expect(AppConfig.isSandboxEnvironment('staging'), isTrue);
+      expect(AppConfig.isSandboxEnvironment('demo'), isTrue);
+      for (final other in ['production', 'development', 'qa', 'Demo', '']) {
+        expect(AppConfig.isSandboxEnvironment(other), isFalse, reason: other);
+      }
+    });
+
+    for (final sandbox in ['staging', 'demo']) {
+      test('$sandbox invoca el SDK de captura y envía un único pago', () async {
+        env = sandbox;
+        expect(await pay(), isNot(PaymentOutcome.cancelled));
+        expect(bridge.captures, 1);
+        expect(server.postsTo('/pagos-nativos').length, 1);
+        expect(
+          (await journalFor().findPendingForOrder(45))?.environment ?? sandbox,
+          sandbox,
+        );
+      });
+
+      test('$sandbox permite presentar 3DS cuando el backend lo anuncia',
+          () async {
+        env = sandbox;
+        server.caps['autenticacion_adicional'] = '3DS_2_0';
+        bridge.threeDs = true;
+        server.recovery = {..._challenge};
+        expect(await pay(), PaymentOutcome.challengePending);
+        expect(await make().canPresentChallenge(45), isTrue);
+      });
+    }
+
+    for (final blocked in ['production', 'qa']) {
+      test('$blocked nunca invoca el SDK ni envía pagos', () async {
+        env = blocked;
+        await expectLater(pay(), throwsA(anything));
+        expect(bridge.captures, 0);
+        expect(server.postsTo('/pagos-nativos'), isEmpty);
+        expect(await make().canPresentChallenge(45), isFalse);
+      });
+    }
   });
 }
