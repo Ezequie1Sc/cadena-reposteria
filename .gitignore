@@ -5,6 +5,7 @@
 # Documentación Markdown
 *.md
 *.MD
+!mobile/DEMO_BUILD.md
 
 # Variables de entorno y credenciales
 .env
