@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../shared/providers/core_providers.dart';
 import '../../auth/presentation/providers/auth_provider.dart';
@@ -154,7 +155,7 @@ class FinancialCoordinator {
     String amount = '',
   }) async {
     check();
-    if (journal.environment != 'staging') {
+    if (!AppConfig.isSandboxEnvironment(journal.environment)) {
       throw StateError('Captura deshabilitada');
     }
     final caps = await gateway.getCapabilities();
@@ -659,7 +660,7 @@ class FinancialCoordinator {
   /// No consulta la Order: [authenticate] vuelve a verificar todo.
   Future<bool> canPresentChallenge(int order) async {
     check();
-    if (journal.environment != 'staging') return false;
+    if (!AppConfig.isSandboxEnvironment(journal.environment)) return false;
     final entry = await journal.findPendingForOrder(order);
     if (entry == null || (entry.paymentId ?? 0) <= 0) return false;
     final caps = await gateway.getCapabilities();

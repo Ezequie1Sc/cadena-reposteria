@@ -67,8 +67,14 @@ abstract final class AppConfig {
   static bool get isProduction => environment == AppEnvironment.production;
   static bool get isDemo => environment == AppEnvironment.demo;
 
+  /// Único criterio de ambiente Sandbox (backend Staging, Mercado Pago de
+  /// prueba): QA (`staging`) y app normal de demostración (`demo`).
+  /// Production y cualquier otro valor quedan excluidos.
+  static bool isSandboxEnvironment(String env) =>
+      env == 'staging' || env == 'demo';
+
   /// Ambientes que consumen el backend Staging con Mercado Pago Sandbox.
-  static bool get usesSandboxBackend => isStaging || isDemo;
+  static bool get usesSandboxBackend => isSandboxEnvironment(envName);
 
   /// Flujo de tarjeta Checkout API Native (solo Sandbox: QA y demo).
   static bool get supportsNativeCardFlow => usesSandboxBackend;
