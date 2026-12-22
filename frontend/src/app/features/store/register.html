@@ -222,6 +222,14 @@
       }
     </article>
 
+  } @else if (saving()) {
+    <article class="panel page" role="status">
+      <p>{{ busy() ? 'Guardando la venta…' : 'Falta confirmar si se guardó la venta pausada.' }}</p>
+      <button type="button" class="btn" [disabled]="busy() || blocked()" (click)="hold()">
+        Recuperar guardado
+      </button>
+    </article>
+
   <!-- ETAPA 1: CATÁLOGO Y CARRITO -->
   } @else if (!paying()) {
     @if (!shift()) {
@@ -322,7 +330,7 @@
                 type="button"
                 class="tile"
                 [class.in-cart]="qty(p.id) > 0"
-                [disabled]="busy() || blocked() || !!heldId() || qty(p.id) >= p.cantidad"
+                [disabled]="busy() || blocked() || qty(p.id) >= p.cantidad"
                 [attr.aria-label]="'Agregar ' + p.nombre"
                 (click)="adjust(p, 1)"
               >
@@ -429,10 +437,43 @@
           <dg-badge [tone]="itemCount() > 0 ? 'accent' : 'neutral'">{{ itemCount() }}</dg-badge>
         </div>
 
+        @if (shift()) {
+          @if (customer(); as person) {
+            <div class="held-row">
+              <div><small>Cliente #{{ person.id }}</small><strong>{{ person.nombre }}</strong></div>
+              <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(null)">Quitar cliente</button>
+            </div>
+          } @else {
+            @if (customerMissing()) {
+              <p role="alert" class="hint">El cliente guardado ya no está disponible. Selecciona otro o continúa sin cliente.</p>
+              <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(null)">Continuar sin cliente</button>
+            }
+            <label class="field">Cliente (opcional)
+              <input type="search" autocomplete="off" maxlength="100" placeholder="Nombre, teléfono o correo"
+                [disabled]="busy()" [ngModel]="customerTerm()" (ngModelChange)="search($event)" />
+            </label>
+            @if (searching()) {
+              <small role="status">Buscando clientes…</small>
+            } @else if (searchError()) {
+              <p role="alert">{{ searchError() }}</p>
+            } @else if (customerTerm().trim().length >= 2) {
+              <div class="cart-items" aria-label="Clientes encontrados">
+                @for (person of matches(); track person.id) {
+                  <div class="held-row">
+                    <div><strong>{{ person.nombre }}</strong><small>Cliente #{{ person.id }}</small></div>
+                    <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(person)"
+                      [attr.aria-label]="'Seleccionar ' + person.nombre + ' #' + person.id">Seleccionar</button>
+                  </div>
+                } @empty {
+                  <small role="status">Sin clientes activos para esta búsqueda.</small>
+                }
+              </div>
+            }
+          }
+        }
+
         @if (heldId()) {
-          <p class="hint">
-            Venta recuperada #{{ heldId() }}. Puedes cobrarla o volver a pausarla. No se puede editar.
-          </p>
+          <p class="hint">Venta recuperada #{{ heldId() }}. Puedes modificarla antes de cobrar o guardar.</p>
         }
 
         <div class="cart-items">
@@ -454,10 +495,13 @@
               <div class="cart-detail">
                 <strong>{{ l.p.nombre }}</strong>
                 <small>{{ peso(l.p.precio) }} / ud</small>
+                @if (l.n > l.p.cantidad) {
+                  <small role="alert">Disponibles: {{ l.p.cantidad }}. Reduce la cantidad o elimina el producto.</small>
+                }
                 <div class="stepper">
                   <button
                     type="button"
-                    [disabled]="busy() || !!heldId()"
+                    [disabled]="busy()"
                     [attr.aria-label]="'Quitar ' + l.p.nombre"
                     (click)="adjust(l.p, -1)"
                   >
@@ -466,7 +510,7 @@
                   <span class="stepper-qty">{{ l.n }}</span>
                   <button
                     type="button"
-                    [disabled]="busy() || !!heldId() || l.n >= l.p.cantidad"
+                    [disabled]="busy() || l.n >= l.p.cantidad"
                     [attr.aria-label]="'Agregar ' + l.p.nombre"
                     (click)="adjust(l.p, 1)"
                   >
@@ -480,7 +524,7 @@
                 <button
                   type="button"
                   class="remove"
-                  [disabled]="busy() || !!heldId()"
+                  [disabled]="busy()"
                   [attr.aria-label]="'Eliminar ' + l.p.nombre"
                   (click)="adjust(l.p, -l.n)"
                 >
@@ -513,7 +557,7 @@
         <button
           type="button"
           class="btn btn-primary checkout"
-          [disabled]="busy() || blocked() || !shift() || !lines().length || !methods().length"
+          [disabled]="busy() || blocked() || !shift() || cartInvalid() || !methods().length"
           (click)="paying.set(true)"
         >
           <span>Cobrar · {{ currency(total()) }}</span>
@@ -532,14 +576,17 @@
 
             <div class="pause-actions">
               @if (heldId()) {
+                <button type="button" class="btn" [disabled]="busy() || blocked() || cartInvalid()" (click)="hold()">
+                  Guardar y pausar
+                </button>
                 <button type="button" class="btn" [disabled]="busy()" (click)="release()">
-                  Volver a pausar
+                  Volver sin guardar
                 </button>
               } @else {
                 <button
                   type="button"
                   class="btn"
-                  [disabled]="busy() || !lines().length || blocked()"
+                  [disabled]="busy() || cartInvalid() || blocked()"
                   (click)="hold()"
                 >
                   Pausar venta
@@ -565,12 +612,13 @@
                 <div class="held-row">
                   <div>
                     <strong>Venta #{{ c.id }}</strong>
+                    @if (c.contenido.cliente_id) { <small>Cliente #{{ c.contenido.cliente_id }}</small> }
                     <small>{{ c.contenido.productos.length }} productos diferentes</small>
                   </div>
                   <button
                     type="button"
                     class="btn"
-                    [disabled]="busy() || !!lines().length || blocked()"
+                    [disabled]="busy() || !!lines().length || !!heldId() || blocked()"
                     (click)="resume(c)"
                   >
                     Recuperar
@@ -796,6 +844,7 @@
           <div class="catalog-heading">
             <div>
               <h2>Resumen de venta</h2>
+              <p>{{ customer()?.nombre ?? 'Venta sin cliente registrado' }}</p>
               <p>{{ itemCount() }} {{ itemCount() === 1 ? 'artículo' : 'artículos' }}</p>
             </div>
           </div>
