@@ -19,6 +19,25 @@ class OrderEventItem extends Equatable {
   List<Object?> get props => [status, createdAt];
 }
 
+typedef BillingInfo = ({int saleId, int customerId, String? status});
+
+BillingInfo? _billing(Object? value) {
+  if (value is! Map<String, dynamic> || !value.containsKey('estado')) {
+    return null;
+  }
+  final sale = value['venta_id'];
+  final customer = value['cliente_id'];
+  final state = value['estado'];
+  if (sale is! int ||
+      sale <= 0 ||
+      customer is! int ||
+      customer <= 0 ||
+      !const {null, 'PENDIENTE', 'EMITIDA', 'CANCELADA'}.contains(state)) {
+    return null;
+  }
+  return (saleId: sale, customerId: customer, status: state as String?);
+}
+
 class OrderTracking extends Equatable {
   const OrderTracking({
     required this.orderId,
@@ -35,6 +54,7 @@ class OrderTracking extends Equatable {
     required this.total,
     required this.history,
     this.ticketId,
+    this.billing,
     this.distanceKm,
     this.addressSummary,
     this.changeDue,
@@ -53,6 +73,7 @@ class OrderTracking extends Equatable {
   final Money shipping;
   final Money total;
   final int? ticketId;
+  final BillingInfo? billing;
   final double? distanceKm;
   final String? addressSummary;
   final Money? changeDue;
@@ -81,6 +102,7 @@ class OrderTracking extends Equatable {
         shipping: shipping,
         total: total,
         ticketId: ticketId,
+        billing: billing?.status == null ? null : billing,
         distanceKm: distanceKm,
         addressSummary: addressSummary,
         changeDue: changeDue,
@@ -120,6 +142,7 @@ class OrderTracking extends Equatable {
       discount: Money.parse(json['descuento']),
       shipping: Money.parse(json['envio']),
       total: Money.parse(json['total']),
+      billing: _billing(json['facturacion']),
       ticketId: (json['ticket_id'] as num?)?.toInt(),
       distanceKm: double.tryParse(json['distancia_km']?.toString() ?? ''),
       addressSummary: addr,
@@ -132,7 +155,8 @@ class OrderTracking extends Equatable {
   }
 
   @override
-  List<Object?> get props => [orderId, folio, status, paymentStatus, total];
+  List<Object?> get props =>
+      [orderId, folio, status, paymentStatus, total, billing];
 }
 
 class TicketRecord extends Equatable {
