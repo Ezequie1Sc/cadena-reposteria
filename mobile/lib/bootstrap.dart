@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
+import 'core/storage/environment_origin_guard.dart';
+import 'core/storage/secure_storage_service.dart';
 import 'shared/providers/core_providers.dart';
 
 Future<void> bootstrap() async {
@@ -31,7 +33,37 @@ Future<void> bootstrap() async {
     return;
   }
   await initializeDateFormatting('es_MX');
-  final prefs = await SharedPreferences.getInstance();
+  final SharedPreferences prefs;
+  try {
+    // Aislamiento de datos locales por ambiente, antes de crear cualquier
+    // cliente HTTP, interceptor, sesión o recuperación financiera.
+    prefs = await SharedPreferences.getInstance();
+    await EnvironmentOriginGuard(
+      secure: SecureStorageService(),
+      prefs: prefs,
+    ).ensure();
+  } catch (_) {
+    runApp(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'No fue posible preparar el almacenamiento seguro. '
+                  'Cierra y vuelve a abrir la aplicación.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
 
   runApp(
     ProviderScope(
