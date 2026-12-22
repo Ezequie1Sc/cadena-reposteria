@@ -17,6 +17,9 @@ abstract final class ApiEndpoints {
   static const String changePassword = '/auth/cambiar-contrasena';
   static const String activateAccount = '/auth/activar-cuenta';
   static const String resetPassword = '/auth/restablecer-contrasena';
+  static const requestCustomerCode = '/auth/clientes/solicitar-codigo';
+  static const verifyCustomerEmail = '/auth/clientes/verificar-correo';
+  static const resetCustomerPassword = '/auth/clientes/restablecer-contrasena';
   static const String ensureCustomerProfile = '/mi-perfil';
 
   // Sucursales

@@ -8,7 +8,10 @@ void main() {
     test(
         'AppConfig bloquea Google sin ambiente válido y refresh tokens para FastAPI V3.5.0',
         () {
-      expect(AppConfig.supportsGoogleSignIn, AppConfig.envName == 'production');
+      expect(
+        AppConfig.supportsGoogleSignIn,
+        AppConfig.isProduction || AppConfig.isDemo,
+      );
       expect(
         AppConfig.validateEnvironment(envOverride: '', urlOverride: '').isValid,
         isFalse,

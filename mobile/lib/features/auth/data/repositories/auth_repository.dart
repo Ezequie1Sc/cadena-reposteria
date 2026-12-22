@@ -65,6 +65,58 @@ class AuthRepository {
     }
   }
 
+  String? challengeAudience;
+
+  Future<Map<String, dynamic>> _publicPost(
+    String path,
+    Map<String, String> body,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(
+          followRedirects: false,
+          extra: const {'skipAuth': true, 'skipAuthRedirect': true},
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (e) {
+      throw ErrorInterceptor.mapDioError(e);
+    }
+  }
+
+  Future<void> requestCode(String email, {required bool registration}) async {
+    await _publicPost(ApiEndpoints.requestCustomerCode, {
+      'email': email.trim().toLowerCase(),
+      'proposito': registration ? 'registro' : 'recuperacion',
+    });
+  }
+
+  Future<String> verifyEmail(String email, String code) async {
+    final result = await _publicPost(
+      ApiEndpoints.verifyCustomerEmail,
+      {'email': email.trim().toLowerCase(), 'codigo': code},
+    );
+    final proof = result['verificacion'];
+    if (proof is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(proof)) {
+      throw const FormatException('Verificación incompleta');
+    }
+    return proof;
+  }
+
+  Future<void> resetCustomerPassword(
+    String email,
+    String code,
+    String password,
+  ) async {
+    await _publicPost(ApiEndpoints.resetCustomerPassword, {
+      'email': email.trim().toLowerCase(),
+      'codigo': code,
+      'password': password,
+    });
+  }
+
   /// Solicita un nonce de un solo uso (vigencia 5 min) para Google Sign-In.
   Future<String> requestGoogleChallenge() async {
     try {
@@ -75,6 +127,12 @@ class AuthRepository {
       );
       final nonce =
           ((response.data ?? const {})['nonce'] as String?)?.trim() ?? '';
+      final audience = response.data?['web_client_id'];
+      challengeAudience = audience is String &&
+              RegExp(r'^[0-9]+-[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com$')
+                  .hasMatch(audience)
+          ? audience
+          : null;
       return nonce;
     } on DioException catch (e) {
       throw ErrorInterceptor.mapDioError(e);
@@ -147,9 +205,11 @@ class AuthRepository {
     required String email,
     required String password,
     String? phone,
+    String? verification,
   }) async {
     try {
       final payload = <String, dynamic>{
+        if (verification != null) 'verificacion': verification,
         'nombre': firstName.trim(),
         'apellido': lastName.trim(),
         'email': email.trim().toLowerCase(),
