@@ -1,10 +1,11 @@
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.roles import RoleID
 from app.core.auth import DbSession
 from app.core.permissions import AdminUser, StaffUser, scope_branch
 from app.modules.categories.model import Category
+from app.modules.customers.model import Customer
 from app.modules.inventory.model import Inventory
 from app.modules.products.model import Product
 from app.modules.tickets.schemas import TicketResponse
@@ -16,6 +17,8 @@ from .schemas import (
     Assignment,
     Basket,
     CartOut,
+    CartDetail,
+    PosCustomer,
     CatalogItem,
     CategoryOut,
     Checkout,
@@ -52,6 +55,22 @@ def rows(db, stmt):
     return [dict(row) for row in db.execute(stmt).mappings()]
 
 
+def catalog_items(branch):
+    return (
+        select(
+            Product.id,
+            Product.nombre,
+            Product.sku,
+            Product.codigo_barras,
+            Product.precio,
+            Product.categoria_id,
+            Inventory.cantidad,
+        )
+        .join(Inventory, Inventory.producto_id == Product.id)
+        .where(Inventory.sucursal_id == branch, Inventory.asignado, Product.activo)
+    )
+
+
 @router.get("/catalogo", response_model=list[CatalogItem])
 def catalogo(
     db: DbSession,
@@ -66,19 +85,7 @@ def catalogo(
     branch = scope_branch(db, actor, sucursal_id)
     if branch is None:
         raise HTTPException(422, "Indica sucursal_id")
-    stmt = (
-        select(
-            Product.id,
-            Product.nombre,
-            Product.sku,
-            Product.codigo_barras,
-            Product.precio,
-            Product.categoria_id,
-            Inventory.cantidad,
-        )
-        .join(Inventory, Inventory.producto_id == Product.id)
-        .where(Inventory.sucursal_id == branch, Inventory.asignado, Product.activo)
-    )
+    stmt = catalog_items(branch)
     if q:
         stmt = stmt.where(
             Product.nombre.icontains(q, autoescape=True)
@@ -253,9 +260,33 @@ def historial(
     return rows(db, stmt.order_by(ledger.c.id).limit(limit).offset(offset))
 
 
+def customer_query():
+    name = func.trim(Customer.nombre + " " + func.coalesce(Customer.apellido, ""))
+    return select(Customer.id, name.label("nombre")).where(Customer.activo)
+
+
+@router.get("/sesiones/{sid}/clientes", response_model=list[PosCustomer])
+def buscar_clientes(sid: int, db: DbSession, actor: StaffUser, q: str = Query(min_length=2, max_length=100)):
+    svc.session_row(db, sid, actor, "vender")
+    term = q.strip()
+    if len(term) < 2:
+        return []
+    stmt = customer_query()
+    name = stmt.selected_columns.nombre
+    return rows(db, stmt.where(
+        name.icontains(term, autoescape=True) | Customer.telefono.icontains(term, autoescape=True)
+        | Customer.email.icontains(term, autoescape=True)
+    ).order_by(name, Customer.id).limit(15))
+
+
 @router.post("/sesiones/{sid}/carritos", status_code=201, response_model=CartOut)
-def guardar(sid: int, data: Basket, db: DbSession, actor: StaffUser):
-    return svc.hold(db, actor, sid, data)
+def guardar(sid: int, data: Basket, db: DbSession, actor: StaffUser, key: Key = None):
+    return svc.hold(db, actor, sid, data, key)
+
+
+@router.post("/sesiones/{sid}/carritos/{cid}/pausar", status_code=201, response_model=CartOut)
+def volver_a_pausar(sid: int, cid: int, data: Basket, db: DbSession, actor: StaffUser, key: Key):
+    return svc.hold(db, actor, sid, data, key, previous=cid)
 
 
 @router.get("/sesiones/{sid}/carritos", response_model=list[CartOut])
@@ -327,7 +358,17 @@ def resumen(sid: int, db: DbSession, actor: StaffUser):
     }
 
 
-@router.get("/sesiones/{sid}/carritos/{cid}", response_model=CartOut)
+@router.get("/sesiones/{sid}/carritos/{cid}", response_model=CartDetail)
 def recuperar(sid: int, cid: int, db: DbSession, actor: StaffUser):
-    svc.session_row(db, sid, actor, "vender")
-    return svc.held(db, sid, cid)._mapping
+    session = svc.session_row(db, sid, actor, "vender")
+    saved = svc.held(db, sid, cid)
+    basket = Basket.model_validate(saved.contenido)
+    customer = None
+    if basket.cliente_id:
+        customer = db.execute(customer_query().where(
+            Customer.id == basket.cliente_id
+        )).mappings().first()
+    items = catalog_items(session["sucursal_id"]).where(
+        Product.id.in_([line.producto_id for line in basket.productos])
+    )
+    return {**saved._mapping, "cliente": customer, "catalogo": rows(db, items)}

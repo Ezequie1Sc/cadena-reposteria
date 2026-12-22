@@ -159,8 +159,19 @@ def held(db, sid, cid):
 
 
 @atomic
-def hold(db, actor, sid, data):
+def hold(db, actor, sid, data, key=None, previous=None):
     row = session_row(db, sid, actor, "vender")
+    content = data.model_dump(mode="json")
+    if key:
+        prior, digest = begin_idempotency(db, actor, "pos_pausa", key, {
+            "sesion": sid, "anterior": previous, "contenido": content,
+        })
+        if prior:
+            return db.execute(select(cart).where(
+                cart.c.id == prior, cart.c.sesion_id == sid
+            )).mappings().one()
+    if previous is not None:
+        held(db, sid, previous)
     if data.cliente_id and not db.scalar(
         select(Customer.activo).where(Customer.id == data.cliente_id)
     ):
@@ -179,7 +190,14 @@ def hold(db, actor, sid, data):
     )
     if any(stock.get(i.producto_id, 0) < i.cantidad for i in data.productos):
         raise HTTPException(409, "Producto no disponible")
-    return add(db, cart, sesion_id=sid, contenido=data.model_dump(mode="json"))
+    # Cada nueva pausa reemplaza la anterior sin reutilizar su identificador.
+    # Otra pestaña con una copia antigua no podrá cobrar el contenido equivocado.
+    if previous is not None:
+        db.execute(update(cart).where(cart.c.id == previous).values(estado="DESCARTADO"))
+    result = add(db, cart, sesion_id=sid, contenido=content)
+    if key:
+        finish_idempotency(db, actor, "pos_pausa", key, digest, result["id"])
+    return result
 
 
 @atomic
@@ -193,9 +211,12 @@ def discard(db, actor, sid, cid):
 @atomic
 def checkout(db, actor, data, key):
     employee, branch = operator(db, actor, "vender")
-    prior, digest = begin_idempotency(
-        db, actor, "pos_checkout", key, data.model_dump(mode="json")
-    )
+    # Conservar la huella de cobros anteriores a V4.0.
+    payload = data.model_dump(mode="json")
+    for field in ("edicion", "total_esperado"):
+        if payload[field] is None:
+            del payload[field]
+    prior, digest = begin_idempotency(db, actor, "pos_checkout", key, payload)
     if prior:
         sale = db.get(Sale, prior)
         if sale.sucursal_id != branch:
@@ -204,11 +225,10 @@ def checkout(db, actor, data, key):
             db, db.scalar(select(Ticket).where(Ticket.venta_id == prior)), sale
         )
     session_row(db, data.sesion_id, actor, "vender", context=(employee, branch))
-    basket = (
-        Basket.model_validate(held(db, data.sesion_id, data.carrito_id).contenido)
-        if data.carrito_id
-        else data.compra
-    )
+    basket = data.compra
+    if data.carrito_id:
+        original = held(db, data.sesion_id, data.carrito_id)
+        basket = data.edicion or Basket.model_validate(original.contenido)
     method = db.scalar(
         select(PaymentMethod)
         .where(PaymentMethod.codigo == data.metodo, PaymentMethod.activo)
@@ -219,6 +239,8 @@ def checkout(db, actor, data, key):
     sale = reserve_sale(
         db, actor, SaleCreate(sucursal_id=branch, **basket.model_dump())
     )
+    if data.total_esperado is not None and data.total_esperado != sale.total:
+        raise HTTPException(409, "Cambió el importe. Recupera la venta y revisa el total.")
     sale.numero_venta = f"VEN-{sale.id:05d}"
     sale.vence_at = None
     sale.estado = "CONFIRMADA"
@@ -262,7 +284,9 @@ def checkout(db, actor, data, key):
     )
     if data.carrito_id:
         db.execute(
-            update(cart).where(cart.c.id == data.carrito_id).values(estado="COBRADO")
+            update(cart).where(cart.c.id == data.carrito_id).values(
+                estado="COBRADO", contenido=basket.model_dump(mode="json")
+            )
         )
     finish_idempotency(db, actor, "pos_checkout", key, digest, sale.id)
     return present(db, ticket, sale)
