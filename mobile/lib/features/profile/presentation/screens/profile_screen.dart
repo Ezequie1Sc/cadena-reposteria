@@ -178,7 +178,7 @@ class ProfileScreen extends ConsumerWidget {
               await ref.read(authProvider.notifier).logout();
               if (context.mounted) {
                 AppToast.info(context, 'Sesión cerrada', 'Hasta pronto.');
-                context.go(AppRoutes.welcome);
+                context.go(AppRoutes.login);
               }
             },
             icon: const Icon(LucideIcons.logOut, size: 18),

@@ -85,7 +85,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
       if (!mounted) return;
       if (closedCurrent) {
         AppToast.info(context, 'Sesión cerrada', 'Tu sesión fue revocada.');
-        context.go(AppRoutes.welcome);
+        context.go(AppRoutes.login);
       } else {
         AppToast.success(
           context,
@@ -123,7 +123,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
         'Sesiones cerradas',
         'Todas las sesiones activas fueron revocadas.',
       );
-      context.go(AppRoutes.welcome);
+      context.go(AppRoutes.login);
     } finally {
       if (mounted) setState(() => _loggingOutAll = false);
     }

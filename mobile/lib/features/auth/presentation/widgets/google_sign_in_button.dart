@@ -15,18 +15,22 @@ class GoogleSignInButton extends StatelessWidget {
     required this.onPressed,
     this.isLoading = false,
     this.label = 'Continuar con Google',
+    this.forceLight = false,
   });
 
   final VoidCallback? onPressed;
   final bool isLoading;
   final String label;
+  final bool forceLight;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = !forceLight && theme.brightness == Brightness.dark;
     final backgroundColor = isDark ? const Color(0xFF1F1A1B) : Colors.white;
-    final borderColor = isDark ? context.dulce.border : const Color(0xFFDADCE0);
+    final borderColor = isDark
+        ? context.dulce.border
+        : (forceLight ? Colors.transparent : const Color(0xFFDADCE0));
     final foregroundColor =
         isDark ? theme.colorScheme.onSurface : const Color(0xFF1F1F1F);
 
