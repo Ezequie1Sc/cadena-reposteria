@@ -16,12 +16,17 @@ class GoogleSignInButton extends StatelessWidget {
     this.isLoading = false,
     this.label = 'Continuar con Google',
     this.forceLight = false,
+    this.compact = false,
   });
 
   final VoidCallback? onPressed;
   final bool isLoading;
   final String label;
   final bool forceLight;
+
+  /// Variante compacta: solo el emblema oficial, con [label] como tooltip y
+  /// etiqueta de accesibilidad.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +38,49 @@ class GoogleSignInButton extends StatelessWidget {
         : (forceLight ? Colors.transparent : const Color(0xFFDADCE0));
     final foregroundColor =
         isDark ? theme.colorScheme.onSurface : const Color(0xFF1F1F1F);
+
+    if (compact) {
+      return Tooltip(
+        message: label,
+        child: Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: SizedBox.square(
+            dimension: 56,
+            child: OutlinedButton(
+              key: const ValueKey('google-signin-button'),
+              onPressed: isLoading ? null : onPressed,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.square(56),
+                padding: EdgeInsets.zero,
+                backgroundColor: backgroundColor,
+                disabledBackgroundColor:
+                    backgroundColor.withValues(alpha: 0.72),
+                side: BorderSide(color: borderColor, width: 1.2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+              child: isLoading
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: theme.colorScheme.primary,
+                      ),
+                    )
+                  : const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CustomPaint(painter: _GoogleGLogoPainter()),
+                    ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return OutlinedButton(
       key: const ValueKey('google-signin-button'),

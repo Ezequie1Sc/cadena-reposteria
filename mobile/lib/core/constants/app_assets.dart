@@ -14,6 +14,7 @@ abstract final class AppAssets {
 
   // 02. Mascota oficial (uso estratégico según reglas de marca)
   static const String chefWelcome = 'assets/mascot/chef_welcome.webp';
+  static const String chefAuth = 'assets/mascot/chef_auth.webp';
   static const String mascotAvatar = 'assets/mascot/mascot_avatar.webp';
   static const String mascotDefault = 'assets/mascot/mascot_default.webp';
   static const String chefPreparingOrder =

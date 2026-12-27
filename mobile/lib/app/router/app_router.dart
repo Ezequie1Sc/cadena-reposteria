@@ -108,34 +108,15 @@ final routerProvider = Provider<GoRouter>((ref) {
           },
         ),
       ),
+      // Login y Register comparten la misma página: al alternar entre ellas
+      // el lienzo de autenticación se conserva y se transforma en sitio.
       GoRoute(
         path: AppRoutes.login,
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
-          key: state.pageKey,
-          transitionDuration: const Duration(milliseconds: 380),
-          reverseTransitionDuration: const Duration(milliseconds: 280),
-          child: const LoginScreen(),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            if (MediaQuery.disableAnimationsOf(context)) return child;
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: const Cubic(0.16, 1.0, 0.3, 1.0),
-              reverseCurve: Curves.easeInCubic,
-            );
-            final slide = Tween<Offset>(
-              begin: const Offset(0, 0.045),
-              end: Offset.zero,
-            ).animate(curved);
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(position: slide, child: child),
-            );
-          },
-        ),
+        pageBuilder: (context, state) => _authPage(const LoginScreen()),
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (_, __) => const RegisterScreen(),
+        pageBuilder: (context, state) => _authPage(const RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.verifyEmail,
@@ -240,7 +221,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.paymentMethods,
         builder: (_, state) => PaymentMethodsScreen(
-          amountLabel: state.extra is String ? state.extra as String : '\$0.00 MXN',
+          amountLabel:
+              state.extra is String ? state.extra as String : '\$0.00 MXN',
         ),
       ),
       GoRoute(
@@ -322,3 +304,20 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+/// Página única de autenticación (ver el lienzo compartido `AuthShell`).
+CustomTransitionPage<void> _authPage(Widget child) {
+  return CustomTransitionPage<void>(
+    key: const ValueKey('auth-shell-page'),
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      );
+    },
+  );
+}
