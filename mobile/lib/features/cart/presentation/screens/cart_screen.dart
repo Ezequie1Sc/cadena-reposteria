@@ -189,7 +189,7 @@ class CartScreen extends ConsumerWidget {
                         }
                         AppToast.show(
                           context,
-                          type: AppToastType.info,
+                          type: AppToastType.removal,
                           title: context.commerceText.removedProduct,
                           actionLabel: context.commerceText.undo,
                           duration: const Duration(seconds: 5),

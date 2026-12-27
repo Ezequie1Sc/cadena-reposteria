@@ -2,9 +2,7 @@ import '../../../app/localization/commerce_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../app/router/app_routes.dart';
 import '../../../shared/widgets/feedback/app_toast.dart';
 import '../../catalog/domain/entities/catalog_models.dart';
 import 'providers/cart_provider.dart';
@@ -24,14 +22,7 @@ Future<bool> addWithCartFeedback(
       AppToast.warning(context, 'Stock insuficiente', 'Ajusta la cantidad.');
       return false;
     }
-    final router = GoRouter.of(context);
-    AppToast.show(
-      context,
-      type: AppToastType.success,
-      title: context.commerceText.cartAdded,
-      actionLabel: context.commerceText.viewCart,
-      onAction: () => router.go(AppRoutes.cart),
-    );
+    AppToast.success(context, context.commerceText.cartAdded);
     await HapticFeedback.selectionClick();
     return true;
   } catch (_) {
