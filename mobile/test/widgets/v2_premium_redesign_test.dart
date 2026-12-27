@@ -63,6 +63,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('LoginScreen ofrece Explorar como invitado sin overflow',
+      (tester) async {
+    await tester.pumpWidget(wrap(const LoginScreen()));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Explorar como invitado'));
+    await tester.tap(find.text('Explorar como invitado'));
+    await tester.pumpAndSettle();
+    expect(find.text('Acceso al catálogo en vivo'), findsOneWidget);
+    expect(find.text('Crear cuenta gratis'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'LoginScreen muestra botón Continuar con Google sin simular sesión',
       (tester) async {

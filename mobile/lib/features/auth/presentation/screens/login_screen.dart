@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -279,9 +281,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             V5Spacing.xxl,
                             V5Spacing.xxl,
                           ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 480),
+                          // Padding (no ConstrainedBox) para que IntrinsicHeight
+                          // mida el encabezado con el mismo ancho del layout.
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: math.max(
+                                0,
+                                (constraints.maxWidth -
+                                        V5Spacing.lg -
+                                        V5Spacing.xxl -
+                                        480) /
+                                    2,
+                              ),
+                            ),
+                            child: Center(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -342,7 +355,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                               ),
                                             ),
                                             const SizedBox(
-                                                height: V5Spacing.xs),
+                                              height: V5Spacing.xs,
+                                            ),
                                             Text(
                                               'Tus momentos dulces te esperan.',
                                               style: V5Typography.subtitle
@@ -530,18 +544,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                                   height: V5Spacing.xxl,
                                                 ),
                                                 Center(
-                                                  child: TextButton(
-                                                    onPressed: _submitting ||
-                                                            _googleSubmitting
-                                                        ? null
-                                                        : _handleGuestNotice,
-                                                    style: TextButton.styleFrom(
-                                                      foregroundColor: isDark
-                                                          ? V5Colors.white
-                                                          : V5Colors.burgundy,
-                                                    ),
-                                                    child: const Text(
-                                                      'Explorar como invitado',
+                                                  child: SizedBox(
+                                                    height: 48,
+                                                    child: TextButton(
+                                                      onPressed: _submitting ||
+                                                              _googleSubmitting
+                                                          ? null
+                                                          : _handleGuestNotice,
+                                                      style:
+                                                          TextButton.styleFrom(
+                                                        foregroundColor: isDark
+                                                            ? V5Colors.white
+                                                            : V5Colors.burgundy,
+                                                      ),
+                                                      child: const Text(
+                                                        'Explorar como invitado',
+                                                      ),
                                                     ),
                                                   ),
                                                 ),

@@ -165,7 +165,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       // Si la precarga excede el presupuesto, arranca sin bloquear.
     }
     if (!mounted) return;
-    _controller.forward();
+    unawaited(_controller.forward());
   }
 
   Future<void> _precacheWordmarkSvg() async {
@@ -194,8 +194,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final totalLockupWidth = (media.width * 0.78).clamp(260.0, 340.0);
     final gap = isCompact ? 7.0 : 8.5;
     final mascotFinalSize = (totalLockupWidth * 0.285).clamp(74.0, 92.0);
-    final wordmarkWidth = (totalLockupWidth - mascotFinalSize - gap)
-        .clamp(178.0, 240.0);
+    final wordmarkWidth =
+        (totalLockupWidth - mascotFinalSize - gap).clamp(178.0, 240.0);
     final mascotStartSize = (mascotFinalSize * 1.48).clamp(112.0, 134.0);
 
     final mascotTargetDx = -(totalLockupWidth / 2) + (mascotFinalSize / 2);
