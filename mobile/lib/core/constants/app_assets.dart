@@ -91,46 +91,37 @@ abstract final class AppAssets {
   static const String chefPaymentPending =
       'assets/feedback/chef_payment_pending.webp';
 
-  // 07. Seis banners fotográficos oficiales para el carrusel del Home
-  static const String bannerCakes = 'assets/banners/banner_cakes.webp';
-  static const String bannerDesserts = 'assets/banners/banner_desserts.webp';
-  static const String bannerBakery = 'assets/banners/banner_bakery.webp';
-  static const String bannerDrinks = 'assets/banners/banner_drinks.webp';
-  static const String bannerCelebrations =
-      'assets/banners/banner_celebrations.webp';
-  static const String bannerSweetMoments =
-      'assets/banners/banner_sweet_moments.webp';
+  // 07. Banners fotográficos demostrativos del carrusel del Home (16:9).
+  static const String bannerNewCake = 'assets/banners/banner_new_cake.webp';
+  static const String bannerCupcakesPromo =
+      'assets/banners/banner_cupcakes_promo.webp';
+  static const String bannerFreshBakery =
+      'assets/banners/banner_fresh_bakery.webp';
+  static const String bannerCoffeeCookies =
+      'assets/banners/banner_coffee_cookies.webp';
 
+  /// Los textos solo se usan como descripción accesible: los banners ya
+  /// incluyen su composición y no llevan capas superpuestas.
   static const List<HomeBannerAsset> homeBanners = [
     HomeBannerAsset(
-      assetPath: bannerCakes,
-      eyebrow: 'Repostería artesanal',
-      title: 'Pasteles hechos con dedicación',
+      assetPath: bannerNewCake,
+      eyebrow: 'Novedad',
+      title: 'Nuevo pastel de fresas',
     ),
     HomeBannerAsset(
-      assetPath: bannerDesserts,
-      eyebrow: 'Antojo del día',
-      title: 'Postres frescos en cada sucursal',
+      assetPath: bannerCupcakesPromo,
+      eyebrow: 'Cupcakes',
+      title: 'Cupcakes artesanales',
     ),
     HomeBannerAsset(
-      assetPath: bannerBakery,
-      eyebrow: 'Horneado diario',
-      title: 'Panadería tradicional y suave',
+      assetPath: bannerFreshBakery,
+      eyebrow: 'Panadería',
+      title: 'Pan recién horneado',
     ),
     HomeBannerAsset(
-      assetPath: bannerDrinks,
-      eyebrow: 'El complemento ideal',
-      title: 'Bebidas para acompañar tu postre',
-    ),
-    HomeBannerAsset(
-      assetPath: bannerCelebrations,
-      eyebrow: 'Ocasiones especiales',
-      title: 'Comparte en tus celebraciones',
-    ),
-    HomeBannerAsset(
-      assetPath: bannerSweetMoments,
-      eyebrow: 'DulceGestión',
-      title: 'El lado dulce del día',
+      assetPath: bannerCoffeeCookies,
+      eyebrow: 'Café y galletas',
+      title: 'Café con galletas',
     ),
   ];
 
@@ -152,6 +143,19 @@ abstract final class AppAssets {
   /// - Usa coincidencias por palabras completas o prefijos de palabra para evitar
   ///   falsos positivos como «te» dentro de «temporada» o «gluten».
   /// - Devuelve [categoryDefault] para categorías nuevas o no reconocidas.
+  /// Fotografía WebP (fondo transparente) de la categoría, con la misma
+  /// clasificación que [categoryIconForName]. Fallback: `category_default`.
+  static String categoryPhotoForName(String rawName) {
+    final icon = categoryIconForName(rawName);
+    final file = icon.split('/').last.replaceAll('.svg', '.webp');
+    return '$categoryPhotoDir$file';
+  }
+
+  static const String categoryPhotoDir = 'assets/category/';
+  static const String categoryPhotoAll = '${categoryPhotoDir}category_all.webp';
+  static const String categoryPhotoDefault =
+      '${categoryPhotoDir}category_default.webp';
+
   static String categoryIconForName(String rawName) {
     final normalized = _normalize(rawName);
     if (normalized.isEmpty ||

@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_durations.dart';
 import '../../../app/theme/app_radius.dart';
-import '../../../app/theme/app_shadows.dart';
 import '../../../app/theme/app_theme_extensions.dart';
 import '../../../core/constants/app_assets.dart';
 import '../images/app_images.dart';
@@ -291,6 +290,10 @@ class _CommerceTab extends StatelessWidget {
   }
 }
 
+/// Navegación inferior flotante V5.0 con carrito central elevado.
+///
+/// Conserva el contrato de índices del `StatefulShellRoute`
+/// (0 Inicio, 1 Productos, 2 Carrito, 3 Pedidos, 4 Perfil).
 class AppBottomNavigation extends StatelessWidget {
   const AppBottomNavigation({
     super.key,
@@ -303,45 +306,279 @@ class AppBottomNavigation extends StatelessWidget {
   final int cartCount;
   final ValueChanged<int> onTap;
 
+  static const double cartButtonSize = 54;
+
+  static const _items = [
+    (LucideIcons.house, 'Inicio'),
+    (LucideIcons.layoutGrid, 'Productos'),
+    (LucideIcons.shoppingCart, 'Carrito'),
+    (LucideIcons.receiptText, 'Pedidos'),
+    (LucideIcons.userRound, 'Perfil'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cs = Theme.of(context).colorScheme;
+    final surface = isDark ? const Color(0xFF1C1719) : Colors.white;
 
-    return ColoredBox(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: cs.surface,
-              borderRadius: AppRadius.borderDock,
-              border: Border.all(color: context.dulce.border),
-              boxShadow: isDark
-                  ? AppShadows.floatingNavDark
-                  : AppShadows.floatingNavLight,
-            ),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: AppRadius.borderDock,
-              clipBehavior: Clip.antiAlias,
+    void select(int i) {
+      HapticFeedback.selectionClick();
+      onTap(i);
+    }
+
+    // Sin fondo propio: la barra flota sobre el contenido
+    // (MainShellScreen usa Scaffold.extendBody).
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        // Margen superior para el carrito elevado.
+        padding: const EdgeInsets.fromLTRB(14, 22, 14, 2),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topCenter,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(24),
+                border: isDark ? Border.all(color: context.dulce.border) : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
+                    blurRadius: 22,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Row(
                   children: [
-                    for (int i = 0; i < _commerceDestinations.length; i++)
+                    for (var i = 0; i < _items.length; i++)
                       Expanded(
-                        child: _CommerceTab(
-                          i,
-                          currentIndex == i,
-                          cartCount,
-                          () => onTap(i),
+                        child: _FloatingTab(
+                          icon: _items[i].$1,
+                          label: _items[i].$2,
+                          selected: currentIndex == i,
+                          isCart: i == 2,
+                          cartCount: cartCount,
+                          onTap: () => select(i),
                         ),
                       ),
                   ],
                 ),
+              ),
+            ),
+            // Carrito central elevado con curvatura del color del fondo.
+            Positioned(
+              top: -cartButtonSize / 2 + 2,
+              child: _CartButton(
+                count: cartCount,
+                selected: currentIndex == 2,
+                onTap: () => select(2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingTab extends StatelessWidget {
+  const _FloatingTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.isCart,
+    required this.cartCount,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final bool isCart;
+  final int cartCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final active = isDark ? const Color(0xFFE5A3AE) : AppColors.burgundy;
+    final inactive = context.dulce.textSecondary;
+    final color = selected ? active : inactive;
+    final duration =
+        AppDurations.resolve(context, const Duration(milliseconds: 240));
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: isCart ? 'Carrito, $cartCount unidades' : label,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // El carrito reserva el hueco que ocupa su botón elevado.
+              SizedBox(
+                height: 22,
+                child: isCart
+                    ? null
+                    : TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(end: color),
+                        duration: duration,
+                        builder: (_, c, __) => Icon(icon, size: 21, color: c),
+                      ),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  style: (Theme.of(context).textTheme.labelSmall ??
+                          const TextStyle(fontSize: 11))
+                      .copyWith(
+                    fontSize: 11,
+                    letterSpacing: 0.1,
+                    color: color,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                  child: Text(label, maxLines: 1),
+                ),
+              ),
+              const SizedBox(height: 4),
+              // Indicador inferior animado de la sección activa.
+              AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                width: selected ? 16 : 0,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: active,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CartButton extends StatelessWidget {
+  const _CartButton({
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = AppBottomNavigation.cartButtonSize;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final duration =
+        AppDurations.resolve(context, const Duration(milliseconds: 220));
+    final hasItems = count > 0;
+
+    // Vacío: fondo neutro e icono gris (borgoña si es la sección activa).
+    // Con productos: borgoña, icono blanco y contador real.
+    final neutral = isDark ? const Color(0xFF2A2326) : const Color(0xFFF1ECED);
+    final background = hasItems ? AppColors.burgundy : neutral;
+    final activeAccent = isDark ? const Color(0xFFE5A3AE) : AppColors.burgundy;
+    final iconColor = hasItems
+        ? Colors.white
+        : (selected ? activeAccent : context.dulce.textSecondary);
+    final shadow = hasItems
+        ? AppColors.burgundy.withValues(alpha: isDark ? 0.45 : 0.30)
+        : Colors.black.withValues(alpha: isDark ? 0.35 : 0.10);
+
+    return ExcludeSemantics(
+      // La pestaña inferior ya expone «Carrito, N unidades».
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: background,
+            shape: BoxShape.circle,
+            border: hasItems
+                ? null
+                : Border.all(color: context.dulce.border, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: shadow,
+                blurRadius: hasItems ? 14 : 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: iconColor),
+                    duration: duration,
+                    builder: (_, c, __) =>
+                        Icon(LucideIcons.shoppingCart, size: 23, color: c),
+                  ),
+                  Positioned(
+                    right: 9,
+                    top: 9,
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      transitionBuilder: (c, a) => FadeTransition(
+                        opacity: a,
+                        child: ScaleTransition(scale: a, child: c),
+                      ),
+                      child: hasItems
+                          ? Container(
+                              key: ValueKey(count),
+                              constraints: const BoxConstraints(minWidth: 17),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Text(
+                                count > 99 ? '99+' : '$count',
+                                textAlign: TextAlign.center,
+                                textScaler: TextScaler.noScaling,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('empty')),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

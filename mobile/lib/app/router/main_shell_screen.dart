@@ -30,6 +30,9 @@ class MainShellScreen extends ConsumerWidget {
         }
       },
       child: Scaffold(
+        // La barra flota sobre el contenido; el cuerpo recibe su altura como
+        // padding inferior en MediaQuery.
+        extendBody: !useRail,
         body: Row(
           children: [
             if (useRail)
@@ -40,7 +43,26 @@ class MainShellScreen extends ConsumerWidget {
               ),
             Expanded(
               key: const ValueKey('commerce-content'),
-              child: navigationShell,
+              // Inicio deja pasar el contenido bajo la barra y reserva el
+              // espacio al final de su scroll; el resto de secciones conserva
+              // el hueco inferior. Misma estructura en todas las secciones
+              // para no reconstruir las ramas.
+              child: Builder(
+                builder: (context) {
+                  final floatsOverContent = navigationShell.currentIndex == 0;
+                  final inset = MediaQuery.paddingOf(context).bottom;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom: floatsOverContent || useRail ? 0 : inset,
+                    ),
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeBottom: !floatsOverContent && !useRail,
+                      child: navigationShell,
+                    ),
+                  );
+                },
+              ),
             ),
           ],
         ),
