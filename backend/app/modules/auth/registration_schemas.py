@@ -1,7 +1,7 @@
 
 """Esquemas para el registro público de clientes."""
 
-from app.modules.auth.identity import NewPassword
+from app.modules.auth.identity import CustomerNewPassword
 
 from pydantic import (
     BaseModel,
@@ -36,7 +36,7 @@ class CustomerRegistrationRequest(BaseModel):
         description="Correo electrónico del cliente",
     )
 
-    password: NewPassword
+    password: CustomerNewPassword
     verificacion: str | None = Field(default=None, min_length=64, max_length=64, repr=False)
 
     telefono: str | None = Field(
