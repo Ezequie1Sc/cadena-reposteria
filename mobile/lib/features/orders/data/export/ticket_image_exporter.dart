@@ -38,12 +38,19 @@ class TicketImageExporter {
     }
   }
 
-  /// Guarda el PNG en la galería («Imágenes/DulceGestion»).
-  Future<void> save(Uint8List bytes, String fileName) async {
-    await _channel.invokeMethod<bool>('saveImage', {
+  /// Guarda el PNG en la galería («Imágenes/DulceGestion») y devuelve la URI
+  /// `content://` de MediaStore, si el sistema la proporciona.
+  Future<String?> save(Uint8List bytes, String fileName) {
+    return _channel.invokeMethod<String>('saveImage', {
       'bytes': bytes,
       'name': fileName,
     });
+  }
+
+  /// Abre la imagen guardada con el selector nativo de aplicaciones.
+  /// Lanza `PlatformException(code: 'no_app')` si no hay una compatible.
+  Future<void> open(String uri) async {
+    await _channel.invokeMethod<bool>('openImage', uri);
   }
 
   /// Abre el selector nativo para compartir el PNG.

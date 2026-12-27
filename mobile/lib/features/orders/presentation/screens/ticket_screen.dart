@@ -38,17 +38,13 @@ class _TicketScreenState extends ConsumerState<TicketScreen> {
     if (_busy != null) return;
     setState(() => _busy = action);
     final name = TicketImageExporter.fileNameFor(ticket.ticketNumber);
+    var saved = false;
+    String? savedUri;
     try {
       final bytes = await _exporter.capture(_receiptKey);
       if (action == _ExportAction.download) {
-        await _exporter.save(bytes, name);
-        if (mounted) {
-          AppToast.success(
-            context,
-            'Ticket guardado',
-            'Imágenes › DulceGestion',
-          );
-        }
+        savedUri = await _exporter.save(bytes, name);
+        saved = true;
       } else {
         await _exporter.share(bytes, name);
       }
@@ -74,6 +70,14 @@ class _TicketScreenState extends ConsumerState<TicketScreen> {
       );
     } finally {
       if (mounted) setState(() => _busy = null);
+    }
+    // La confirmación solo aparece si el archivo se guardó correctamente.
+    if (saved && mounted) {
+      await TicketDownloadedSheet.show(
+        context,
+        fileName: name,
+        onOpen: savedUri == null ? null : () => _exporter.open(savedUri!),
+      );
     }
   }
 
@@ -437,6 +441,216 @@ class _TicketSkeleton extends StatelessWidget {
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
       ],
+    );
+  }
+}
+
+/// Confirmación de descarga: no se cierra por tiempo, solo con «Listo».
+class TicketDownloadedSheet extends StatelessWidget {
+  const TicketDownloadedSheet({
+    super.key,
+    required this.fileName,
+    required this.onOpen,
+  });
+
+  final String fileName;
+
+  /// `null` si el sistema no devolvió una URI para abrir la imagen.
+  final Future<void> Function()? onOpen;
+
+  static Future<void> show(
+    BuildContext context, {
+    required String fileName,
+    required Future<void> Function()? onOpen,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 320),
+              reverseDuration: Duration(milliseconds: 200),
+            ),
+      builder: (_) => TicketDownloadedSheet(fileName: fileName, onOpen: onOpen),
+    );
+  }
+
+  Future<void> _open(BuildContext context) async {
+    try {
+      await onOpen!();
+    } on PlatformException catch (e) {
+      if (!context.mounted) return;
+      AppToast.warning(
+        context,
+        e.code == 'no_app'
+            ? 'No hay una app para abrir imágenes'
+            : 'No se pudo abrir la imagen',
+        'Tu ticket sigue guardado en Imágenes › DulceGestion.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const ink = Color(0xFF1B1B1F);
+    const muted = Color(0xFF7A7377);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final check = Container(
+      width: 60,
+      height: 60,
+      decoration: const BoxDecoration(
+        color: OrderColors.success,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: const Icon(LucideIcons.check, color: Colors.white, size: 30),
+    );
+    final display = fileName.endsWith('.png')
+        ? fileName.substring(0, fileName.length - 4)
+        : fileName;
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: reduce
+                  ? check
+                  : TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.5, end: 1),
+                      duration: const Duration(milliseconds: 420),
+                      curve: Curves.easeOutBack,
+                      builder: (_, v, child) =>
+                          Transform.scale(scale: v, child: child),
+                      child: check,
+                    ),
+            ),
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              child: const Text(
+                '¡Ticket descargado!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Tu comprobante se ha guardado correctamente.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: muted, fontSize: 13.5),
+            ),
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: V5Colors.homeCream,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    LucideIcons.image,
+                    size: 20,
+                    color: V5Colors.burgundy,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          display,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: ink,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Text(
+                          'Imagen PNG',
+                          style: TextStyle(color: muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    LucideIcons.circleCheck,
+                    size: 18,
+                    color: OrderColors.success,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            if (onOpen != null) ...[
+              Material(
+                color: V5Colors.burgundy,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _open(context),
+                  child: const SizedBox(
+                    height: 54,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          LucideIcons.imageUp,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Abrir imagen',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: V5Colors.burgundy,
+                minimumSize: const Size.fromHeight(54),
+                side: const BorderSide(color: V5Colors.burgundy, width: 1.2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Listo'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

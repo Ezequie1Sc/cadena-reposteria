@@ -2,7 +2,11 @@ package com.dulcegestion.mobile
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.os.Build
@@ -13,6 +17,8 @@ import android.provider.MediaStore
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Guarda el ticket comercial (PNG) en la galería del dispositivo.
@@ -39,6 +45,10 @@ class ReceiptExportChannelHandler(
 
     init {
         channel.setMethodCallHandler { call, result ->
+            if (call.method == "openImage") {
+                openImage(call.arguments as? String, result)
+                return@setMethodCallHandler
+            }
             if (call.method != "saveImage") {
                 result.notImplemented()
                 return@setMethodCallHandler
@@ -88,19 +98,19 @@ class ReceiptExportChannelHandler(
     private fun save(bytes: ByteArray, name: String, result: MethodChannel.Result) {
         Thread {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     saveWithMediaStore(bytes, name)
                 } else {
                     saveLegacy(bytes, name)
                 }
-                main.post { result.success(true) }
+                main.post { result.success(uri?.toString()) }
             } catch (_: Exception) {
                 main.post { result.error("failed", "No se pudo guardar la imagen.", null) }
             }
         }.start()
     }
 
-    private fun saveWithMediaStore(bytes: ByteArray, name: String) {
+    private fun saveWithMediaStore(bytes: ByteArray, name: String): Uri? {
         val resolver = activity.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
@@ -120,10 +130,11 @@ class ReceiptExportChannelHandler(
             resolver.delete(uri, null, null)
             throw e
         }
+        return uri
     }
 
     @Suppress("DEPRECATION")
-    private fun saveLegacy(bytes: ByteArray, name: String) {
+    private fun saveLegacy(bytes: ByteArray, name: String): Uri? {
         val dir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
             ALBUM,
@@ -131,12 +142,43 @@ class ReceiptExportChannelHandler(
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("dir")
         val file = File(dir, name)
         file.writeBytes(bytes)
+        // El escáner devuelve la URI content:// de MediaStore (no file://).
+        var scanned: Uri? = null
+        val latch = CountDownLatch(1)
         MediaScannerConnection.scanFile(
             activity,
             arrayOf(file.absolutePath),
             arrayOf("image/png"),
-            null,
-        )
+        ) { _, uri ->
+            scanned = uri
+            latch.countDown()
+        }
+        latch.await(5, TimeUnit.SECONDS)
+        return scanned
+    }
+
+    /** Abre la imagen guardada con el selector nativo (URI de MediaStore). */
+    private fun openImage(raw: String?, result: MethodChannel.Result) {
+        val uri = raw?.let(Uri::parse)
+        if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT ||
+            uri.authority != MediaStore.AUTHORITY
+        ) {
+            result.error("invalid", "URI no válida.", null)
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "image/png")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (view.resolveActivity(activity.packageManager) == null) {
+            result.error("no_app", "No hay una aplicación para abrir imágenes.", null)
+            return
+        }
+        try {
+            activity.startActivity(Intent.createChooser(view, "Abrir imagen"))
+            result.success(true)
+        } catch (_: ActivityNotFoundException) {
+            result.error("no_app", "No hay una aplicación para abrir imágenes.", null)
+        }
     }
 
     fun dispose() {
