@@ -7,11 +7,12 @@ import '../../../../app/theme/app_radius.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_theme_extensions.dart';
 import '../../../../core/constants/app_assets.dart';
-import '../../../../shared/widgets/cards/app_cards.dart';
 import '../../../../shared/widgets/feedback/app_states.dart';
 import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../../cart/presentation/cart_feedback.dart';
 import '../../../catalog/presentation/providers/catalog_provider.dart';
+import '../../../catalog/domain/entities/catalog_models.dart';
+import '../../../home/presentation/widgets/home_product_card.dart';
 import '../providers/favorites_provider.dart';
 
 class FavoritesScreen extends ConsumerWidget {
@@ -22,6 +23,11 @@ class FavoritesScreen extends ConsumerWidget {
     final favIds = ref.watch(favoritesProvider);
     final catalog = ref.watch(branchCatalogProvider).valueOrNull ?? const [];
     final favProducts = catalog.where((p) => favIds.contains(p.id)).toList();
+    final categoryNames = {
+      for (final c in ref.watch(categoriesProvider).valueOrNull ??
+          const <CategoryItem>[])
+        c.id: c.name,
+    };
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final width = MediaQuery.sizeOf(context).width;
     final columns = scale >= 1.5 ? 1 : ((width - 32) / 148).floor().clamp(1, 4);
@@ -79,12 +85,18 @@ class FavoritesScreen extends ConsumerWidget {
                       crossAxisCount: columns,
                       crossAxisSpacing: AppSpacing.md,
                       mainAxisSpacing: AppSpacing.md,
-                      mainAxisExtent: 158 + 70 * scale,
+                      mainAxisExtent: HomeProductCard.extentFor(
+                        (width -
+                                AppSpacing.lg * 2 -
+                                AppSpacing.md * (columns - 1)) /
+                            columns,
+                        scale,
+                      ),
                     ),
                     itemCount: favProducts.length,
                     itemBuilder: (_, idx) {
                       final product = favProducts[idx];
-                      return ProductCard(
+                      return HomeProductCard(
                         key: ValueKey(product.id),
                         name: product.name,
                         price: product.price,
@@ -98,7 +110,8 @@ class FavoritesScreen extends ConsumerWidget {
                         onToggleFavorite: () => ref
                             .read(favoritesProvider.notifier)
                             .toggle(product.id),
-                        stockBadge: product.stock == 0 ? 'Agotado' : null,
+                        category: categoryNames[product.categoryId],
+                        soldOut: product.stock == 0,
                         onAddToCart: product.stock > 0
                             ? () => addWithCartFeedback(context, ref, product)
                             : null,

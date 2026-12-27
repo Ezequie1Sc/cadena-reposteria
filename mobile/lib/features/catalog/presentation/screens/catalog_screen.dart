@@ -10,7 +10,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_theme_extensions.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../shared/widgets/buttons/app_buttons.dart';
-import '../../../../shared/widgets/cards/app_cards.dart';
 import '../../../../shared/widgets/dialogs/app_dialogs.dart';
 import '../../../../shared/widgets/feedback/app_states.dart';
 import '../../../../shared/widgets/images/app_images.dart';
@@ -19,6 +18,9 @@ import '../../../../shared/widgets/loading/app_skeletons.dart';
 import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../../cart/presentation/cart_feedback.dart';
 import '../../../favorites/presentation/providers/favorites_provider.dart';
+import '../../../home/presentation/widgets/home_category_item.dart';
+import '../../../home/presentation/widgets/home_product_card.dart';
+import '../../domain/entities/catalog_models.dart';
 import '../providers/catalog_provider.dart';
 
 enum _CatalogSort { defaultOrder, priceAsc, priceDesc, nameAsc }
@@ -134,8 +136,11 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final width = MediaQuery.sizeOf(context).width;
     final columns = scale >= 1.5 ? 1 : ((width - 32) / 156).floor().clamp(2, 5);
-    final hasActiveFilters =
-        _onlyInStock || _sort != _CatalogSort.defaultOrder;
+    final hasActiveFilters = _onlyInStock || _sort != _CatalogSort.defaultOrder;
+    final categoryNames = {
+      for (final c in categoriesAsync.valueOrNull ?? const <CategoryItem>[])
+        c.id: c.name,
+    };
 
     return Scaffold(
       appBar: AppHeader(
@@ -225,33 +230,31 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                       ],
                     ),
                   ),
-                  categoriesAsync.when(
-                    loading: () => const SizedBox(
-                      height: 44,
-                      child: Padding(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                        child: Row(
-                          children: [
-                            ShimmerBox(
-                              width: 86,
-                              height: 38,
-                              borderRadius: AppRadius.borderPill,
-                            ),
-                            SizedBox(width: 8),
-                            ShimmerBox(
-                              width: 102,
-                              height: 38,
-                              borderRadius: AppRadius.borderPill,
-                            ),
-                          ],
+                  SizedBox(
+                    height:
+                        HomeCategoryItem.size + 12 + 18 * scale.clamp(1.0, 2.0),
+                    child: categoriesAsync.when(
+                      loading: () => ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg,
+                        ),
+                        itemCount: 5,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(width: AppSpacing.sm),
+                        itemBuilder: (_, __) => const Align(
+                          alignment: Alignment.topCenter,
+                          child: ShimmerBox(
+                            width: HomeCategoryItem.size,
+                            height: HomeCategoryItem.size,
+                            borderRadius:
+                                BorderRadius.all(Radius.circular(999)),
+                          ),
                         ),
                       ),
-                    ),
-                    error: (_, __) => const SizedBox.shrink(),
-                    data: (cats) => SizedBox(
-                      height: 46 * scale,
-                      child: ListView.separated(
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (cats) => ListView.separated(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.lg,
                         ),
@@ -261,9 +264,9 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                             const SizedBox(width: AppSpacing.sm),
                         itemBuilder: (_, idx) {
                           if (idx == 0) {
-                            return CategoryCard(
+                            return HomeCategoryItem(
                               label: 'Todos',
-                              iconAsset: AppAssets.categoryAll,
+                              imageAsset: AppAssets.categoryPhotoAll,
                               selected: _categoryId == null,
                               onTap: () => setState(() {
                                 _categoryId = null;
@@ -272,9 +275,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                             );
                           }
                           final cat = cats[idx - 1];
-                          return CategoryCard(
+                          return HomeCategoryItem(
                             label: cat.name,
-                            iconAsset: AppAssets.categoryIconForName(cat.name),
+                            imageAsset:
+                                AppAssets.categoryPhotoForName(cat.name),
                             selected: _categoryId == cat.id,
                             onTap: () => setState(() {
                               _categoryId = cat.id;
@@ -376,18 +380,25 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                           crossAxisCount: columns,
                           crossAxisSpacing: AppSpacing.md,
                           mainAxisSpacing: AppSpacing.md + 2,
-                          mainAxisExtent: 192 + 68 * scale,
+                          mainAxisExtent: HomeProductCard.extentFor(
+                            (width -
+                                    AppSpacing.lg * 2 -
+                                    AppSpacing.md * (columns - 1)) /
+                                columns,
+                            scale,
+                          ),
                         ),
                         itemCount: visible.length,
                         itemBuilder: (_, index) {
                           final product = visible[index];
-                          return ProductCard(
+                          return HomeProductCard(
+                            key: ValueKey(product.id),
                             name: product.name,
                             price: product.price,
                             imageUrl: product.imageUrl,
                             heroTag: 'catalog-product-${product.id}',
-                            stockBadge:
-                                product.stock > 0 ? 'Disponible' : 'Agotado',
+                            category: categoryNames[product.categoryId],
+                            soldOut: product.stock == 0,
                             isFavorite: favorites.contains(product.id),
                             onTap: () => context.push(
                               AppRoutes.productDetail(product.id),
@@ -427,6 +438,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                   ],
                 );
               },
+            ),
+            // Espacio para la barra de navegación flotante.
+            SliverToBoxAdapter(
+              child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
             ),
           ],
         ),

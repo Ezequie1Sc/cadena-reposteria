@@ -3,10 +3,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/theme/v5_design_system.dart';
 import '../../../../core/utils/money.dart';
+import '../../../../shared/widgets/commerce/sold_out_overlay.dart';
 import '../../../../shared/widgets/images/app_images.dart';
 
-/// Tarjeta de producto del Home: fotografía protagonista, favorito discreto,
-/// nombre, precio en borgoña y botón compacto para agregar al carrito.
+/// Tarjeta editorial de producto (Home, catálogo y favoritos): fotografía 4:5
+/// redondeada sin contenedor, favorito blanco arriba a la derecha, agregar
+/// borgoña abajo a la derecha y, debajo, nombre, categoría y precio.
 class HomeProductCard extends StatelessWidget {
   const HomeProductCard({
     super.key,
@@ -16,155 +18,163 @@ class HomeProductCard extends StatelessWidget {
     required this.isFavorite,
     required this.onTap,
     required this.onToggleFavorite,
+    this.category,
     this.onAddToCart,
     this.heroTag,
     this.soldOut = false,
   });
 
+  /// Relación de aspecto de la fotografía (ancho / alto).
+  static const double imageAspect = 4 / 5;
+
+  /// Alto del bloque de texto a escala 1.0 (nombre en dos líneas, categoría
+  /// y precio).
+  static const double textBlockHeight = 92;
+
+  /// Alto total recomendado para la celda de la rejilla.
+  static double extentFor(double width, double textScale) =>
+      width / imageAspect + textBlockHeight * textScale.clamp(1.0, 2.0);
+
+  static const double _radius = 18;
+
   final String name;
   final Money price;
   final String? imageUrl;
+  final String? category;
   final bool isFavorite;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
 
-  /// `null` cuando no hay existencias.
+  /// `null` cuando no se puede agregar (p. ej., sin existencias).
   final VoidCallback? onAddToCart;
   final String? heroTag;
   final bool soldOut;
 
-  static const double _radius = 18;
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF1C1719) : V5Colors.white;
     final accent = isDark ? const Color(0xFFE5A3AE) : V5Colors.burgundy;
-    final textPrimary = V5Colors.textPrimary(context);
+    final radius = BorderRadius.circular(_radius);
 
-    Widget image = AppNetworkImage(
-      imageUrl: imageUrl,
-      borderRadius: BorderRadius.circular(_radius - 6),
+    Widget image = ClipRRect(
+      borderRadius: radius,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AppNetworkImage(imageUrl: imageUrl, memCacheWidth: 600),
+          SoldOutOverlay(visible: soldOut),
+        ],
+      ),
     );
     if (heroTag != null) image = Hero(tag: heroTag!, child: image);
 
     return Semantics(
       container: true,
-      child: DecoratedBox(
-        // La sombra va fuera del recorte para no oscurecer la tarjeta.
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(_radius),
-          boxShadow: isDark
-              ? null
-              : [
-                  BoxShadow(
-                    color: V5Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-        ),
-        child: Material(
-          color: surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(_radius),
-            side: isDark
-                ? BorderSide(color: V5Colors.border(context))
-                : BorderSide.none,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: imageAspect,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        image,
-                        if (soldOut)
-                          const Positioned(
-                            left: 8,
-                            top: 8,
-                            child: _Chip(label: 'Agotado'),
-                          ),
-                        Positioned(
-                          right: 6,
-                          top: 6,
-                          child: _FavoriteButton(
-                            isFavorite: isFavorite,
-                            onPressed: onToggleFavorite,
-                          ),
-                        ),
-                      ],
+                  image,
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: ProductFavoriteButton(
+                      isFavorite: isFavorite,
+                      onPressed: onToggleFavorite,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: V5Typography.body.copyWith(
-                        color: textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
+                  if (!soldOut)
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: ProductAddButton(
+                        onPressed: onAddToCart,
+                        name: name,
                       ),
                     ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: V5Typography.body.copyWith(
+                      color: V5Colors.textPrimary(context),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      height: 1.25,
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              price.format(),
-                              style: V5Typography.body.copyWith(
-                                color: accent,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        ),
-                        _AddButton(onPressed: onAddToCart, name: name),
-                      ],
+                  if (category != null && category!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      category!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: V5Typography.caption.copyWith(
+                        color: V5Colors.textSecondary(context),
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 3),
+                  Text(
+                    price.format(),
+                    maxLines: 1,
+                    style: V5Typography.body.copyWith(
+                      color: accent,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
                     ),
                   ),
                 ],
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _FavoriteButton extends StatelessWidget {
-  const _FavoriteButton({required this.isFavorite, required this.onPressed});
+/// Favorito circular blanco sobre fotografía.
+class ProductFavoriteButton extends StatelessWidget {
+  const ProductFavoriteButton({
+    super.key,
+    required this.isFavorite,
+    required this.onPressed,
+    this.size = 34,
+  });
 
   final bool isFavorite;
   final VoidCallback onPressed;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: V5Colors.white.withValues(alpha: 0.92),
+      color: V5Colors.white,
       shape: const CircleBorder(),
+      elevation: 1.5,
+      shadowColor: Colors.black26,
       child: IconButton(
         tooltip: isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
         onPressed: onPressed,
-        visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        constraints: BoxConstraints.tightFor(width: size, height: size),
         padding: EdgeInsets.zero,
         icon: AnimatedSwitcher(
           duration: V5Motion.resolve(context, V5Motion.fast),
@@ -173,7 +183,7 @@ class _FavoriteButton extends StatelessWidget {
           child: Icon(
             isFavorite ? Icons.favorite_rounded : LucideIcons.heart,
             key: ValueKey(isFavorite),
-            size: 17,
+            size: size * 0.5,
             color: V5Colors.burgundy,
           ),
         ),
@@ -182,11 +192,18 @@ class _FavoriteButton extends StatelessWidget {
   }
 }
 
-class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onPressed, required this.name});
+/// Botón circular borgoña para agregar al carrito.
+class ProductAddButton extends StatelessWidget {
+  const ProductAddButton({
+    super.key,
+    required this.onPressed,
+    required this.name,
+    this.size = 34,
+  });
 
   final VoidCallback? onPressed;
   final String name;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -201,41 +218,23 @@ class _AddButton extends StatelessWidget {
         child: Material(
           color: enabled
               ? V5Colors.burgundy
-              : V5Colors.burgundy.withValues(alpha: 0.28),
-          borderRadius: BorderRadius.circular(10),
+              : V5Colors.burgundy.withValues(alpha: 0.35),
+          shape: const CircleBorder(),
+          elevation: enabled ? 2 : 0,
+          shadowColor: V5Colors.burgundy.withValues(alpha: 0.4),
           child: InkWell(
             onTap: onPressed,
-            borderRadius: BorderRadius.circular(10),
-            child: const SizedBox(
-              width: 32,
-              height: 32,
-              child: Icon(LucideIcons.plus, size: 18, color: V5Colors.white),
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(
+                LucideIcons.plus,
+                size: size * 0.53,
+                color: V5Colors.white,
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: V5Colors.white.withValues(alpha: 0.92),
-        borderRadius: V5Radius.borderPill,
-      ),
-      child: Text(
-        label,
-        style: V5Typography.caption.copyWith(
-          color: V5Colors.burgundy,
-          fontWeight: FontWeight.w600,
         ),
       ),
     );

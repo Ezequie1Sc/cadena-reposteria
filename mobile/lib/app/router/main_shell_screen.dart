@@ -49,7 +49,7 @@ class MainShellScreen extends ConsumerWidget {
               // para no reconstruir las ramas.
               child: Builder(
                 builder: (context) {
-                  final floatsOverContent = navigationShell.currentIndex == 0;
+                  final floatsOverContent = navigationShell.currentIndex <= 1;
                   final inset = MediaQuery.paddingOf(context).bottom;
                   return Padding(
                     padding: EdgeInsets.only(

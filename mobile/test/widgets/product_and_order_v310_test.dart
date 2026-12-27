@@ -56,7 +56,10 @@ void main() {
       expect(find.text('Postres fríos'), findsOneWidget);
       expect(find.text('Flan napolitano'), findsOneWidget);
       expect(find.textContaining('346.00 MXN'), findsOneWidget);
-      expect(find.text('Referencia: PROD-00012'), findsOneWidget);
+      // V5: sin SKU, encabezado tradicional ni etiquetas de inventario.
+      expect(find.textContaining('PROD-00012'), findsNothing);
+      expect(find.text('Detalle del producto'), findsNothing);
+      expect(find.byTooltip('Regresar'), findsOneWidget);
       expect(find.text('Agregar al carrito'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
