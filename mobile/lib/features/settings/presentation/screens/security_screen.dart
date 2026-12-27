@@ -380,7 +380,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'El servidor requiere una nueva contraseña de entre 15 y 128 caracteres. Al cambiarla se cerrarán tus sesiones activas.',
+                'La nueva contraseña debe tener entre ${AppValidators.newPasswordMinLength} y 128 caracteres. Al cambiarla se cerrarán tus sesiones activas.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: context.dulce.textSecondary,
                 ),

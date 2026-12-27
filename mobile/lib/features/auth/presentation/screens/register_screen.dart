@@ -14,6 +14,7 @@ import '../../domain/entities/auth_session.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/auth_shell.dart';
 import '../widgets/google_sign_in_button.dart';
+import '../widgets/password_strength_meter.dart';
 
 class RegisterScreen extends StatelessWidget {
   const RegisterScreen({super.key});
@@ -45,11 +46,12 @@ class _RegisterForm extends ConsumerStatefulWidget {
 }
 
 class _RegisterFormState extends ConsumerState<_RegisterForm> {
+  static const double _fieldGap = 10;
+
   final _formKey = GlobalKey<FormState>();
   final _firstNameCtrl = TextEditingController();
   final _lastNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
 
@@ -62,7 +64,6 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _emailCtrl.dispose();
-    _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
@@ -99,7 +100,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
             lastName: _lastNameCtrl.text,
             email: email,
             password: _passwordCtrl.text,
-            phone: _phoneCtrl.text,
+            // Teléfono opcional en backend: se agrega después desde Perfil.
+            phone: null,
           );
       if (!mounted) return;
       AppToast.success(
@@ -243,6 +245,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
                     autofillHints: const [AutofillHints.givenName],
                     validator: (v) =>
                         AppValidators.requiredField(v, label: 'Nombre'),
+                    showLabel: false,
+                    dense: true,
                   ),
                 ),
                 const SizedBox(width: V5Spacing.md),
@@ -255,50 +259,53 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
                     autofillHints: const [AutofillHints.familyName],
                     validator: (v) =>
                         AppValidators.requiredField(v, label: 'Apellido'),
+                    showLabel: false,
+                    dense: true,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: V5Spacing.md),
+            const SizedBox(height: _fieldGap),
             V5TextField(
               controller: _emailCtrl,
               label: 'Correo electrónico',
-              hint: 'correo@ejemplo.com',
+              hint: 'Correo electrónico',
               prefixIcon: LucideIcons.mail,
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.email],
               validator: AppValidators.email,
+              showLabel: false,
+              dense: true,
             ),
-            const SizedBox(height: V5Spacing.md),
-            V5TextField(
-              controller: _phoneCtrl,
-              label: 'Teléfono (opcional)',
-              hint: 'Número de teléfono',
-              prefixIcon: LucideIcons.phone,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.telephoneNumber],
-              validator: AppValidators.optionalRegistrationPhone,
-            ),
-            const SizedBox(height: V5Spacing.md),
+            const SizedBox(height: _fieldGap),
             V5PasswordField(
               controller: _passwordCtrl,
               label: 'Contraseña',
-              hint: 'Mínimo 15 caracteres',
+              hint:
+                  'Contraseña (mín. ${AppValidators.newPasswordMinLength} caracteres)',
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.newPassword],
               validator: AppValidators.newPassword,
+              showLabel: false,
+              dense: true,
             ),
-            const SizedBox(height: V5Spacing.md),
+            PasswordStrengthMeter(
+              controller: _passwordCtrl,
+              minLength: AppValidators.newPasswordMinLength,
+              context: [_firstNameCtrl, _lastNameCtrl, _emailCtrl],
+            ),
+            const SizedBox(height: _fieldGap),
             V5PasswordField(
               controller: _confirmCtrl,
               label: 'Confirmar contraseña',
-              hint: 'Repite tu contraseña',
+              hint: 'Confirmar contraseña',
               textInputAction: TextInputAction.done,
               validator: (v) =>
                   AppValidators.confirmPassword(v, _passwordCtrl.text),
               onSubmitted: (_) => _submit(),
+              showLabel: false,
+              dense: true,
             ),
             const SizedBox(height: V5Spacing.sm),
             AppCheckbox(

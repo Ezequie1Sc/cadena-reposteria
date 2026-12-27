@@ -322,6 +322,8 @@ class V5TextField extends StatefulWidget {
     this.validator,
     this.onSubmitted,
     this.enabled = true,
+    this.showLabel = true,
+    this.dense = false,
   });
 
   final TextEditingController controller;
@@ -334,6 +336,12 @@ class V5TextField extends StatefulWidget {
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onSubmitted;
   final bool enabled;
+
+  /// Si es `false`, la etiqueta solo se expone a accesibilidad.
+  final bool showLabel;
+
+  /// Variante compacta (menor altura interna).
+  final bool dense;
 
   @override
   State<V5TextField> createState() => _V5TextFieldState();
@@ -373,62 +381,67 @@ class _V5TextFieldState extends State<V5TextField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AnimatedDefaultTextStyle(
-          duration: V5Motion.resolve(context, V5Motion.fast),
-          style: V5Typography.fieldLabel.copyWith(
-            color: _focused ? V5Colors.burgundy : textPrimary,
+        if (widget.showLabel) ...[
+          AnimatedDefaultTextStyle(
+            duration: V5Motion.resolve(context, V5Motion.fast),
+            style: V5Typography.fieldLabel.copyWith(
+              color: _focused ? V5Colors.burgundy : textPrimary,
+            ),
+            child: Text(widget.label),
           ),
-          child: Text(widget.label),
-        ),
-        const SizedBox(height: V5Spacing.sm),
-        TextFormField(
-          controller: widget.controller,
-          focusNode: _focusNode,
-          enabled: widget.enabled,
-          keyboardType: widget.keyboardType,
-          textInputAction: widget.textInputAction,
-          autofillHints: widget.autofillHints,
-          validator: widget.validator,
-          onFieldSubmitted: widget.onSubmitted,
-          style: V5Typography.body.copyWith(color: textPrimary),
-          cursorColor: V5Colors.burgundy,
-          decoration: InputDecoration(
-            hintText: widget.hint,
-            hintStyle: V5Typography.body.copyWith(color: textMuted),
-            filled: true,
-            fillColor: fill,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: V5Spacing.lg,
-              vertical: 16,
+          const SizedBox(height: V5Spacing.sm),
+        ],
+        Semantics(
+          label: widget.showLabel ? null : widget.label,
+          child: TextFormField(
+            controller: widget.controller,
+            focusNode: _focusNode,
+            enabled: widget.enabled,
+            keyboardType: widget.keyboardType,
+            textInputAction: widget.textInputAction,
+            autofillHints: widget.autofillHints,
+            validator: widget.validator,
+            onFieldSubmitted: widget.onSubmitted,
+            style: V5Typography.body.copyWith(color: textPrimary),
+            cursorColor: V5Colors.burgundy,
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              hintStyle: V5Typography.body.copyWith(color: textMuted),
+              filled: true,
+              fillColor: fill,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: V5Spacing.lg,
+                vertical: widget.dense ? 13 : 16,
+              ),
+              prefixIcon: widget.prefixIcon != null
+                  ? Icon(
+                      widget.prefixIcon,
+                      size: 19,
+                      color: _focused ? V5Colors.burgundy : textMuted,
+                    )
+                  : null,
+              border: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: border, width: 1),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: border, width: 1),
+              ),
+              focusedBorder: const OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: V5Colors.burgundy, width: 1.6),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: errorColor, width: 1.2),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: errorColor, width: 1.6),
+              ),
+              errorStyle: V5Typography.caption.copyWith(color: errorColor),
             ),
-            prefixIcon: widget.prefixIcon != null
-                ? Icon(
-                    widget.prefixIcon,
-                    size: 19,
-                    color: _focused ? V5Colors.burgundy : textMuted,
-                  )
-                : null,
-            border: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: border, width: 1),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: border, width: 1),
-            ),
-            focusedBorder: const OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: V5Colors.burgundy, width: 1.6),
-            ),
-            errorBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: errorColor, width: 1.2),
-            ),
-            focusedErrorBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: errorColor, width: 1.6),
-            ),
-            errorStyle: V5Typography.caption.copyWith(color: errorColor),
           ),
         ),
       ],
@@ -448,6 +461,8 @@ class V5PasswordField extends StatefulWidget {
     this.validator,
     this.onSubmitted,
     this.enabled = true,
+    this.showLabel = true,
+    this.dense = false,
   });
 
   final TextEditingController controller;
@@ -458,6 +473,12 @@ class V5PasswordField extends StatefulWidget {
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onSubmitted;
   final bool enabled;
+
+  /// Si es `false`, la etiqueta solo se expone a accesibilidad.
+  final bool showLabel;
+
+  /// Variante compacta (menor altura interna).
+  final bool dense;
 
   @override
   State<V5PasswordField> createState() => _V5PasswordFieldState();
@@ -498,75 +519,80 @@ class _V5PasswordFieldState extends State<V5PasswordField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AnimatedDefaultTextStyle(
-          duration: V5Motion.resolve(context, V5Motion.fast),
-          style: V5Typography.fieldLabel.copyWith(
-            color: _focused ? V5Colors.burgundy : textPrimary,
+        if (widget.showLabel) ...[
+          AnimatedDefaultTextStyle(
+            duration: V5Motion.resolve(context, V5Motion.fast),
+            style: V5Typography.fieldLabel.copyWith(
+              color: _focused ? V5Colors.burgundy : textPrimary,
+            ),
+            child: Text(widget.label),
           ),
-          child: Text(widget.label),
-        ),
-        const SizedBox(height: V5Spacing.sm),
-        TextFormField(
-          controller: widget.controller,
-          focusNode: _focusNode,
-          enabled: widget.enabled,
-          obscureText: _obscure,
-          textInputAction: widget.textInputAction,
-          autofillHints: widget.autofillHints,
-          validator: widget.validator,
-          onFieldSubmitted: widget.onSubmitted,
-          style: V5Typography.body.copyWith(color: textPrimary),
-          cursorColor: V5Colors.burgundy,
-          decoration: InputDecoration(
-            hintText: widget.hint,
-            hintStyle: V5Typography.body.copyWith(color: textMuted),
-            filled: true,
-            fillColor: fill,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: V5Spacing.lg,
-              vertical: 16,
-            ),
-            prefixIcon: Icon(
-              LucideIcons.lock,
-              size: 19,
-              color: _focused ? V5Colors.burgundy : textMuted,
-            ),
-            suffixIcon: IconButton(
-              tooltip: _obscure ? 'Mostrar contraseña' : 'Ocultar contraseña',
-              onPressed: () => setState(() => _obscure = !_obscure),
-              icon: AnimatedSwitcher(
-                duration: V5Motion.resolve(context, V5Motion.fast),
-                transitionBuilder: (child, anim) =>
-                    FadeTransition(opacity: anim, child: child),
-                child: Icon(
-                  _obscure ? LucideIcons.eye : LucideIcons.eyeOff,
-                  key: ValueKey(_obscure),
-                  size: 19,
-                  color: _focused ? V5Colors.burgundy : textMuted,
+          const SizedBox(height: V5Spacing.sm),
+        ],
+        Semantics(
+          label: widget.showLabel ? null : widget.label,
+          child: TextFormField(
+            controller: widget.controller,
+            focusNode: _focusNode,
+            enabled: widget.enabled,
+            obscureText: _obscure,
+            textInputAction: widget.textInputAction,
+            autofillHints: widget.autofillHints,
+            validator: widget.validator,
+            onFieldSubmitted: widget.onSubmitted,
+            style: V5Typography.body.copyWith(color: textPrimary),
+            cursorColor: V5Colors.burgundy,
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              hintStyle: V5Typography.body.copyWith(color: textMuted),
+              filled: true,
+              fillColor: fill,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: V5Spacing.lg,
+                vertical: widget.dense ? 13 : 16,
+              ),
+              prefixIcon: Icon(
+                LucideIcons.lock,
+                size: 19,
+                color: _focused ? V5Colors.burgundy : textMuted,
+              ),
+              suffixIcon: IconButton(
+                tooltip: _obscure ? 'Mostrar contraseña' : 'Ocultar contraseña',
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: AnimatedSwitcher(
+                  duration: V5Motion.resolve(context, V5Motion.fast),
+                  transitionBuilder: (child, anim) =>
+                      FadeTransition(opacity: anim, child: child),
+                  child: Icon(
+                    _obscure ? LucideIcons.eye : LucideIcons.eyeOff,
+                    key: ValueKey(_obscure),
+                    size: 19,
+                    color: _focused ? V5Colors.burgundy : textMuted,
+                  ),
                 ),
               ),
+              border: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: border, width: 1),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: border, width: 1),
+              ),
+              focusedBorder: const OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: V5Colors.burgundy, width: 1.6),
+              ),
+              errorBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: errorColor, width: 1.2),
+              ),
+              focusedErrorBorder: OutlineInputBorder(
+                borderRadius: V5Radius.borderInput,
+                borderSide: BorderSide(color: errorColor, width: 1.6),
+              ),
+              errorStyle: V5Typography.caption.copyWith(color: errorColor),
             ),
-            border: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: border, width: 1),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: border, width: 1),
-            ),
-            focusedBorder: const OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: V5Colors.burgundy, width: 1.6),
-            ),
-            errorBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: errorColor, width: 1.2),
-            ),
-            focusedErrorBorder: OutlineInputBorder(
-              borderRadius: V5Radius.borderInput,
-              borderSide: BorderSide(color: errorColor, width: 1.6),
-            ),
-            errorStyle: V5Typography.caption.copyWith(color: errorColor),
           ),
         ),
       ],
