@@ -11,7 +11,11 @@ from app.core.roles import RoleID
 from app.modules.customers.model import Customer
 from app.core.auth import CurrentUser, authentication_error
 from app.core.security import hash_password, verify_password
-from app.modules.auth.identity import NewPassword
+from app.modules.auth.identity import (
+    AnyAccountNewPassword,
+    NewPassword,
+    password_min_length_for_role,
+)
 from app.modules.auth.audit import record_event
 from app.core.config import settings
 from app.modules.auth import customer_codes, google, sessions
@@ -275,7 +279,9 @@ def reset_password(
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password_actual: str = Field(min_length=1, max_length=128, repr=False)
-    password: NewPassword = Field(repr=False)
+    # Validación base (8-128 + contraseñas comunes); el mínimo por rol se
+    # aplica en el handler sobre la cuenta autenticada, nunca por el cliente.
+    password: AnyAccountNewPassword = Field(repr=False)
 
 
 @router.post("/cambiar-contrasena", status_code=204)
@@ -290,6 +296,11 @@ def change_password(
         request, str(actor.id), "cambiar", rate_limit_session_factory
     )
     user = lock_current_user(db, actor)
+    min_length = password_min_length_for_role(user.rol_id)
+    if len(data.password) < min_length:
+        raise HTTPException(
+            422, f"La contraseña debe contener entre {min_length} y 128 caracteres"
+        )
     if not verify_password(data.password_actual, user.password_hash):
         raise HTTPException(400, "No se pudo validar la contraseña actual")
     invalidate_codes(db, user)

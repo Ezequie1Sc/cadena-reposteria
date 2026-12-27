@@ -22,7 +22,7 @@ from app.modules.customers.model import Customer
 from app.modules.users.model import User
 from .access_model import CustomerCode
 from .audit import record_event
-from .identity import NewPassword
+from .identity import CustomerNewPassword
 from .sessions import DeviceSession
 
 
@@ -45,7 +45,7 @@ class ConfirmCode(Address):
 
 
 class Reset(ConfirmCode):
-    password: NewPassword = Field(repr=False)
+    password: CustomerNewPassword = Field(repr=False)
 
 
 def digest(*values):
