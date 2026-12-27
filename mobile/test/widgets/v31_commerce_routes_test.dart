@@ -346,7 +346,7 @@ void main() {
       await settle();
       await tester.tap(find.text('Pan de vainilla').first);
       await settle();
-      expect(find.text('Detalle del producto'), findsOneWidget);
+      expect(find.byTooltip('Regresar'), findsOneWidget);
       await save('detalle');
       router.pop();
       await settle();

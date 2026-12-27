@@ -17,6 +17,7 @@ import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../branches/presentation/providers/branches_provider.dart';
 import '../../../cart/presentation/cart_feedback.dart';
+import '../../../catalog/domain/entities/catalog_models.dart';
 import '../../../catalog/presentation/providers/catalog_provider.dart';
 import '../../../favorites/presentation/providers/favorites_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
@@ -123,8 +124,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     const gridSpacing = V5Spacing.md;
     final cardWidth =
         (width - gutter * 2 - gridSpacing * (columns - 1)) / columns;
-    final cardExtent = (cardWidth - 16) * (columns == 1 ? 0.62 : 0.86) +
-        86 * scale.clamp(1.0, 2.0);
+    final cardExtent = HomeProductCard.extentFor(cardWidth, scale);
+    final categoryNames = {
+      for (final c in categoriesAsync.valueOrNull ?? const <CategoryItem>[])
+        c.id: c.name,
+    };
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -132,213 +136,239 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       child: Scaffold(
         backgroundColor: background,
-        body: RefreshIndicator(
-          onRefresh: _refresh,
-          child: CustomScrollView(
-            slivers: [
-              // Encabezado borgoña: solo ocupa la parte superior.
-              SliverToBoxAdapter(
-                child: _HomeHeader(
-                  background: background,
-                  topInset: media.padding.top,
-                  greeting: profile != null && profile.firstName.isNotEmpty
-                      ? '¡Hola, ${profile.firstName}!'
-                      : '¡Hola! Bienvenido',
-                  branchLabel: activeBranch != null
-                      ? 'Sucursal ${activeBranch.name}'
-                      : 'Seleccionar sucursal',
-                  hasUnread: unreadNotifications,
-                  hasActiveFilters: hasActiveFilters,
-                  onFavorites: () => context.push(AppRoutes.favorites),
-                  onNotifications: () => context.push(AppRoutes.notifications),
-                  onBranches: () => context.push(AppRoutes.branches),
-                  onSearch: () => context.go(AppRoutes.catalog),
-                  onFilters: _openFilterSheet,
-                ),
-              ),
-
-              // Carrusel comercial + categorías fotográficas.
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      HomeBannerCarousel(
-                        onTap: () => context.go(AppRoutes.catalog),
-                      ),
-                      const SizedBox(height: V5Spacing.xl),
-                      _SectionHeader(
-                        title: 'Categorías',
-                        onAction: () => context.go(AppRoutes.catalog),
-                      ),
-                      const SizedBox(height: V5Spacing.md),
-                    ],
+        body: Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: _refresh,
+              child: CustomScrollView(
+                slivers: [
+                  // Encabezado borgoña: solo ocupa la parte superior.
+                  SliverToBoxAdapter(
+                    child: _HomeHeader(
+                      background: background,
+                      topInset: media.padding.top,
+                      greeting: profile != null && profile.firstName.isNotEmpty
+                          ? '¡Hola, ${profile.firstName}!'
+                          : '¡Hola! Bienvenido',
+                      branchLabel: activeBranch != null
+                          ? 'Sucursal ${activeBranch.name}'
+                          : 'Seleccionar sucursal',
+                      hasUnread: unreadNotifications,
+                      hasActiveFilters: hasActiveFilters,
+                      onFavorites: () => context.push(AppRoutes.favorites),
+                      onNotifications: () =>
+                          context.push(AppRoutes.notifications),
+                      onBranches: () => context.push(AppRoutes.branches),
+                      onSearch: () => context.go(AppRoutes.catalog),
+                      onFilters: _openFilterSheet,
+                    ),
                   ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height:
-                      HomeCategoryItem.size + 12 + 18 * scale.clamp(1.0, 2.0),
-                  child: categoriesAsync.when(
-                    loading: () => ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: gutter),
-                      itemCount: 5,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(width: V5Spacing.sm),
-                      itemBuilder: (_, __) => const Align(
-                        alignment: Alignment.topCenter,
-                        child: ShimmerBox(
-                          width: HomeCategoryItem.size,
-                          height: HomeCategoryItem.size,
-                          borderRadius: BorderRadius.all(Radius.circular(999)),
+
+                  // Carrusel comercial + categorías fotográficas.
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          HomeBannerCarousel(
+                            onTap: () => context.go(AppRoutes.catalog),
+                          ),
+                          const SizedBox(height: V5Spacing.xl),
+                          _SectionHeader(
+                            title: 'Categorías',
+                            onAction: () => context.go(AppRoutes.catalog),
+                          ),
+                          const SizedBox(height: V5Spacing.md),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: HomeCategoryItem.size +
+                          12 +
+                          18 * scale.clamp(1.0, 2.0),
+                      child: categoriesAsync.when(
+                        loading: () => ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: gutter),
+                          itemCount: 5,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: V5Spacing.sm),
+                          itemBuilder: (_, __) => const Align(
+                            alignment: Alignment.topCenter,
+                            child: ShimmerBox(
+                              width: HomeCategoryItem.size,
+                              height: HomeCategoryItem.size,
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(999)),
+                            ),
+                          ),
+                        ),
+                        error: (_, __) => AppErrorView(
+                          message: 'No se pudieron cargar las categorías.',
+                          onRetry: () => ref.invalidate(categoriesProvider),
+                        ),
+                        data: (cats) => ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: gutter),
+                          itemCount: cats.length + 1,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: V5Spacing.sm),
+                          itemBuilder: (_, idx) {
+                            if (idx == 0) {
+                              return HomeCategoryItem(
+                                label: 'Todo',
+                                imageAsset: AppAssets.categoryPhotoAll,
+                                selected: _selectedCategoryId == null,
+                                onTap: () =>
+                                    setState(() => _selectedCategoryId = null),
+                              );
+                            }
+                            final cat = cats[idx - 1];
+                            return HomeCategoryItem(
+                              label: cat.name,
+                              imageAsset:
+                                  AppAssets.categoryPhotoForName(cat.name),
+                              selected: _selectedCategoryId == cat.id,
+                              onTap: () =>
+                                  setState(() => _selectedCategoryId = cat.id),
+                            );
+                          },
                         ),
                       ),
                     ),
-                    error: (_, __) => AppErrorView(
-                      message: 'No se pudieron cargar las categorías.',
-                      onRetry: () => ref.invalidate(categoriesProvider),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        gutter,
+                        V5Spacing.lg,
+                        gutter,
+                        V5Spacing.md,
+                      ),
+                      child: _SectionHeader(
+                        title: 'Descubre nuestros productos',
+                        onAction: () => context.go(AppRoutes.catalog),
+                      ),
                     ),
-                    data: (cats) => ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: gutter),
-                      itemCount: cats.length + 1,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(width: V5Spacing.sm),
-                      itemBuilder: (_, idx) {
-                        if (idx == 0) {
-                          return HomeCategoryItem(
-                            label: 'Todo',
-                            imageAsset: AppAssets.categoryPhotoAll,
-                            selected: _selectedCategoryId == null,
-                            onTap: () =>
-                                setState(() => _selectedCategoryId = null),
-                          );
-                        }
-                        final cat = cats[idx - 1];
-                        return HomeCategoryItem(
-                          label: cat.name,
-                          imageAsset: AppAssets.categoryPhotoForName(cat.name),
-                          selected: _selectedCategoryId == cat.id,
-                          onTap: () =>
-                              setState(() => _selectedCategoryId = cat.id),
+                  ),
+
+                  // Productos reales de la sucursal.
+                  catalogAsync.when(
+                    loading: () => const SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: gutter),
+                      sliver: SliverToBoxAdapter(child: CatalogSkeleton()),
+                    ),
+                    error: (err, _) => SliverToBoxAdapter(
+                      child: AppErrorView(
+                        message: AppErrorView.describe(err),
+                        onRetry: _refresh,
+                      ),
+                    ),
+                    data: (items) {
+                      final filtered = items.where((p) {
+                        final matchesCat = _selectedCategoryId == null ||
+                            p.categoryId == _selectedCategoryId;
+                        final matchesStock = !_onlyInStock || p.stock > 0;
+                        return matchesCat && matchesStock;
+                      }).toList();
+
+                      switch (_sort) {
+                        case _HomeSort.priceAsc:
+                          filtered.sort((a, b) => a.price.compareTo(b.price));
+                        case _HomeSort.priceDesc:
+                          filtered.sort((a, b) => b.price.compareTo(a.price));
+                        case _HomeSort.featured:
+                          break;
+                      }
+
+                      if (filtered.isEmpty) {
+                        return const SliverToBoxAdapter(
+                          child: AppEmptyState(
+                            icon: LucideIcons.cake,
+                            illustrationAsset: AppAssets.chefSearch,
+                            title: 'Sin productos disponibles',
+                            message:
+                                'No hay postres con existencias para los filtros seleccionados en esta sucursal.',
+                          ),
                         );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    gutter,
-                    V5Spacing.lg,
-                    gutter,
-                    V5Spacing.md,
-                  ),
-                  child: _SectionHeader(
-                    title: 'Descubre nuestros productos',
-                    onAction: () => context.go(AppRoutes.catalog),
-                  ),
-                ),
-              ),
+                      }
 
-              // Productos reales de la sucursal.
-              catalogAsync.when(
-                loading: () => const SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: gutter),
-                  sliver: SliverToBoxAdapter(child: CatalogSkeleton()),
-                ),
-                error: (err, _) => SliverToBoxAdapter(
-                  child: AppErrorView(
-                    message: AppErrorView.describe(err),
-                    onRetry: _refresh,
+                      final preview = filtered.take(8).toList();
+                      return SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(
+                          gutter,
+                          0,
+                          gutter,
+                          V5Spacing.xxl,
+                        ),
+                        sliver: SliverGrid(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: columns,
+                            crossAxisSpacing: gridSpacing,
+                            mainAxisSpacing: gridSpacing + 2,
+                            mainAxisExtent: cardExtent,
+                          ),
+                          delegate: SliverChildBuilderDelegate(
+                            (ctx, index) {
+                              final product = preview[index];
+                              return HomeProductCard(
+                                key: ValueKey(product.id),
+                                name: product.name,
+                                price: product.price,
+                                imageUrl: product.imageUrl,
+                                heroTag: 'home-product-${product.id}',
+                                category: categoryNames[product.categoryId],
+                                soldOut: product.stock == 0,
+                                isFavorite: favorites.contains(product.id),
+                                onTap: () => context.push(
+                                  AppRoutes.productDetail(product.id),
+                                  extra: 'home-product-${product.id}',
+                                ),
+                                onToggleFavorite: () => ref
+                                    .read(favoritesProvider.notifier)
+                                    .toggle(product.id),
+                                onAddToCart: product.stock > 0
+                                    ? () => addWithCartFeedback(
+                                          context,
+                                          ref,
+                                          product,
+                                        )
+                                    : null,
+                              );
+                            },
+                            childCount: preview.length,
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ),
-                data: (items) {
-                  final filtered = items.where((p) {
-                    final matchesCat = _selectedCategoryId == null ||
-                        p.categoryId == _selectedCategoryId;
-                    final matchesStock = !_onlyInStock || p.stock > 0;
-                    return matchesCat && matchesStock;
-                  }).toList();
-
-                  switch (_sort) {
-                    case _HomeSort.priceAsc:
-                      filtered.sort((a, b) => a.price.compareTo(b.price));
-                    case _HomeSort.priceDesc:
-                      filtered.sort((a, b) => b.price.compareTo(a.price));
-                    case _HomeSort.featured:
-                      break;
-                  }
-
-                  if (filtered.isEmpty) {
-                    return const SliverToBoxAdapter(
-                      child: AppEmptyState(
-                        icon: LucideIcons.cake,
-                        illustrationAsset: AppAssets.chefSearch,
-                        title: 'Sin productos disponibles',
-                        message:
-                            'No hay postres con existencias para los filtros seleccionados en esta sucursal.',
-                      ),
-                    );
-                  }
-
-                  final preview = filtered.take(8).toList();
-                  return SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
-                      gutter,
-                      0,
-                      gutter,
-                      V5Spacing.xxl,
-                    ),
-                    sliver: SliverGrid(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        crossAxisSpacing: gridSpacing,
-                        mainAxisSpacing: gridSpacing + 2,
-                        mainAxisExtent: cardExtent,
-                      ),
-                      delegate: SliverChildBuilderDelegate(
-                        (ctx, index) {
-                          final product = preview[index];
-                          return HomeProductCard(
-                            key: ValueKey(product.id),
-                            name: product.name,
-                            price: product.price,
-                            imageUrl: product.imageUrl,
-                            heroTag: 'home-product-${product.id}',
-                            soldOut: product.stock == 0,
-                            isFavorite: favorites.contains(product.id),
-                            onTap: () => context.push(
-                              AppRoutes.productDetail(product.id),
-                              extra: 'home-product-${product.id}',
-                            ),
-                            onToggleFavorite: () => ref
-                                .read(favoritesProvider.notifier)
-                                .toggle(product.id),
-                            onAddToCart: product.stock > 0
-                                ? () =>
-                                    addWithCartFeedback(context, ref, product)
-                                : null,
-                          );
-                        },
-                        childCount: preview.length,
-                      ),
-                    ),
-                  );
-                },
+                  // Espacio para que la barra flotante no cubra los últimos
+                  // productos (MediaQuery incluye su altura y el SafeArea).
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: media.padding.bottom),
+                  ),
+                ],
               ),
-              // Espacio para que la barra flotante no cubra los últimos
-              // productos (MediaQuery incluye su altura y el SafeArea).
-              SliverToBoxAdapter(
-                child: SizedBox(height: media.padding.bottom),
+            ),
+            // Franja de la barra de estado: evita que el contenido se
+            // superponga con la hora y los iconos al desplazarse.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: media.padding.top,
+              child: const IgnorePointer(
+                child: ColoredBox(color: V5Colors.burgundy),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
