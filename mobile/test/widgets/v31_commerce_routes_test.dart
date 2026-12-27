@@ -287,7 +287,7 @@ void main() {
 
       await settle();
       for (final asset in [
-        'assets/banners/banner_cakes.webp',
+        'assets/banners/banner_new_cake.webp',
         'assets/mascot/mascot_avatar.webp',
       ]) {
         await tester.runAsync(

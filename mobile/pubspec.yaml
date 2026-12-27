@@ -47,6 +47,7 @@ flutter:
     - assets/empty_states/
     - assets/feedback/
     - assets/banners/
+    - assets/category/
     - assets/patterns/
     - assets/decorative/
 

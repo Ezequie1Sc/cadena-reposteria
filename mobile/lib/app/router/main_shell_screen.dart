@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/cart/presentation/providers/cart_provider.dart';
 import '../../shared/widgets/navigation/app_navigation.dart';
+import '../theme/v5_design_system.dart';
 
 class MainShellScreen extends ConsumerWidget {
   const MainShellScreen({super.key, required this.navigationShell});
@@ -50,6 +51,11 @@ class MainShellScreen extends ConsumerWidget {
                 cartCount: cartCount,
                 currentIndex: navigationShell.currentIndex,
                 onTap: selectDestination,
+                // El Home usa fondo crema en modo claro.
+                backgroundColor: navigationShell.currentIndex == 0 &&
+                        Theme.of(context).brightness == Brightness.light
+                    ? V5Colors.homeCream
+                    : null,
               ),
       ),
     );

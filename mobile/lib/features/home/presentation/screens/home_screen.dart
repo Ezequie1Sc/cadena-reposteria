@@ -1,18 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../app/router/app_routes.dart';
-import '../../../../app/theme/app_radius.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_theme_extensions.dart';
+import '../../../../app/theme/v5_design_system.dart';
 import '../../../../core/constants/app_assets.dart';
-import '../../../../shared/widgets/cards/app_cards.dart';
 import '../../../../shared/widgets/dialogs/app_dialogs.dart';
 import '../../../../shared/widgets/feedback/app_states.dart';
-import '../../../../shared/widgets/images/app_images.dart';
 import '../../../../shared/widgets/inputs/app_inputs.dart';
 import '../../../../shared/widgets/loading/app_skeletons.dart';
 import '../../../../shared/widgets/navigation/app_navigation.dart';
@@ -22,6 +20,9 @@ import '../../../cart/presentation/cart_feedback.dart';
 import '../../../catalog/presentation/providers/catalog_provider.dart';
 import '../../../favorites/presentation/providers/favorites_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
+import '../widgets/home_banner_carousel.dart';
+import '../widgets/home_category_item.dart';
+import '../widgets/home_product_card.dart';
 
 enum _HomeSort { featured, priceAsc, priceDesc }
 
@@ -103,357 +104,152 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final profile = ref.watch(authProvider).profile;
     final activeBranch = ref.watch(activeBranchProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final catalogAsync = ref.watch(branchCatalogProvider);
     final favorites = ref.watch(favoritesProvider);
-    final width = MediaQuery.sizeOf(context).width;
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final media = MediaQuery.of(context);
+    final width = media.size.width;
+    final scale = media.textScaler.scale(14) / 14;
     final columns = scale >= 1.5 ? 1 : ((width - 32) / 156).floor().clamp(2, 5);
     final unreadNotifications =
         ref.watch(notificationsProvider).any((n) => !n.read);
     final hasActiveFilters = _onlyInStock || _sort != _HomeSort.featured;
+    final background =
+        isDark ? theme.scaffoldBackgroundColor : V5Colors.homeCream;
+    const gutter = V5Spacing.lg;
+    const gridSpacing = V5Spacing.md;
+    final cardWidth =
+        (width - gutter * 2 - gridSpacing * (columns - 1)) / columns;
+    final cardExtent = (cardWidth - 16) * (columns == 1 ? 0.62 : 0.86) +
+        86 * scale.clamp(1.0, 2.0);
 
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
+        backgroundColor: background,
+        body: RefreshIndicator(
           onRefresh: _refresh,
           child: CustomScrollView(
             slivers: [
-              // Encabezado editorial claro — limpio, luminoso y con fotografía protagonista
+              // Encabezado borgoña: solo ocupa la parte superior.
+              SliverToBoxAdapter(
+                child: _HomeHeader(
+                  background: background,
+                  topInset: media.padding.top,
+                  greeting: profile != null && profile.firstName.isNotEmpty
+                      ? '¡Hola, ${profile.firstName}!'
+                      : '¡Hola! Bienvenido',
+                  branchLabel: activeBranch != null
+                      ? 'Sucursal ${activeBranch.name}'
+                      : 'Seleccionar sucursal',
+                  hasUnread: unreadNotifications,
+                  hasActiveFilters: hasActiveFilters,
+                  onFavorites: () => context.push(AppRoutes.favorites),
+                  onNotifications: () => context.push(AppRoutes.notifications),
+                  onBranches: () => context.push(AppRoutes.branches),
+                  onSearch: () => context.go(AppRoutes.catalog),
+                  onFilters: _openFilterSheet,
+                ),
+              ),
+
+              // Carrusel comercial + categorías fotográficas.
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                    AppSpacing.sm,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 0),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Barra superior: wordmark oficial + accesos rápidos circulares
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: AppSvgAsset(
-                                isDark
-                                    ? AppAssets.logoInverse
-                                    : AppAssets.logoWordmark,
-                                height: 32,
-                                semanticsLabel: 'DulceGestión',
-                              ),
-                            ),
-                          ),
-                          Material(
-                            color: cs.surface,
-                            shape: CircleBorder(
-                              side: BorderSide(color: context.dulce.border),
-                            ),
-                            child: IconButton(
-                              tooltip: 'Favoritos',
-                              onPressed: () =>
-                                  context.push(AppRoutes.favorites),
-                              icon: AppSvgAsset(
-                                AppAssets.navFavorites,
-                                width: 20,
-                                height: 20,
-                                color: cs.primary,
-                                excludeFromSemantics: true,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Material(
-                            color: cs.surface,
-                            shape: CircleBorder(
-                              side: BorderSide(color: context.dulce.border),
-                            ),
-                            child: IconButton(
-                              tooltip: 'Notificaciones',
-                              onPressed: () =>
-                                  context.push(AppRoutes.notifications),
-                              icon: NotificationBadge(
-                                hasUnread: unreadNotifications,
-                                child: Icon(
-                                  LucideIcons.bell,
-                                  color: cs.primary,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      HomeBannerCarousel(
+                        onTap: () => context.go(AppRoutes.catalog),
                       ),
-                      const SizedBox(height: AppSpacing.md),
-
-                      // Saludo editorial limpio (sin mascota en Home)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  profile != null &&
-                                          profile.firstName.isNotEmpty
-                                      ? '¡Hola, ${profile.firstName}!'
-                                      : '¡Hola! Bienvenido',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style:
-                                      theme.textTheme.headlineMedium?.copyWith(
-                                    color: cs.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const _WavingHand(),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Descubre postres artesanales para cada ocasión.',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: context.dulce.textSecondary,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: V5Spacing.xl),
+                      _SectionHeader(
+                        title: 'Categorías',
+                        onAction: () => context.go(AppRoutes.catalog),
                       ),
-                      const SizedBox(height: AppSpacing.sm + 4),
-
-                      // Selector de sucursal tipo píldora sutil
-                      InkWell(
-                        onTap: () => context.push(AppRoutes.branches),
-                        borderRadius: AppRadius.borderPill,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surface,
-                            borderRadius: AppRadius.borderPill,
-                            border: Border.all(color: context.dulce.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                LucideIcons.mapPin,
-                                size: 14,
-                                color: cs.primary,
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  activeBranch != null
-                                      ? 'Sucursal: ${activeBranch.name}'
-                                      : 'Seleccionar sucursal',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    letterSpacing: 0.1,
-                                    color: cs.onSurface,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                LucideIcons.chevronDown,
-                                size: 14,
-                                color: cs.primary,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md + 2),
-
-                      // Buscador píldora claro + botón independiente de filtros
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => context.go(AppRoutes.catalog),
-                              borderRadius: AppRadius.borderPill,
-                              child: Container(
-                                height: 50,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.dulce.searchFill,
-                                  borderRadius: AppRadius.borderPill,
-                                  border: Border.all(
-                                    color: context.dulce.border,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      LucideIcons.search,
-                                      size: 19,
-                                      color: cs.primary,
-                                    ),
-                                    const SizedBox(width: AppSpacing.sm + 2),
-                                    Expanded(
-                                      child: Text(
-                                        'Busca tu postre favorito',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                          color: context.dulce.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm + 2),
-                          Material(
-                            color: hasActiveFilters
-                                ? cs.primary
-                                : context.dulce.searchFill,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: AppRadius.borderLg,
-                              side: BorderSide(
-                                color: hasActiveFilters
-                                    ? cs.primary
-                                    : context.dulce.border,
-                              ),
-                            ),
-                            child: IconButton(
-                              tooltip: 'Filtrar productos',
-                              onPressed: _openFilterSheet,
-                              constraints: const BoxConstraints(
-                                minWidth: 50,
-                                minHeight: 50,
-                              ),
-                              icon: AppSvgAsset(
-                                AppAssets.actionFilter,
-                                width: 20,
-                                height: 20,
-                                color: hasActiveFilters
-                                    ? cs.onPrimary
-                                    : cs.primary,
-                                excludeFromSemantics: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      const SizedBox(height: V5Spacing.md),
                     ],
                   ),
                 ),
               ),
-
-              // Carrusel editorial fotográfico + Categorías circulares
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height:
+                      HomeCategoryItem.size + 12 + 18 * scale.clamp(1.0, 2.0),
+                  child: categoriesAsync.when(
+                    loading: () => ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: gutter),
+                      itemCount: 5,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: V5Spacing.sm),
+                      itemBuilder: (_, __) => const Align(
+                        alignment: Alignment.topCenter,
+                        child: ShimmerBox(
+                          width: HomeCategoryItem.size,
+                          height: HomeCategoryItem.size,
+                          borderRadius: BorderRadius.all(Radius.circular(999)),
+                        ),
+                      ),
+                    ),
+                    error: (_, __) => AppErrorView(
+                      message: 'No se pudieron cargar las categorías.',
+                      onRetry: () => ref.invalidate(categoriesProvider),
+                    ),
+                    data: (cats) => ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: gutter),
+                      itemCount: cats.length + 1,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: V5Spacing.sm),
+                      itemBuilder: (_, idx) {
+                        if (idx == 0) {
+                          return HomeCategoryItem(
+                            label: 'Todo',
+                            imageAsset: AppAssets.categoryPhotoAll,
+                            selected: _selectedCategoryId == null,
+                            onTap: () =>
+                                setState(() => _selectedCategoryId = null),
+                          );
+                        }
+                        final cat = cats[idx - 1];
+                        return HomeCategoryItem(
+                          label: cat.name,
+                          imageAsset: AppAssets.categoryPhotoForName(cat.name),
+                          selected: _selectedCategoryId == cat.id,
+                          onTap: () =>
+                              setState(() => _selectedCategoryId = cat.id),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.lg,
-                    AppSpacing.md,
+                    gutter,
+                    V5Spacing.lg,
+                    gutter,
+                    V5Spacing.md,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      BannerCarousel(
-                        onExplore: () => context.go(AppRoutes.catalog),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      AppSectionHeader(
-                        title: '¿Qué se te antoja?',
-                        actionLabel: 'Ver todo',
-                        onAction: () => context.go(AppRoutes.catalog),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      categoriesAsync.when(
-                        loading: () => SizedBox(
-                          height: 46,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: 4,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: AppSpacing.sm),
-                            itemBuilder: (_, __) => const ShimmerBox(
-                              width: 108,
-                              height: 42,
-                              borderRadius: AppRadius.borderPill,
-                            ),
-                          ),
-                        ),
-                        error: (_, __) => AppErrorView(
-                          message: 'No se pudieron cargar las categorías.',
-                          onRetry: () => ref.invalidate(categoriesProvider),
-                        ),
-                        data: (cats) => SizedBox(
-                          height: 46 + (scale - 1).clamp(0.0, 1.5) * 20,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: cats.length + 1,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(width: AppSpacing.sm),
-                            itemBuilder: (_, idx) {
-                              if (idx == 0) {
-                                return Center(
-                                  child: CategoryCard(
-                                    label: 'Todos',
-                                    iconAsset: AppAssets.categoryAll,
-                                    selected: _selectedCategoryId == null,
-                                    onTap: () => setState(
-                                      () => _selectedCategoryId = null,
-                                    ),
-                                  ),
-                                );
-                              }
-                              final cat = cats[idx - 1];
-                              return Center(
-                                child: CategoryCard(
-                                  label: cat.name,
-                                  iconAsset:
-                                      AppAssets.categoryIconForName(cat.name),
-                                  selected: _selectedCategoryId == cat.id,
-                                  onTap: () => setState(
-                                    () => _selectedCategoryId = cat.id,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      AppSectionHeader(
-                        title: 'Descubre nuestros productos',
-                        actionLabel: 'Ver todo',
-                        onAction: () => context.go(AppRoutes.catalog),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                    ],
+                  child: _SectionHeader(
+                    title: 'Descubre nuestros productos',
+                    onAction: () => context.go(AppRoutes.catalog),
                   ),
                 ),
               ),
 
-              // Productos reales de la sucursal
+              // Productos reales de la sucursal.
               catalogAsync.when(
                 loading: () => const SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
                   sliver: SliverToBoxAdapter(child: CatalogSkeleton()),
                 ),
                 error: (err, _) => SliverToBoxAdapter(
@@ -494,28 +290,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final preview = filtered.take(8).toList();
                   return SliverPadding(
                     padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      AppSpacing.xs,
-                      AppSpacing.lg,
-                      AppSpacing.xxl,
+                      gutter,
+                      0,
+                      gutter,
+                      V5Spacing.xxl,
                     ),
                     sliver: SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        crossAxisSpacing: AppSpacing.md,
-                        mainAxisSpacing: AppSpacing.md + 2,
-                        mainAxisExtent: 192 + 68 * scale,
+                        crossAxisSpacing: gridSpacing,
+                        mainAxisSpacing: gridSpacing + 2,
+                        mainAxisExtent: cardExtent,
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (ctx, index) {
                           final product = preview[index];
-                          return FeaturedProductCard(
+                          return HomeProductCard(
+                            key: ValueKey(product.id),
                             name: product.name,
                             price: product.price,
                             imageUrl: product.imageUrl,
                             heroTag: 'home-product-${product.id}',
-                            key: ValueKey(product.id),
-                            stockBadge: product.stock == 0 ? 'Agotado' : null,
+                            soldOut: product.stock == 0,
                             isFavorite: favorites.contains(product.id),
                             onTap: () => context.push(
                               AppRoutes.productDetail(product.id),
@@ -540,6 +336,279 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Encabezado borgoña con logotipo, accesos, saludo, sucursal y buscador.
+/// Termina con una transición redondeada hacia el contenido crema.
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({
+    required this.background,
+    required this.topInset,
+    required this.greeting,
+    required this.branchLabel,
+    required this.hasUnread,
+    required this.hasActiveFilters,
+    required this.onFavorites,
+    required this.onNotifications,
+    required this.onBranches,
+    required this.onSearch,
+    required this.onFilters,
+  });
+
+  final Color background;
+  final double topInset;
+  final String greeting;
+  final String branchLabel;
+  final bool hasUnread;
+  final bool hasActiveFilters;
+  final VoidCallback onFavorites;
+  final VoidCallback onNotifications;
+  final VoidCallback onBranches;
+  final VoidCallback onSearch;
+  final VoidCallback onFilters;
+
+  @override
+  Widget build(BuildContext context) {
+    const white = V5Colors.white;
+    final muted = white.withValues(alpha: 0.82);
+
+    Widget action({
+      required String tooltip,
+      required Widget icon,
+      required VoidCallback onPressed,
+    }) =>
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+          padding: EdgeInsets.zero,
+        );
+
+    return ColoredBox(
+      color: V5Colors.burgundy,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              V5Spacing.lg,
+              math.max(topInset + 10, 32),
+              V5Spacing.sm,
+              0,
+            ),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: V5Wordmark(height: 26, color: white),
+                  ),
+                ),
+                action(
+                  tooltip: 'Favoritos',
+                  onPressed: onFavorites,
+                  icon: const Icon(LucideIcons.heart, size: 21, color: white),
+                ),
+                action(
+                  tooltip: 'Notificaciones',
+                  onPressed: onNotifications,
+                  icon: NotificationBadge(
+                    hasUnread: hasUnread,
+                    child: const Icon(LucideIcons.bell, size: 21, color: white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              V5Spacing.lg,
+              V5Spacing.md,
+              V5Spacing.lg,
+              0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        greeting,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: V5Typography.screenTitle.copyWith(
+                          color: white,
+                          fontSize: 24,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const _WavingHand(),
+                  ],
+                ),
+                const SizedBox(height: V5Spacing.xs),
+                Semantics(
+                  button: true,
+                  label: '$branchLabel. Cambiar sucursal',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: onBranches,
+                    borderRadius: V5Radius.borderPill,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.mapPin, size: 14, color: muted),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              branchLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: V5Typography.caption.copyWith(
+                                color: muted,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            LucideIcons.chevronDown,
+                            size: 14,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: V5Spacing.md),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: 'Buscar productos',
+                        excludeSemantics: true,
+                        child: Material(
+                          color: white,
+                          borderRadius: BorderRadius.circular(16),
+                          child: InkWell(
+                            onTap: onSearch,
+                            borderRadius: BorderRadius.circular(16),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: V5Spacing.lg,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      LucideIcons.search,
+                                      size: 19,
+                                      color: V5Colors.burgundy,
+                                    ),
+                                    const SizedBox(width: V5Spacing.sm + 2),
+                                    Expanded(
+                                      child: Text(
+                                        '¿Qué se te antoja hoy?',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: V5Typography.body.copyWith(
+                                          color: V5Colors.lightTextMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: V5Spacing.sm + 2),
+                    Material(
+                      color: hasActiveFilters
+                          ? white
+                          : white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(16),
+                      child: IconButton(
+                        tooltip: 'Filtrar productos',
+                        onPressed: onFilters,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        icon: Icon(
+                          LucideIcons.slidersHorizontal,
+                          size: 20,
+                          color: hasActiveFilters ? V5Colors.burgundy : white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: V5Spacing.xl),
+          // Transición redondeada hacia el contenido.
+          Container(
+            height: 24,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, required this.onAction});
+
+  final String title;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: V5Typography.body.copyWith(
+              color: V5Colors.textPrimary(context),
+              fontWeight: FontWeight.w700,
+              fontSize: 17,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: onAction,
+          style: TextButton.styleFrom(
+            foregroundColor:
+                isDark ? const Color(0xFFE5A3AE) : V5Colors.burgundy,
+            padding: const EdgeInsets.symmetric(horizontal: V5Spacing.sm),
+            textStyle:
+                V5Typography.caption.copyWith(fontWeight: FontWeight.w600),
+          ),
+          child: const Text('Ver todo'),
+        ),
+      ],
     );
   }
 }

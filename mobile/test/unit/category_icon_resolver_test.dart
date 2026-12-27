@@ -44,11 +44,26 @@ void main() {
       expect(AppAssets.categoryIconForName('Donas'), AppAssets.categoryDonuts);
     });
 
-    test('incluye exactamente los seis banners fotográficos oficiales', () {
-      expect(AppAssets.homeBanners.length, 6);
+    test('incluye exactamente los cuatro banners demostrativos V5.0', () {
+      expect(AppAssets.homeBanners.length, 4);
       expect(
         AppAssets.homeBanners.map((b) => b.assetPath).toSet().length,
-        6,
+        4,
+      );
+    });
+
+    test('las fotografías de categoría siguen la misma clasificación', () {
+      expect(
+        AppAssets.categoryPhotoForName('Pasteles'),
+        'assets/category/category_cakes.webp',
+      );
+      expect(
+        AppAssets.categoryPhotoForName('Cupcakes de vainilla'),
+        'assets/category/category_cupcakes.webp',
+      );
+      expect(
+        AppAssets.categoryPhotoForName('Categoría nueva'),
+        AppAssets.categoryPhotoDefault,
       );
     });
   });

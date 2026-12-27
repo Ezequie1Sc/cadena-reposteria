@@ -12,6 +12,9 @@ abstract final class V5Colors {
   static const Color burgundyPressed = Color(0xFF560A14);
   static const Color burgundyDeep = Color(0xFF470710);
 
+  /// Fondo crema del contenido del Home (modo claro).
+  static const Color homeCream = Color(0xFFFAF6EF);
+
   static const Color white = Color(0xFFFFFFFF);
   static const Color black = Color(0xFF000000);
 
