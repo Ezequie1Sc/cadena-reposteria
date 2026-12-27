@@ -61,16 +61,50 @@ abstract final class AppValidators {
     return null;
   }
 
-  /// Regla real del backend (`NewPassword`): 15 a 128 caracteres, >= 3 distintos, no común.
+  /// Política de clientes en FastAPI (`CustomerNewPassword`): 8 a 128
+  /// caracteres, >= 3 distintos, no común ni secuencia numérica. Sin reglas de
+  /// mayúsculas, números o símbolos. La app móvil solo opera cuentas CLIENTE;
+  /// el personal conserva 15 caracteres en el backend.
+  static const int newPasswordMinLength = 8;
+
+  static const Set<String> _commonShortPasswords = {
+    '12345678',
+    '123456789',
+    '1234567890',
+    '87654321',
+    'password',
+    'password1',
+    'contraseña',
+    'qwertyui',
+    'qwerty123',
+    'iloveyou',
+    '11111111',
+    '00000000',
+    'abcd1234',
+    'admin123',
+    'dulcegestion',
+    'abc12345',
+  };
+
+  static final String _digitsUp = '0123456789' * 13;
+  static final String _digitsDown = '9876543210' * 13;
+
+  static bool _isDigitSequence(String value) =>
+      RegExp(r'^\d+$').hasMatch(value) &&
+      (_digitsUp.contains(value) || _digitsDown.contains(value));
+
   static String? newPassword(String? value) {
     final text = value ?? '';
-    if (text.length < 15 || text.length > 128) {
-      return 'La contraseña debe tener entre 15 y 128 caracteres.';
+    if (text.length < newPasswordMinLength) {
+      return 'Usa al menos $newPasswordMinLength caracteres.';
     }
+    if (text.length > 128) return 'Usa como máximo 128 caracteres.';
     final folded = text.trim().toLowerCase();
     final uniqueChars = folded.split('').toSet().length;
     if (uniqueChars < 3 ||
         _commonPasswords.contains(folded) ||
+        _commonShortPasswords.contains(folded) ||
+        _isDigitSequence(folded) ||
         _commonPasswordPattern.hasMatch(folded)) {
       return 'Elige una frase o contraseña menos común.';
     }

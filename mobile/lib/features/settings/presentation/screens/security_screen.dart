@@ -85,7 +85,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
       if (!mounted) return;
       if (closedCurrent) {
         AppToast.info(context, 'Sesión cerrada', 'Tu sesión fue revocada.');
-        context.go(AppRoutes.welcome);
+        context.go(AppRoutes.login);
       } else {
         AppToast.success(
           context,
@@ -123,7 +123,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
         'Sesiones cerradas',
         'Todas las sesiones activas fueron revocadas.',
       );
-      context.go(AppRoutes.welcome);
+      context.go(AppRoutes.login);
     } finally {
       if (mounted) setState(() => _loggingOutAll = false);
     }
@@ -380,7 +380,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'El servidor requiere una nueva contraseña de entre 15 y 128 caracteres. Al cambiarla se cerrarán tus sesiones activas.',
+                'La nueva contraseña debe tener entre ${AppValidators.newPasswordMinLength} y 128 caracteres. Al cambiarla se cerrarán tus sesiones activas.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: context.dulce.textSecondary,
                 ),

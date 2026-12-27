@@ -63,14 +63,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('LoginScreen V5.0 retira Explorar como invitado de la interfaz',
+      (tester) async {
+    await tester.pumpWidget(wrap(const LoginScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Explorar como invitado'), findsNothing);
+    expect(find.text('Iniciar sesión con'), findsOneWidget);
+    expect(find.text('¿Olvidaste tu contraseña?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'LoginScreen muestra botón Continuar con Google sin simular sesión',
       (tester) async {
     await tester.pumpWidget(wrap(const LoginScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('Continuar con Google'), findsOneWidget);
-    await tester.ensureVisible(find.text('Continuar con Google'));
-    await tester.tap(find.text('Continuar con Google'));
+    // Botón compacto: el texto se expone como tooltip y etiqueta accesible.
+    expect(find.byTooltip('Continuar con Google'), findsOneWidget);
+    expect(find.bySemanticsLabel('Continuar con Google'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Continuar con Google'));
+    await tester.tap(find.byTooltip('Continuar con Google'));
     await tester.pumpAndSettle();
     expect(find.text('Acceso con Google'), findsOneWidget);
     expect(find.byType(LoginScreen), findsOneWidget);

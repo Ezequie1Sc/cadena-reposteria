@@ -1,37 +1,91 @@
-import '../../../../core/config/app_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/router/app_routes.dart';
-import '../../../../app/theme/app_radius.dart';
-import '../../../../app/theme/app_shadows.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_theme_extensions.dart';
-import '../../../../core/constants/app_assets.dart';
+import '../../../../app/theme/v5_design_system.dart';
+import '../../../../core/config/app_config.dart';
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/widgets/buttons/app_buttons.dart';
+import '../../../../shared/widgets/dialogs/app_dialogs.dart';
 import '../../../../shared/widgets/feedback/app_toast.dart';
-import '../../../../shared/widgets/images/app_images.dart';
-import '../../../../shared/widgets/inputs/app_inputs.dart';
-import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../domain/entities/auth_session.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/auth_shell.dart';
 import '../widgets/google_sign_in_button.dart';
 
-class LoginScreen extends ConsumerStatefulWidget {
+class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
 
   @override
-  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+  Widget build(BuildContext context) {
+    return AuthShell(
+      key: AuthShell.sharedKey,
+      mode: AuthShellMode.login,
+      child: const _LoginForm(key: ValueKey('auth-login-form')),
+    );
+  }
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen> {
+/// Aviso de catálogo para invitados. Retirado de la interfaz de Login en
+/// V5.0; se conserva para reactivarlo cuando el backend exponga un catálogo
+/// público ([AppConfig.supportsPublicGuestCatalog]).
+Future<void> showGuestCatalogNotice(BuildContext context) async {
+  await AppBottomSheet.show<void>(
+    context: context,
+    title: 'Acceso al catálogo en vivo',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(
+              LucideIcons.shieldCheck,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(
+                'Para consultar existencias reales por sucursal y realizar pedidos, el servidor de DulceGestión requiere iniciar sesión con una cuenta de cliente.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        AppPrimaryButton(
+          label: 'Crear cuenta gratis',
+          onPressed: () {
+            Navigator.of(context).pop();
+            context.go(AppRoutes.register);
+          },
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        AppOutlinedButton(
+          label: 'Iniciar sesión',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    ),
+  );
+}
+
+class _LoginForm extends ConsumerStatefulWidget {
+  const _LoginForm({super.key});
+
+  @override
+  ConsumerState<_LoginForm> createState() => _LoginFormState();
+}
+
+class _LoginFormState extends ConsumerState<_LoginForm> {
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+
   bool _submitting = false;
   bool _googleSubmitting = false;
 
@@ -157,170 +211,84 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final busy = _submitting || _googleSubmitting;
 
-    return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          Opacity(
-            opacity: isDark ? 0.08 : 0.28,
-            child: const AppSvgAsset(
-              AppAssets.backgroundAuth,
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
+    return Form(
+      key: _formKey,
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const AuthPanelTitle('Iniciar sesión'),
+            const SizedBox(height: V5Spacing.xxl),
+            V5TextField(
+              controller: _emailCtrl,
+              label: 'Correo electrónico',
+              hint: 'correo@ejemplo.com',
+              prefixIcon: LucideIcons.mail,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.email],
+              validator: AppValidators.email,
             ),
-          ),
-          SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.xxl,
-                    AppSpacing.sm,
-                    AppSpacing.xxl,
-                    AppSpacing.xxxl,
+            const SizedBox(height: V5Spacing.lg),
+            V5PasswordField(
+              controller: _passwordCtrl,
+              label: 'Contraseña',
+              hint: 'Ingresa tu contraseña',
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              validator: AppValidators.loginPassword,
+              onSubmitted: (_) => _submit(),
+              showValidState: false,
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => context.push(AppRoutes.forgotPassword),
+                style: TextButton.styleFrom(
+                  foregroundColor: isDark ? V5Colors.white : V5Colors.burgundy,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: V5Spacing.xs,
+                    vertical: V5Spacing.sm,
                   ),
-                  child: Form(
-                    key: _formKey,
-                    child: AutofillGroup(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Align(
-                            alignment: Alignment.centerLeft,
-                            child: AppBackButton(),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Center(
-                            child: AppSvgAsset(
-                              isDark
-                                  ? AppAssets.logoInverse
-                                  : AppAssets.logoWordmark,
-                              height: 42,
-                              semanticsLabel: 'DulceGestión',
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          Text(
-                            'Bienvenido de nuevo',
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              color: cs.primary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Tus momentos dulces te esperan',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: context.dulce.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          Container(
-                            padding: const EdgeInsets.all(AppSpacing.xl),
-                            decoration: BoxDecoration(
-                              color: cs.surface,
-                              borderRadius: AppRadius.borderXxl,
-                              border: Border.all(color: context.dulce.border),
-                              boxShadow: isDark
-                                  ? AppShadows.cardDark
-                                  : AppShadows.cardLight,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                AppTextField(
-                                  controller: _emailCtrl,
-                                  label: 'Correo electrónico',
-                                  hint: 'correo@ejemplo.com',
-                                  prefixIcon: LucideIcons.mail,
-                                  keyboardType: TextInputType.emailAddress,
-                                  textInputAction: TextInputAction.next,
-                                  autofillHints: const [AutofillHints.email],
-                                  validator: AppValidators.email,
-                                ),
-                                const SizedBox(height: AppSpacing.lg),
-                                AppPasswordField(
-                                  controller: _passwordCtrl,
-                                  label: 'Contraseña',
-                                  hint: 'Ingresa tu contraseña',
-                                  textInputAction: TextInputAction.done,
-                                  autofillHints: const [AutofillHints.password],
-                                  validator: AppValidators.loginPassword,
-                                  onSubmitted: (_) => _submit(),
-                                ),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: AppTextButton(
-                                    label: '¿Olvidaste tu contraseña?',
-                                    onPressed: () =>
-                                        context.push(AppRoutes.forgotPassword),
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                AppPrimaryButton(
-                                  label: 'Iniciar sesión',
-                                  isLoading: _submitting,
-                                  onPressed: _googleSubmitting ? null : _submit,
-                                ),
-                                const SizedBox(height: AppSpacing.lg),
-                                if (!AppConfig.isStaging)
-                                  Row(
-                                    children: [
-                                      const Expanded(child: Divider()),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: AppSpacing.md,
-                                        ),
-                                        child: Text(
-                                          'o continúa con',
-                                          style: theme.textTheme.bodySmall,
-                                        ),
-                                      ),
-                                      const Expanded(child: Divider()),
-                                    ],
-                                  ),
-                                const SizedBox(height: AppSpacing.lg),
-                                if (!AppConfig.isStaging)
-                                  GoogleSignInButton(
-                                    isLoading: _googleSubmitting,
-                                    onPressed: _submitting
-                                        ? null
-                                        : _handleGoogleSignIn,
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          Center(
-                            child: Wrap(
-                              alignment: WrapAlignment.center,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '¿No tienes cuenta?',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                AppTextButton(
-                                  label: 'Regístrate',
-                                  onPressed: () => context
-                                      .pushReplacement(AppRoutes.register),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  textStyle: V5Typography.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('¿Olvidaste tu contraseña?'),
+              ),
+            ),
+            const SizedBox(height: V5Spacing.sm),
+            V5PrimaryButton(
+              label: 'Iniciar sesión',
+              isLoading: _submitting,
+              onPressed: _googleSubmitting ? null : _submit,
+            ),
+            if (!AppConfig.isStaging) ...[
+              const SizedBox(height: V5Spacing.xxl),
+              const AuthDividerLabel('Iniciar sesión con'),
+              const SizedBox(height: V5Spacing.lg),
+              Center(
+                child: V5Pressable(
+                  enabled: !busy,
+                  child: GoogleSignInButton(
+                    compact: true,
+                    isLoading: _googleSubmitting,
+                    onPressed: _submitting ? null : _handleGoogleSignIn,
                   ),
                 ),
               ),
+            ],
+            const SizedBox(height: V5Spacing.lg),
+            AuthFooterLink(
+              prompt: '¿No tienes cuenta?',
+              action: 'Regístrate',
+              onTap: () => context.go(AppRoutes.register),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -39,8 +39,9 @@ import 'main_shell_screen.dart';
 final routerProvider = Provider<GoRouter>((ref) {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
   final authStatus = authProvider.select((auth) => auth.status);
-  final refresh = ValueNotifier(ref.read(authStatus));
-  ref.listen(authStatus, (_, next) => refresh.value = next);
+  final refresh = ValueNotifier<int>(0);
+  ref.listen(authStatus, (_, __) => refresh.value++);
+  ref.listen(splashAnimationDoneProvider, (_, __) => refresh.value++);
 
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
@@ -56,6 +57,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         AppRoutes.register,
         AppRoutes.verifyEmail,
         AppRoutes.forgotPassword,
+        // Información legal consultable antes de aceptar los términos.
+        AppRoutes.helpLegal,
       };
       final isPublic = publicRoutes.contains(loc);
 
@@ -64,7 +67,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (loc == AppRoutes.splash) {
-        return auth.isAuthenticated ? AppRoutes.home : AppRoutes.welcome;
+        final splashDone = ref.read(splashAnimationDoneProvider);
+        if (!splashDone) return null;
+        return auth.isAuthenticated ? AppRoutes.home : AppRoutes.login;
       }
 
       if (!auth.isAuthenticated && !isPublic) {
@@ -90,15 +95,30 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.welcome,
-        builder: (_, __) => const WelcomeScreen(),
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 460),
+          reverseTransitionDuration: const Duration(milliseconds: 300),
+          child: const WelcomeScreen(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            if (MediaQuery.disableAnimationsOf(context)) return child;
+            final fade = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return FadeTransition(opacity: fade, child: child);
+          },
+        ),
       ),
+      // Login y Register comparten la misma página: al alternar entre ellas
+      // el lienzo de autenticación se conserva y se transforma en sitio.
       GoRoute(
         path: AppRoutes.login,
-        builder: (_, __) => const LoginScreen(),
+        pageBuilder: (context, state) => _authPage(const LoginScreen()),
       ),
       GoRoute(
         path: AppRoutes.register,
-        builder: (_, __) => const RegisterScreen(),
+        pageBuilder: (context, state) => _authPage(const RegisterScreen()),
       ),
       GoRoute(
         path: AppRoutes.verifyEmail,
@@ -203,7 +223,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.paymentMethods,
         builder: (_, state) => PaymentMethodsScreen(
-          amountLabel: state.extra is String ? state.extra as String : '\$0.00 MXN',
+          amountLabel:
+              state.extra is String ? state.extra as String : '\$0.00 MXN',
         ),
       ),
       GoRoute(
@@ -285,3 +306,20 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+/// Página única de autenticación (ver el lienzo compartido `AuthShell`).
+CustomTransitionPage<void> _authPage(Widget child) {
+  return CustomTransitionPage<void>(
+    key: const ValueKey('auth-shell-page'),
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      );
+    },
+  );
+}
