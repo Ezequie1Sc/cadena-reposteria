@@ -332,6 +332,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   );
                 },
               ),
+              // Espacio para que la barra flotante no cubra los últimos
+              // productos (MediaQuery incluye su altura y el SafeArea).
+              SliverToBoxAdapter(
+                child: SizedBox(height: media.padding.bottom),
+              ),
             ],
           ),
         ),

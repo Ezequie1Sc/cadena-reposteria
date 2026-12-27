@@ -300,16 +300,11 @@ class AppBottomNavigation extends StatelessWidget {
     required this.currentIndex,
     required this.onTap,
     this.cartCount = 0,
-    this.backgroundColor,
   });
 
   final int currentIndex;
   final int cartCount;
   final ValueChanged<int> onTap;
-
-  /// Fondo detrás de la barra (por defecto, el del tema), para fundirla con
-  /// la sección activa.
-  final Color? backgroundColor;
 
   static const double cartButtonSize = 54;
 
@@ -325,72 +320,66 @@ class AppBottomNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF1C1719) : Colors.white;
-    final background =
-        backgroundColor ?? Theme.of(context).scaffoldBackgroundColor;
 
     void select(int i) {
       HapticFeedback.selectionClick();
       onTap(i);
     }
 
-    return ColoredBox(
-      color: background,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 8),
-        child: Padding(
-          // Margen superior para el carrito elevado.
-          padding: const EdgeInsets.fromLTRB(14, 22, 14, 2),
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.topCenter,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border:
-                      isDark ? Border.all(color: context.dulce.border) : null,
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
-                      blurRadius: 22,
-                      offset: const Offset(0, 6),
-                    ),
+    // Sin fondo propio: la barra flota sobre el contenido
+    // (MainShellScreen usa Scaffold.extendBody).
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        // Margen superior para el carrito elevado.
+        padding: const EdgeInsets.fromLTRB(14, 22, 14, 2),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topCenter,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(24),
+                border: isDark ? Border.all(color: context.dulce.border) : null,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
+                    blurRadius: 22,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _items.length; i++)
+                      Expanded(
+                        child: _FloatingTab(
+                          icon: _items[i].$1,
+                          label: _items[i].$2,
+                          selected: currentIndex == i,
+                          isCart: i == 2,
+                          cartCount: cartCount,
+                          onTap: () => select(i),
+                        ),
+                      ),
                   ],
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _items.length; i++)
-                        Expanded(
-                          child: _FloatingTab(
-                            icon: _items[i].$1,
-                            label: _items[i].$2,
-                            selected: currentIndex == i,
-                            isCart: i == 2,
-                            cartCount: cartCount,
-                            onTap: () => select(i),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
               ),
-              // Carrito central elevado con curvatura del color del fondo.
-              Positioned(
-                top: -cartButtonSize / 2 + 2,
-                child: _CartButton(
-                  count: cartCount,
-                  selected: currentIndex == 2,
-                  ringColor: background,
-                  onTap: () => select(2),
-                ),
+            ),
+            // Carrito central elevado con curvatura del color del fondo.
+            Positioned(
+              top: -cartButtonSize / 2 + 2,
+              child: _CartButton(
+                count: cartCount,
+                selected: currentIndex == 2,
+                onTap: () => select(2),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -487,93 +476,109 @@ class _CartButton extends StatelessWidget {
   const _CartButton({
     required this.count,
     required this.selected,
-    required this.ringColor,
     required this.onTap,
   });
 
   final int count;
   final bool selected;
-  final Color ringColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     const size = AppBottomNavigation.cartButtonSize;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final duration =
-        AppDurations.resolve(context, const Duration(milliseconds: 240));
+        AppDurations.resolve(context, const Duration(milliseconds: 220));
+    final hasItems = count > 0;
+
+    // Vacío: fondo neutro e icono gris (borgoña si es la sección activa).
+    // Con productos: borgoña, icono blanco y contador real.
+    final neutral = isDark ? const Color(0xFF2A2326) : const Color(0xFFF1ECED);
+    final background = hasItems ? AppColors.burgundy : neutral;
+    final activeAccent = isDark ? const Color(0xFFE5A3AE) : AppColors.burgundy;
+    final iconColor = hasItems
+        ? Colors.white
+        : (selected ? activeAccent : context.dulce.textSecondary);
+    final shadow = hasItems
+        ? AppColors.burgundy.withValues(alpha: isDark ? 0.45 : 0.30)
+        : Colors.black.withValues(alpha: isDark ? 0.35 : 0.10);
 
     return ExcludeSemantics(
       // La pestaña inferior ya expone «Carrito, N unidades».
-      child: AnimatedScale(
-        scale: selected ? 1.06 : 1.0,
-        duration: duration,
-        curve: Curves.easeOutCubic,
-        child: Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(color: ringColor, shape: BoxShape.circle),
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: background,
+            shape: BoxShape.circle,
+            border: hasItems
+                ? null
+                : Border.all(color: context.dulce.border, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: shadow,
+                blurRadius: hasItems ? 14 : 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
           child: Material(
-            color: AppColors.burgundy,
+            type: MaterialType.transparency,
             shape: const CircleBorder(),
-            elevation: 0,
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onTap,
-              child: Ink(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.burgundy.withValues(alpha: 0.35),
-                      blurRadius: 14,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    const Icon(
-                      LucideIcons.shoppingCart,
-                      size: 23,
-                      color: Colors.white,
-                    ),
-                    if (count > 0)
-                      Positioned(
-                        right: 9,
-                        top: 9,
-                        child: AnimatedSwitcher(
-                          duration: duration,
-                          transitionBuilder: (c, a) =>
-                              ScaleTransition(scale: a, child: c),
-                          child: Container(
-                            key: ValueKey(count),
-                            constraints: const BoxConstraints(minWidth: 17),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Text(
-                              count > 99 ? '99+' : '$count',
-                              textAlign: TextAlign.center,
-                              textScaler: TextScaler.noScaling,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.burgundy,
-                              ),
-                            ),
-                          ),
-                        ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  TweenAnimationBuilder<Color?>(
+                    tween: ColorTween(end: iconColor),
+                    duration: duration,
+                    builder: (_, c, __) =>
+                        Icon(LucideIcons.shoppingCart, size: 23, color: c),
+                  ),
+                  Positioned(
+                    right: 9,
+                    top: 9,
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      transitionBuilder: (c, a) => FadeTransition(
+                        opacity: a,
+                        child: ScaleTransition(scale: a, child: c),
                       ),
-                  ],
-                ),
+                      child: hasItems
+                          ? Container(
+                              key: ValueKey(count),
+                              constraints: const BoxConstraints(minWidth: 17),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Text(
+                                count > 99 ? '99+' : '$count',
+                                textAlign: TextAlign.center,
+                                textScaler: TextScaler.noScaling,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.burgundy,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('empty')),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
