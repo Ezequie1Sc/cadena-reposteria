@@ -241,6 +241,7 @@ class _LoginFormState extends ConsumerState<_LoginForm> {
               autofillHints: const [AutofillHints.password],
               validator: AppValidators.loginPassword,
               onSubmitted: (_) => _submit(),
+              showValidState: false,
             ),
             Align(
               alignment: Alignment.centerRight,

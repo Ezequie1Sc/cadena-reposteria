@@ -95,9 +95,10 @@ abstract final class AppValidators {
 
   static String? newPassword(String? value) {
     final text = value ?? '';
-    if (text.length < newPasswordMinLength || text.length > 128) {
-      return 'La contraseña debe tener entre $newPasswordMinLength y 128 caracteres.';
+    if (text.length < newPasswordMinLength) {
+      return 'Usa al menos $newPasswordMinLength caracteres.';
     }
+    if (text.length > 128) return 'Usa como máximo 128 caracteres.';
     final folded = text.trim().toLowerCase();
     final uniqueChars = folded.split('').toSet().length;
     if (uniqueChars < 3 ||

@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -59,8 +61,43 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
   bool _submitting = false;
   bool _googleSubmitting = false;
 
+  late final TapGestureRecognizer _termsTap = TapGestureRecognizer()
+    ..onTap = () => context.push(AppRoutes.helpLegal);
+
+  List<TextEditingController> get _controllers =>
+      [_firstNameCtrl, _lastNameCtrl, _emailCtrl, _passwordCtrl, _confirmCtrl];
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in _controllers) {
+      c.addListener(_refreshSubmitState);
+    }
+  }
+
+  void _refreshSubmitState() {
+    if (mounted) setState(() {});
+  }
+
+  /// Todos los campos son válidos (sin mostrar errores todavía).
+  bool get _fieldsValid =>
+      AppValidators.requiredField(_firstNameCtrl.text, label: 'Nombre') ==
+          null &&
+      AppValidators.requiredField(_lastNameCtrl.text, label: 'Apellido') ==
+          null &&
+      AppValidators.email(_emailCtrl.text) == null &&
+      AppValidators.newPassword(_passwordCtrl.text) == null &&
+      AppValidators.confirmPassword(_confirmCtrl.text, _passwordCtrl.text) ==
+          null;
+
+  bool get _canSubmit => _acceptedTerms && _fieldsValid && !_googleSubmitting;
+
   @override
   void dispose() {
+    _termsTap.dispose();
+    for (final c in _controllers) {
+      c.removeListener(_refreshSubmitState);
+    }
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _emailCtrl.dispose();
@@ -104,6 +141,7 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
             phone: null,
           );
       if (!mounted) return;
+      TextInput.finishAutofillContext();
       AppToast.success(
         context,
         'Cuenta creada',
@@ -245,6 +283,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
                     autofillHints: const [AutofillHints.givenName],
                     validator: (v) =>
                         AppValidators.requiredField(v, label: 'Nombre'),
+                    keyboardType: TextInputType.name,
+                    textCapitalization: TextCapitalization.words,
                     showLabel: false,
                     dense: true,
                   ),
@@ -259,6 +299,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
                     autofillHints: const [AutofillHints.familyName],
                     validator: (v) =>
                         AppValidators.requiredField(v, label: 'Apellido'),
+                    keyboardType: TextInputType.name,
+                    textCapitalization: TextCapitalization.words,
                     showLabel: false,
                     dense: true,
                   ),
@@ -287,6 +329,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.newPassword],
               validator: AppValidators.newPassword,
+              // El medidor ya comunica la fortaleza: sin borde verde redundante.
+              showValidState: false,
               showLabel: false,
               dense: true,
             ),
@@ -301,20 +345,45 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
               label: 'Confirmar contraseña',
               hint: 'Confirmar contraseña',
               textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.newPassword],
               validator: (v) =>
                   AppValidators.confirmPassword(v, _passwordCtrl.text),
-              onSubmitted: (_) => _submit(),
+              onSubmitted: (_) {
+                if (_canSubmit) _submit();
+              },
               showLabel: false,
               dense: true,
+              // Coincidencia en tiempo real una vez escrita la longitud de la
+              // contraseña (evita errores prematuros).
+              validateOnChange: true,
+              liveMinLength:
+                  _passwordCtrl.text.isEmpty ? 1 : _passwordCtrl.text.length,
+              showValidIcon: true,
             ),
             const SizedBox(height: V5Spacing.sm),
             AppCheckbox(
               value: _acceptedTerms,
               onChanged: (v) => setState(() => _acceptedTerms = v ?? false),
-              label: Text(
-                'Acepto los términos y condiciones y el aviso de privacidad.',
-                style: V5Typography.caption.copyWith(
-                  color: V5Colors.textSecondary(context),
+              label: Text.rich(
+                TextSpan(
+                  text: 'Acepto los ',
+                  style: V5Typography.caption.copyWith(
+                    color: V5Colors.textSecondary(context),
+                  ),
+                  children: [
+                    TextSpan(
+                      text: 'términos y condiciones y el aviso de privacidad',
+                      recognizer: _termsTap,
+                      style: TextStyle(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? V5Colors.white
+                            : V5Colors.burgundy,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
                 ),
               ),
             ),
@@ -322,7 +391,8 @@ class _RegisterFormState extends ConsumerState<_RegisterForm> {
             V5PrimaryButton(
               label: 'Crear cuenta',
               isLoading: _submitting,
-              onPressed: _googleSubmitting ? null : _submit,
+              // Deshabilitado hasta aceptar términos y completar campos válidos.
+              onPressed: _canSubmit ? _submit : null,
             ),
             if (!AppConfig.isStaging) ...[
               const SizedBox(height: V5Spacing.xl),

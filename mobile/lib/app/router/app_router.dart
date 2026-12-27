@@ -57,6 +57,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         AppRoutes.register,
         AppRoutes.verifyEmail,
         AppRoutes.forgotPassword,
+        // Información legal consultable antes de aceptar los términos.
+        AppRoutes.helpLegal,
       };
       final isPublic = publicRoutes.contains(loc);
 
