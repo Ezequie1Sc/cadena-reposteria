@@ -123,19 +123,32 @@ void main() {
       await tap('Solicitar factura');
       await tap('Enviar solicitud');
       expect(calls, isEmpty);
+      // V5: RFC, nombre, código postal y dirección son campos de texto;
+      // régimen fiscal y uso de CFDI se eligen de los catálogos del SAT.
       const values = [
         'xaxx010101000',
         'Ana Pérez',
-        '616',
-        'Calle de prueba 1',
         '01234',
-        'g03',
+        'Calle de prueba 1',
       ];
       for (var i = 0; i < values.length; i++) {
         final field = find.byType(TextFormField).at(i);
         await tester.ensureVisible(field);
         await tester.enterText(field, values[i]);
       }
+      Future<void> pick(String placeholder, String code) async {
+        await tap(placeholder);
+        await tester.scrollUntilVisible(
+          find.text(code),
+          80,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(find.text(code).last);
+        await tester.pumpAndSettle();
+      }
+
+      await pick('Seleccionar régimen', '616');
+      await pick('Seleccionar uso de CFDI', 'G03');
       await tap('Enviar solicitud');
       expect(calls.single.path, '/facturas');
       expect(calls.single.headers['Idempotency-Key'], isNotEmpty);

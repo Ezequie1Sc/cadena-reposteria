@@ -145,10 +145,11 @@ void main() {
       catalog: (_) async => [product],
     );
     await tester.pumpAndSettle();
-    expect(find.text(r'$35.00'), findsOneWidget);
+    // Precio unitario y total del botón comparten importe inicial.
+    expect(find.text(r'$35.00 MXN'), findsNWidgets(2));
     await tester.tap(find.byTooltip('Aumentar cantidad'));
     await tester.pumpAndSettle();
-    expect(find.text(r'$70.00'), findsOneWidget);
+    expect(find.text(r'$70.00 MXN'), findsOneWidget);
     expect(find.text('Combina tu antojo'), findsNothing);
   });
 }

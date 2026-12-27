@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -343,7 +344,11 @@ class V5TextField extends StatelessWidget {
     this.showLabel = true,
     this.dense = false,
     this.showValidState = true,
+    this.inputFormatters,
   });
+
+  /// Restricciones de entrada opcionales (longitud, mayúsculas, dígitos).
+  final List<TextInputFormatter>? inputFormatters;
 
   final TextEditingController controller;
   final String label;
@@ -383,6 +388,7 @@ class V5TextField extends StatelessWidget {
       showLabel: showLabel,
       dense: dense,
       showValidState: showValidState,
+      inputFormatters: inputFormatters,
       obscurable: false,
     );
   }
@@ -479,8 +485,10 @@ class _V5InputField extends StatefulWidget {
     this.validateOnChange = false,
     this.liveMinLength = 1,
     this.showValidIcon = false,
+    this.inputFormatters,
   });
 
+  final List<TextInputFormatter>? inputFormatters;
   final TextEditingController controller;
   final String label;
   final String hint;
@@ -669,6 +677,7 @@ class _V5InputFieldState extends State<_V5InputField> {
       textInputAction: widget.textInputAction,
       textCapitalization: widget.textCapitalization,
       autofillHints: widget.autofillHints,
+      inputFormatters: widget.inputFormatters,
       validator: widget.validator,
       autovalidateMode:
           _engaged ? AutovalidateMode.always : AutovalidateMode.disabled,

@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private var checkoutChannel: MethodChannel? = null
     private var googleAuthChannel: MethodChannel? = null
     private var nativePaymentHandler: NativePaymentChannelHandler? = null
+    private var receiptExportHandler: ReceiptExportChannelHandler? = null
 
     private val allowedMercadoPagoHosts = setOf(
         "www.mercadopago.com.mx",
@@ -215,6 +216,10 @@ class MainActivity : FlutterActivity() {
             activity = this,
             messenger = flutterEngine.dartExecutor.binaryMessenger,
         )
+        receiptExportHandler = ReceiptExportChannelHandler(
+            activity = this,
+            messenger = flutterEngine.dartExecutor.binaryMessenger,
+        )
     }
 
     private fun signInWithGoogle(
@@ -318,6 +323,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (receiptExportHandler?.onRequestPermissionsResult(requestCode, grantResults) == true) return
         if (requestCode != requestId || pending == null) return
         if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
             getPreferences(MODE_PRIVATE).edit().remove("location_denied").apply()
@@ -425,6 +431,8 @@ class MainActivity : FlutterActivity() {
         googleAuthChannel = null
         nativePaymentHandler?.dispose()
         nativePaymentHandler = null
+        receiptExportHandler?.dispose()
+        receiptExportHandler = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

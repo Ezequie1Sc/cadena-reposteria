@@ -10,24 +10,55 @@ import '../../../core/utils/date_formatters.dart';
 import '../../../core/utils/money.dart';
 import '../feedback/app_toast.dart';
 
+/// Importe monetario unificado V5: formato es-MX con dos decimales y el
+/// código «MXN» en un tamaño menor que el importe (ej. «$1,280.00 MXN»).
 class PriceText extends StatelessWidget {
   const PriceText({
     super.key,
     required this.money,
-    this.includeCurrencyCode = false,
+    @Deprecated('MXN se muestra siempre.') this.includeCurrencyCode = true,
     this.style,
+    this.currencyStyle,
+    this.prefix = '',
+    this.maxLines,
+    this.textAlign,
   });
 
   final Money money;
   final bool includeCurrencyCode;
   final TextStyle? style;
 
+  /// Estilo de «MXN»; por defecto 60 % del tamaño del importe.
+  final TextStyle? currencyStyle;
+
+  /// Texto antepuesto al importe (p. ej. «-» para descuentos).
+  final String prefix;
+  final int? maxLines;
+  final TextAlign? textAlign;
+
   @override
   Widget build(BuildContext context) {
-    return Text(
-      money.format(includeCurrencyCode: includeCurrencyCode),
-      softWrap: true,
-      style: style ?? Theme.of(context).textTheme.titleMedium,
+    final base = style ?? Theme.of(context).textTheme.titleMedium!;
+    final size = base.fontSize ?? 16;
+    final color = base.color ?? DefaultTextStyle.of(context).style.color;
+    final code = currencyStyle ??
+        base.copyWith(
+          fontSize: (size * 0.6).clamp(10.0, 16.0),
+          fontWeight: FontWeight.w600,
+          color: color?.withValues(alpha: 0.72),
+          letterSpacing: 0.2,
+        );
+    final amount = '$prefix${money.format()}';
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: amount, style: base),
+          TextSpan(text: ' MXN', style: code),
+        ],
+      ),
+      maxLines: maxLines,
+      textAlign: textAlign,
+      semanticsLabel: '$amount pesos mexicanos',
     );
   }
 }
@@ -342,15 +373,16 @@ class CheckoutSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        _RowLine(label: 'Subtotal', value: subtotal.format()),
+        _RowLine(label: 'Subtotal', money: subtotal),
         if (discount.isPositive) ...[
           const SizedBox(height: AppSpacing.sm),
-          _RowLine(label: 'Descuento', value: '-${discount.format()}'),
+          _RowLine(label: 'Descuento', money: discount, prefix: '-'),
         ],
         const SizedBox(height: AppSpacing.sm),
         _RowLine(
           label: shippingLabel,
-          value: shipping.isZero ? 'Gratis' : shipping.format(),
+          money: shipping.isZero ? null : shipping,
+          value: 'Gratis',
         ),
         if (showTotal) ...[
           const Padding(
@@ -362,8 +394,8 @@ class CheckoutSummary extends StatelessWidget {
             spacing: AppSpacing.sm,
             children: [
               Text('Total', style: Theme.of(context).textTheme.titleMedium),
-              Text(
-                total.format(includeCurrencyCode: true),
+              PriceText(
+                money: total,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       color: Theme.of(context).colorScheme.primary,
                     ),
@@ -377,9 +409,16 @@ class CheckoutSummary extends StatelessWidget {
 }
 
 class _RowLine extends StatelessWidget {
-  const _RowLine({required this.label, required this.value});
+  const _RowLine({
+    required this.label,
+    this.money,
+    this.value = '',
+    this.prefix = '',
+  });
   final String label;
+  final Money? money;
   final String value;
+  final String prefix;
 
   @override
   Widget build(BuildContext context) {
@@ -393,7 +432,14 @@ class _RowLine extends StatelessWidget {
                 color: context.dulce.textSecondary,
               ),
         ),
-        Text(value, style: Theme.of(context).textTheme.titleSmall),
+        if (money != null)
+          PriceText(
+            money: money!,
+            prefix: prefix,
+            style: Theme.of(context).textTheme.titleSmall,
+          )
+        else
+          Text(value, style: Theme.of(context).textTheme.titleSmall),
       ],
     );
   }

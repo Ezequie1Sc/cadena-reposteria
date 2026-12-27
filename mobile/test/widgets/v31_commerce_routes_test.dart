@@ -1,4 +1,3 @@
-import 'package:dulcegestion_mobile/shared/widgets/cards/app_cards.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dulcegestion_mobile/app/router/app_router.dart';
@@ -11,6 +10,7 @@ import 'package:dulcegestion_mobile/features/orders/data/repositories/orders_rep
 import 'package:dulcegestion_mobile/shared/providers/core_providers.dart';
 import 'package:dulcegestion_mobile/features/orders/domain/entities/order_tracking.dart';
 import 'package:dulcegestion_mobile/features/orders/presentation/providers/orders_provider.dart';
+import 'package:dulcegestion_mobile/features/orders/presentation/screens/orders_screen.dart';
 import 'package:dulcegestion_mobile/features/payments/data/commercial_payment.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -385,7 +385,7 @@ void main() {
       await save('notificaciones-vacio');
       await go('/orders');
       await save('pedidos');
-      await tester.tap(find.byType(OrderCard));
+      await tester.tap(find.byType(OrderSummaryCard));
       await settle();
       await save('seguimiento');
       final cancel = find.text('Cancelar pedido');

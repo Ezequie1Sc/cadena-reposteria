@@ -170,6 +170,8 @@ class TicketRecord extends Equatable {
     required this.notice,
     this.modality,
     this.shippingCost,
+    this.paymentMethodName,
+    this.productCount = 0,
   });
 
   final int id;
@@ -182,8 +184,31 @@ class TicketRecord extends Equatable {
   final String? modality;
   final Money? shippingCost;
 
+  /// Nombre del método del pago aprobado (catálogo `metodos` del backend).
+  final String? paymentMethodName;
+
+  /// Unidades vendidas según el detalle real de la venta.
+  final int productCount;
+
   factory TicketRecord.fromJson(Map<String, dynamic> json) {
     final venta = json['venta'] as Map<String, dynamic>? ?? const {};
+    final methods = json['metodos'] is Map
+        ? (json['metodos'] as Map).map((k, v) => MapEntry('$k', '$v'))
+        : const <String, String>{};
+    final payments = (json['pagos'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final approved =
+        payments.where((p) => p['estado'] == 'APROBADO').firstOrNull ??
+            payments.firstOrNull;
+    final methodName =
+        approved == null ? null : methods['${approved['metodo_pago_id']}'];
+    final units = (venta['detalles'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .fold<int>(
+          0,
+          (sum, d) => sum + ((d['cantidad'] as num?)?.toInt() ?? 0),
+        );
     return TicketRecord(
       id: (json['id'] as num).toInt(),
       ticketNumber: json['numero_ticket'] as String? ?? '',
@@ -196,6 +221,9 @@ class TicketRecord extends Equatable {
       modality: json['modalidad'] as String?,
       shippingCost:
           json['costo_envio'] != null ? Money.parse(json['costo_envio']) : null,
+      paymentMethodName:
+          methodName == null || methodName.trim().isEmpty ? null : methodName,
+      productCount: units,
     );
   }
 

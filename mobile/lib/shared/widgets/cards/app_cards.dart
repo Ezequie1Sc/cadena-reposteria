@@ -298,9 +298,8 @@ class CategoryCircleItem extends StatelessWidget {
                     color: selected ? cs.primary : context.dulce.border,
                     width: selected ? 1.5 : 1,
                   ),
-                  boxShadow: selected && !isDark
-                      ? AppShadows.primaryButton
-                      : const [],
+                  boxShadow:
+                      selected && !isDark ? AppShadows.primaryButton : const [],
                 ),
                 alignment: Alignment.center,
                 child: AppSvgAsset(
@@ -320,8 +319,7 @@ class CategoryCircleItem extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       letterSpacing: 0.1,
                       color: selected ? cs.primary : cs.onSurface,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w600,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     ),
               ),
             ],
@@ -461,9 +459,18 @@ class CartItemCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 if (quantity > 1)
-                  Text(
-                    '${unitPrice.format()} por unidad',
-                    style: Theme.of(context).textTheme.bodySmall,
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      PriceText(
+                        money: unitPrice,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Text(
+                        ' por unidad',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 PriceText(
                   money: unitPrice.multiply(quantity),
@@ -941,7 +948,8 @@ class NotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Card(
-      color: unread ? context.dulce.activePill.withValues(alpha: 0.4) : cs.surface,
+      color:
+          unread ? context.dulce.activePill.withValues(alpha: 0.4) : cs.surface,
       child: InkWell(
         borderRadius: AppRadius.borderXl,
         onTap: onTap,

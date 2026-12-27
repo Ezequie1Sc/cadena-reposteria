@@ -1,102 +1,442 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../../app/theme/app_radius.dart';
-import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_theme_extensions.dart';
-import '../../../../core/utils/date_formatters.dart';
+
+import '../../../../app/theme/v5_design_system.dart';
+import '../../../../core/constants/app_assets.dart';
 import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../shared/widgets/feedback/app_states.dart';
+import '../../../../shared/widgets/feedback/app_toast.dart';
+import '../../../../shared/widgets/images/app_images.dart';
 import '../../../../shared/widgets/loading/app_skeletons.dart';
-import '../../../../shared/widgets/navigation/app_navigation.dart';
+import '../../data/export/ticket_image_exporter.dart';
+import '../../domain/entities/order_tracking.dart';
 import '../providers/orders_provider.dart';
+import '../widgets/orders_ui.dart';
 
-class TicketScreen extends ConsumerWidget {
-  const TicketScreen({super.key, required this.ticketId});
+class TicketScreen extends ConsumerStatefulWidget {
+  const TicketScreen({super.key, required this.ticketId, this.exporter});
   final int ticketId;
+  final TicketImageExporter? exporter;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(ticketDetailProvider(ticketId));
+  ConsumerState<TicketScreen> createState() => _TicketScreenState();
+}
 
+enum _ExportAction { download, share }
+
+class _TicketScreenState extends ConsumerState<TicketScreen> {
+  final _receiptKey = GlobalKey();
+  _ExportAction? _busy;
+
+  TicketImageExporter get _exporter =>
+      widget.exporter ?? const TicketImageExporter();
+
+  Future<void> _export(TicketRecord ticket, _ExportAction action) async {
+    if (_busy != null) return;
+    setState(() => _busy = action);
+    final name = TicketImageExporter.fileNameFor(ticket.ticketNumber);
+    try {
+      final bytes = await _exporter.capture(_receiptKey);
+      if (action == _ExportAction.download) {
+        await _exporter.save(bytes, name);
+        if (mounted) {
+          AppToast.success(
+            context,
+            'Ticket guardado',
+            'Imágenes › DulceGestion',
+          );
+        }
+      } else {
+        await _exporter.share(bytes, name);
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      AppToast.error(
+        context,
+        action == _ExportAction.download
+            ? 'No se pudo guardar el ticket'
+            : 'No se pudo compartir el ticket',
+        e.code == 'denied'
+            ? 'Permite el acceso a tus fotos para guardarlo.'
+            : 'Inténtalo de nuevo.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(
+        context,
+        action == _ExportAction.download
+            ? 'No se pudo guardar el ticket'
+            : 'No se pudo compartir el ticket',
+        'Inténtalo de nuevo.',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final async = ref.watch(ticketDetailProvider(widget.ticketId));
     return Scaffold(
-      appBar: const AppHeader(title: 'Ticket comercial'),
+      backgroundColor: OrderColors.background(context),
+      appBar: const OrdersTopBar(title: 'Ticket comercial'),
       body: async.when(
-        loading: () => const Center(child: AppLoadingIndicator()),
+        loading: () => const _TicketSkeleton(),
         error: (err, _) => AppErrorView(
           message: AppErrorView.describe(err),
-          onRetry: () => ref.invalidate(ticketDetailProvider(ticketId)),
+          onRetry: () => ref.invalidate(ticketDetailProvider(widget.ticketId)),
         ),
-        data: (ticket) => Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.xl),
-                  decoration: BoxDecoration(
-                    color: context.dulce.creamSurface,
-                    borderRadius: AppRadius.borderXl,
-                    border: Border.all(color: context.dulce.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            LucideIcons.receipt,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Ticket ${ticket.ticketNumber}',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text('Sucursal: ${ticket.branchName}'),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Fecha: ${AppDateFormatters.shortDateTime(ticket.issuedAt)}',
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      OverflowBar(
-                        alignment: MainAxisAlignment.spaceBetween,
-                        spacing: AppSpacing.sm,
-                        overflowSpacing: AppSpacing.sm,
-                        children: [
-                          const Text('Total'),
-                          PriceText(
-                            money: ticket.total,
-                            includeCurrencyCode: true,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      PaymentStatusBadge(
-                        status: ticket.paid ? 'APROBADO' : 'PENDIENTE',
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                        child: Divider(),
-                      ),
-                      Text(
-                        ticket.notice,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+        data: (ticket) => SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                  V5Spacing.lg,
+                  V5Spacing.xs,
+                  V5Spacing.lg,
+                  V5Spacing.xl,
                 ),
-              ],
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.06),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: RepaintBoundary(
+                        key: _receiptKey,
+                        child: CommercialReceipt(ticket: ticket),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: V5Spacing.lg),
+                  _ReceiptButton(
+                    filled: true,
+                    icon: LucideIcons.download,
+                    label: 'Descargar ticket',
+                    loading: _busy == _ExportAction.download,
+                    onPressed: _busy == null
+                        ? () => _export(ticket, _ExportAction.download)
+                        : null,
+                  ),
+                  const SizedBox(height: V5Spacing.md),
+                  _ReceiptButton(
+                    filled: false,
+                    icon: LucideIcons.share2,
+                    label: 'Compartir ticket',
+                    loading: _busy == _ExportAction.share,
+                    onPressed: _busy == null
+                        ? () => _export(ticket, _ExportAction.share)
+                        : null,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Recibo digital: siempre blanco con texto oscuro, también en modo oscuro,
+/// para que el PNG exportado conserve el mismo aspecto.
+class CommercialReceipt extends StatelessWidget {
+  const CommercialReceipt({super.key, required this.ticket});
+
+  final TicketRecord ticket;
+
+  static const _ink = Color(0xFF1B1B1F);
+  static const _muted = Color(0xFF7A7377);
+
+  @override
+  Widget build(BuildContext context) {
+    final issued = ticket.issuedAt.toLocal();
+    final rows = <(String, String)>[
+      ('Folio', ticket.ticketNumber),
+      ('Fecha', DateFormat('d MMM yyyy', 'es_MX').format(issued)),
+      ('Hora', DateFormat('HH:mm', 'es_MX').format(issued)),
+      if (ticket.paymentMethodName != null)
+        ('Método de pago', ticket.paymentMethodName!),
+      if (ticket.productCount > 0) ('Productos', '${ticket.productCount}'),
+    ];
+    const label = TextStyle(color: _muted, fontSize: 13);
+    const value = TextStyle(
+      color: _ink,
+      fontSize: 13,
+      fontWeight: FontWeight.w700,
+    );
+
+    return Theme(
+      data: Theme.of(context).copyWith(brightness: Brightness.light),
+      child: ColoredBox(
+        color: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+          child: Column(
+            children: [
+              const AppSvgAsset(
+                AppAssets.logoFull,
+                height: 64,
+                semanticsLabel: 'DulceGestión',
+              ),
+              if (ticket.branchName.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  ticket.branchName,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: _muted, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 18),
+              const DashedDivider(),
+              const SizedBox(height: 22),
+              _PaymentBadge(paid: ticket.paid),
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: PriceText(
+                  money: ticket.total,
+                  style: const TextStyle(
+                    color: V5Colors.burgundy,
+                    fontSize: 40,
+                    fontWeight: FontWeight.w800,
+                    height: 1.1,
+                  ),
+                  currencyStyle: const TextStyle(
+                    color: _muted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const DashedDivider(),
+              const SizedBox(height: 8),
+              for (final (k, v) in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(k, style: label),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          v,
+                          textAlign: TextAlign.right,
+                          style: value,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 8),
+              const DashedDivider(),
+              const SizedBox(height: 18),
+              const Text(
+                '¡Gracias por tu compra!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: V5Colors.burgundy,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (ticket.notice.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  ticket.notice,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: _muted,
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentBadge extends StatelessWidget {
+  const _PaymentBadge({required this.paid});
+
+  final bool paid;
+
+  @override
+  Widget build(BuildContext context) {
+    // Solo se confirma el pago si el backend lo reporta como pagado.
+    final color = paid ? OrderColors.success : OrderColors.warning;
+    final disc = Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Icon(
+        paid ? LucideIcons.check : LucideIcons.clock,
+        color: Colors.white,
+        size: 28,
+      ),
+    );
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: paid ? 'Pago confirmado' : 'Pago pendiente de confirmación',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          if (reduce || !paid)
+            disc
+          else
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.4, end: 1),
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutBack,
+              builder: (_, v, child) => Opacity(
+                opacity: v.clamp(0, 1),
+                child: Transform.scale(scale: v, child: child),
+              ),
+              child: disc,
+            ),
+          const SizedBox(height: 10),
+          Text(
+            paid ? 'Pago confirmado' : 'Pago pendiente de confirmación',
+            style: TextStyle(
+              color: color,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReceiptButton extends StatelessWidget {
+  const _ReceiptButton({
+    required this.filled,
+    required this.icon,
+    required this.label,
+    required this.loading,
+    required this.onPressed,
+  });
+
+  final bool filled;
+  final IconData icon;
+  final String label;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = OrderColors.accent(context);
+    final fg = filled ? Colors.white : accent;
+    final child = loading
+        ? SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.2, color: fg),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: fg),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: filled ? BorderSide.none : BorderSide(color: accent, width: 1.2),
+    );
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        color: filled
+            ? (onPressed == null && !loading
+                ? V5Colors.burgundy.withValues(alpha: 0.4)
+                : V5Colors.burgundy)
+            : Colors.transparent,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onPressed,
+          child: SizedBox(height: 54, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+class _TicketSkeleton extends StatelessWidget {
+  const _TicketSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(V5Spacing.lg),
+      children: const [
+        OrderSurface(
+          child: Column(
+            children: [
+              ShimmerBox(width: 120, height: 48),
+              SizedBox(height: 24),
+              ShimmerBox(
+                width: 56,
+                height: 56,
+                borderRadius: BorderRadius.all(Radius.circular(28)),
+              ),
+              SizedBox(height: 14),
+              ShimmerBox(width: 200, height: 36),
+              SizedBox(height: 24),
+              ShimmerBox(width: double.infinity, height: 14),
+              SizedBox(height: 12),
+              ShimmerBox(width: double.infinity, height: 14),
+              SizedBox(height: 12),
+              ShimmerBox(width: double.infinity, height: 14),
+              SizedBox(height: 12),
+              ShimmerBox(width: double.infinity, height: 14),
+            ],
+          ),
+        ),
+        SizedBox(height: V5Spacing.lg),
+        ShimmerBox(
+          width: double.infinity,
+          height: 54,
+          borderRadius: BorderRadius.all(Radius.circular(16)),
+        ),
+      ],
     );
   }
 }
