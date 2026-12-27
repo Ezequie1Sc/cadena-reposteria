@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/theme/v5_design_system.dart';
 import '../../../../core/utils/money.dart';
+import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../shared/widgets/commerce/sold_out_overlay.dart';
 import '../../../../shared/widgets/images/app_images.dart';
 
@@ -132,8 +133,8 @@ class HomeProductCard extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 3),
-                  Text(
-                    price.format(),
+                  PriceText(
+                    money: price,
                     maxLines: 1,
                     style: V5Typography.body.copyWith(
                       color: accent,

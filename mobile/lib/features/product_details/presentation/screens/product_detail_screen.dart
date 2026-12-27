@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/v5_design_system.dart';
+import '../../../../core/utils/money.dart';
+import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../shared/widgets/commerce/sold_out_overlay.dart';
 import '../../../../shared/widgets/feedback/app_states.dart';
 import '../../../../shared/widgets/images/app_images.dart';
@@ -252,27 +254,18 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
-                                  child: Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text: product.price.format(),
-                                          style: TextStyle(
-                                            fontSize: 33,
-                                            fontWeight: FontWeight.w800,
-                                            color: accent,
-                                            height: 1.1,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: ' MXN',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: textSecondary,
-                                          ),
-                                        ),
-                                      ],
+                                  child: PriceText(
+                                    money: product.price,
+                                    style: TextStyle(
+                                      fontSize: 33,
+                                      fontWeight: FontWeight.w800,
+                                      color: accent,
+                                      height: 1.1,
+                                    ),
+                                    currencyStyle: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: textSecondary,
                                     ),
                                   ),
                                 ),
@@ -371,7 +364,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           child: _AddToCartBar(
             background: panel,
             label: soldOut ? 'Producto agotado' : 'Agregar al carrito',
-            total: canBuy ? total.format() : null,
+            total: canBuy ? total : null,
             totalKey: total.centavos,
             onPressed: canBuy
                 ? () => addWithCartFeedback(
@@ -524,7 +517,7 @@ class _AddToCartBar extends StatelessWidget {
 
   final Color background;
   final String label;
-  final String? total;
+  final Money? total;
   final int totalKey;
   final VoidCallback? onPressed;
 
@@ -557,7 +550,8 @@ class _AddToCartBar extends StatelessWidget {
           child: Semantics(
             button: true,
             enabled: enabled,
-            label: total == null ? label : '$label, total $total',
+            label:
+                total == null ? label : '$label, total ${total!.format()} MXN',
             excludeSemantics: true,
             child: Material(
               color: color,
@@ -598,8 +592,8 @@ class _AddToCartBar extends StatelessWidget {
                               context,
                               const Duration(milliseconds: 180),
                             ),
-                            child: Text(
-                              total!,
+                            child: PriceText(
+                              money: total!,
                               key: ValueKey(totalKey),
                               style: V5Typography.body.copyWith(
                                 color: V5Colors.white,
@@ -682,8 +676,8 @@ class _RecommendationsRail extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          item.price.format(),
+                        child: PriceText(
+                          money: item.price,
                           maxLines: 1,
                           style: V5Typography.body.copyWith(
                             color: accent,

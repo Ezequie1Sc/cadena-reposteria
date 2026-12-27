@@ -17,6 +17,7 @@ import '../../../../app/theme/app_shadows.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_theme_extensions.dart';
 import '../../../../core/errors/app_exception.dart';
+import '../../../../core/utils/money.dart';
 import '../../../../shared/widgets/buttons/app_buttons.dart';
 import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../shared/widgets/dialogs/app_dialogs.dart';
@@ -619,7 +620,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           _OrderLine(
                             name: line.name,
                             quantity: line.quantity,
-                            amount: line.amount.format(),
+                            amount: line.amount,
                           )
                       else
                         for (final item in cart.items)
@@ -985,14 +986,14 @@ class _OrderLine extends StatelessWidget {
 
   final String name;
   final int quantity;
-  final String? amount;
+  final Money? amount;
 
   @override
   Widget build(BuildContext context) => ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
         title: Text('$quantity × $name'),
-        subtitle: amount == null ? null : Text(amount!),
+        subtitle: amount == null ? null : PriceText(money: amount!),
       );
 }
 

@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/config/app_config.dart';
 import '../../../../core/utils/money.dart';
+import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../shared/providers/core_providers.dart';
 import '../../../../shared/widgets/feedback/app_toast.dart';
@@ -107,8 +108,8 @@ class _SpeiPaymentScreenState extends ConsumerState<SpeiPaymentScreen> {
                 padding: const EdgeInsets.all(20),
                 children: [
                   if (canPay) ...[
-                    Text(
-                      order.total.format(),
+                    PriceText(
+                      money: order.total,
                       style: Theme.of(context).textTheme.headlineMedium,
                     ),
                     const Text('Pendiente de verificación'),
