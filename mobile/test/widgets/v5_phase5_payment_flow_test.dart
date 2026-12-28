@@ -18,6 +18,8 @@ import 'package:dulcegestion_mobile/features/payments/domain/entities/saved_card
 import 'package:dulcegestion_mobile/features/payments/domain/services/payment_gateway_adapter.dart';
 import 'package:dulcegestion_mobile/features/payments/presentation/screens/purchase_screen.dart';
 import 'package:dulcegestion_mobile/shared/providers/core_providers.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +51,8 @@ class _Bridge extends NativePaymentBridge {
   bool userCancels = false;
   bool? lastOfferSave;
   String? saveToken;
+  bool unavailable = false;
+  Completer<void>? gate;
 
   @override
   Future<Map<String, dynamic>> getNativeCapabilities() async =>
@@ -65,6 +69,8 @@ class _Bridge extends NativePaymentBridge {
   }) async {
     captures++;
     lastOfferSave = offerSave;
+    if (gate != null) await gate!.future;
+    if (unavailable) throw const CardCaptureUnavailableException();
     if (userCancels) return null;
     return {
       'mode': mode,
@@ -395,6 +401,61 @@ void main() {
     });
   });
 
+  group('Cambio de orientación durante la captura', () {
+    testWidgets(
+        'Activity recreada (cierre no disponible): sin cobro, pedido liberado y sin pantalla antigua',
+        (tester) async {
+      bridge.unavailable = true;
+      await mount(tester);
+      await pay(tester);
+      expect(bridge.captures, 1);
+      expect(sentKeys, isEmpty);
+      verify(() => orders.cancelOrder(17)).called(1);
+      expect(find.text('Preparando tu pago'), findsNothing);
+      expect(find.text('Pago sin confirmar'), findsNothing);
+      expect(
+        find.text('resultado: ${PurchaseScreen.abandonedResult}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'rotar y reanudar mientras el formulario está abierto no relanza la captura ni cobra',
+        (tester) async {
+      bridge
+        ..gate = Completer<void>()
+        ..userCancels = true;
+      await mount(tester);
+      _FakeCheckout.attemptId = reference.attemptId;
+      await tester.tap(find.text('Pagar'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(bridge.captures, 1);
+      // Vertical → horizontal → vertical con reconstrucción completa.
+      tester.view.physicalSize = const Size(2400, 1080);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pump(const Duration(milliseconds: 50));
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.paused)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.view.physicalSize = const Size(1080, 2400);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Preparando tu pago'), findsNothing);
+      expect(bridge.captures, 1);
+      bridge.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(bridge.captures, 1);
+      expect(sentKeys, isEmpty);
+      verify(
+        () => checkout.confirmCheckout(
+          quotationId: any(named: 'quotationId'),
+          idempotencyKey: any(named: 'idempotencyKey'),
+        ),
+      ).called(1);
+      expect(find.text('Preparando tu pago'), findsNothing);
+    });
+  });
+
   group('Procesamiento sin pantalla intermedia', () {
     testWidgets(
         'aprobado: un solo cobro y éxito directo, sin «Preparando tu pago»',
@@ -535,7 +596,7 @@ void main() {
                 .first,
           )
           .color;
-      expect(color, MorphingPayButton.processingGrey);
+      expect(color, MorphingPayButton.processingColor);
       // Liberar los controladores con la animación en curso.
       await tester.pumpWidget(const SizedBox());
     });

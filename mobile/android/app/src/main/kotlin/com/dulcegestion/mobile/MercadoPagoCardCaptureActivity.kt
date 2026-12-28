@@ -206,7 +206,12 @@ private fun brandFromBin(bin: String): DisplayBrand {
     return if (two in 51..55 || four in 2221..2720) DisplayBrand.MASTER else DisplayBrand.UNKNOWN
 }
 
-/** Número de 16 posiciones: BIN y últimos cuatro visibles, el resto enmascarado. */
+/**
+ * Número de 16 posiciones en grupos de cuatro. El SDK solo publica la longitud
+ * en cada tecla, el BIN (primeros 8 dígitos, al alcanzar 8) y los últimos
+ * cuatro: esos se muestran; cada otro dígito capturado aparece como `•`
+ * resaltado y las posiciones pendientes como `0` atenuado.
+ */
 private fun maskedNumber(bin: String, length: Int, lastFour: String, savedLastFour: String): List<Pair<Char, Boolean>> {
     if (savedLastFour.isNotEmpty()) {
         return List(16) { i -> if (i >= 12) savedLastFour.getOrElse(i - 12) { '•' } to true else '•' to true }
@@ -214,9 +219,10 @@ private fun maskedNumber(bin: String, length: Int, lastFour: String, savedLastFo
     return List(16) { i ->
         val typed = i < length
         val char = when {
-            typed && i < bin.length && i < 6 -> bin[i]
+            typed && i < bin.length && i < 8 -> bin[i]
             typed && lastFour.length == 4 && i >= 12 && length >= 16 -> lastFour[i - 12]
-            else -> '•'
+            typed -> '•'
+            else -> '0'
         }
         char to typed
     }
@@ -351,7 +357,7 @@ private fun SecureCardCaptureScreen(
                             is CardNumberTextFieldEvent.OnLastFourDigitsFilled -> typedLastFour = event.lastFourDigits.orEmpty()
                             is CardNumberTextFieldEvent.OnLengthChanged -> {
                                 numberLength = event.length
-                                if (event.length < 6) bin = ""
+                                if (event.length < 8) bin = ""
                                 if (event.length < 16) typedLastFour = ""
                             }
                             is CardNumberTextFieldEvent.IsValid -> numberValid = event.isValid
@@ -464,7 +470,7 @@ private fun SecureCardCaptureScreen(
         Spacer(modifier = Modifier.height(4.dp))
 
         val buttonColor by animateColorAsState(
-            targetValue = if (busy) Color(0xFF9A9A9F) else Burgundy,
+            targetValue = if (busy) Color(0xFFB87B85) else Burgundy,
             animationSpec = tween(if (reduceMotion) 0 else 250),
             label = "pay-color",
         )
@@ -689,7 +695,7 @@ private fun CardFront(
                     group.forEach { (char, typed) ->
                         Text(
                             text = char.toString(),
-                            color = Color.White.copy(alpha = if (typed) 1f else 0.45f),
+                            color = Color.White.copy(alpha = if (typed) 1f else 0.32f),
                             fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 1.sp,

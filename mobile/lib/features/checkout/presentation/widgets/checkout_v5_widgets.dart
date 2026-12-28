@@ -281,7 +281,7 @@ class CheckoutAmountRow extends StatelessWidget {
 ///
 /// Reposo: píldora borgoña de ancho completo con el importe. Al procesar, el
 /// texto se desvanece, el botón se contrae hacia el centro hasta una cápsula
-/// gris (≈380 ms) y dentro aparecen dos puntos blancos con efecto gusano. No
+/// borgoña suave (≈380 ms) y dentro aparecen dos puntos blancos con efecto gusano. No
 /// muestra texto de estado, spinners ni éxito: el resultado lo presenta la
 /// pantalla de confirmación solo cuando el backend aprueba el pago.
 class MorphingPayButton extends StatefulWidget {
@@ -299,7 +299,7 @@ class MorphingPayButton extends StatefulWidget {
   static const Duration contractDuration = Duration(milliseconds: 380);
   static const double height = 54;
   static const double capsuleWidth = 84;
-  static const Color processingGrey = Color(0xFF9A9A9F);
+  static const Color processingColor = Color(0xFFB87B85);
 
   @override
   State<MorphingPayButton> createState() => _MorphingPayButtonState();
@@ -395,7 +395,7 @@ class _MorphingPayButtonState extends State<MorphingPayButton>
                   enabled || widget.processing
                       ? V5Colors.burgundy
                       : V5Colors.burgundy.withValues(alpha: 0.65),
-                  MorphingPayButton.processingGrey,
+                  MorphingPayButton.processingColor,
                   t.clamp(0, 1),
                 )!;
                 final showWorm = widget.processing && _morph.value >= 0.999;

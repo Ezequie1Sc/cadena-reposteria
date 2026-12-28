@@ -532,13 +532,28 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           'No se pudo verificar la compra. Revisa el pedido o vuelve a consultar.',
       };
     } on CardCaptureUnavailableException {
-      // El formulario no llegó a abrirse. La captura precede a cualquier
-      // intento registrado, así que no hubo pago: se ofrece continuar.
+      // El formulario no llegó a abrirse o se cerró sin acción del usuario
+      // (p. ej. recreación de la Activity). La captura precede a cualquier
+      // intento registrado, así que no hubo pago.
       PaymentDiagnostics.logEvent(
         'native_flow_error',
         orderId: purchase?.order,
         errorCode: 'capture_unavailable',
       );
+      final op = purchase;
+      final tracking = latestTracking;
+      if (inline &&
+          op != null &&
+          op.order != null &&
+          tracking != null &&
+          tracking.orderId == op.order &&
+          await _releaseAbandoned(
+            op,
+            tracking,
+            ref.read(financialCoordinatorProvider),
+          )) {
+        return;
+      }
       state = FinancialState.unconfirmed;
       missingAttempt = true;
       notice =
