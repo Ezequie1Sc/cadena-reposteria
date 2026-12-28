@@ -347,8 +347,8 @@ private fun SecureCardCaptureScreen(
                     state = cardNumberState,
                     onEvent = { event ->
                         when (event) {
-                            is CardNumberTextFieldEvent.OnBinChanged -> bin = event.cardBin
-                            is CardNumberTextFieldEvent.OnLastFourDigitsFilled -> typedLastFour = event.lastFourDigits
+                            is CardNumberTextFieldEvent.OnBinChanged -> bin = event.cardBin.orEmpty()
+                            is CardNumberTextFieldEvent.OnLastFourDigitsFilled -> typedLastFour = event.lastFourDigits.orEmpty()
                             is CardNumberTextFieldEvent.OnLengthChanged -> {
                                 numberLength = event.length
                                 if (event.length < 6) bin = ""
