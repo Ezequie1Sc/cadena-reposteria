@@ -186,7 +186,23 @@ class MainActivity : FlutterActivity() {
                             val rows = (if (reverse) geocoder.getFromLocation(latitude!!, longitude!!, 1)
                                 else geocoder.getFromLocationName(query!!.take(250), 5)).orEmpty()
                                 .filter { it.hasLatitude() && it.hasLongitude() }
-                                .map { mapOf("label" to it.getAddressLine(0), "lat" to it.latitude, "lon" to it.longitude) }
+                                .map { place ->
+                                    // Componentes estructurados tal como los devuelve el
+                                    // geocodificador; los ausentes quedan nulos y nunca se infieren.
+                                    mapOf(
+                                        "label" to place.getAddressLine(0),
+                                        "lat" to place.latitude,
+                                        "lon" to place.longitude,
+                                        "street" to place.thoroughfare,
+                                        "number" to place.subThoroughfare,
+                                        "neighborhood" to place.subLocality,
+                                        "locality" to place.locality,
+                                        "municipality" to place.subAdminArea,
+                                        "state" to place.adminArea,
+                                        "postalCode" to place.postalCode,
+                                        "countryCode" to place.countryCode,
+                                    )
+                                }
                             runOnUiThread { result.success(rows) }
                         } catch (_: Exception) { runOnUiThread { result.error("unavailable", null, null) } }
                     }.start()
@@ -367,6 +383,7 @@ class MainActivity : FlutterActivity() {
                 "latitude" to position.latitude,
                 "longitude" to position.longitude,
                 "approximate" to (!precise || !position.hasAccuracy() || position.accuracy > 100f),
+                "accuracy" to (if (position.hasAccuracy()) position.accuracy.toDouble() else null),
             ))
         }
         listener = callback

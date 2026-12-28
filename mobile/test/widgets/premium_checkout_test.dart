@@ -78,7 +78,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Continuar').hitTestable(), findsOneWidget);
+      expect(find.text('Continuar compra').hitTestable(), findsOneWidget);
       expect(find.text('Precio actualizado'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -243,7 +243,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Ajustar en el mapa'), findsOneWidget);
+    expect(find.text('Ajustar'), findsOneWidget);
     expect(find.text('Coordenadas del punto de entrega'), findsNothing);
   });
 }

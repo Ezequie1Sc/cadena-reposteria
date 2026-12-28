@@ -166,6 +166,90 @@ class StatusDot extends StatelessWidget {
       );
 }
 
+/// Círculo sólido semántico con icono blanco centrado.
+class StatusGlyph extends StatelessWidget {
+  const StatusGlyph({
+    super.key,
+    required this.color,
+    required this.icon,
+    this.size = 19,
+  });
+
+  final Color color;
+  final IconData icon;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Icon(icon, size: size * 0.6, color: V5Colors.white),
+      );
+}
+
+/// Estado del pedido: círculo sólido semántico con icono blanco y etiqueta
+/// corta en el mismo color, sin cápsula, borde ni sombra.
+class OrderStatusMark extends StatelessWidget {
+  const OrderStatusMark({super.key, required this.status, this.size = 19});
+
+  final String status;
+  final double size;
+
+  /// Icono blanco dentro del círculo para cada estado real.
+  static IconData iconFor(String status) => switch (status.toUpperCase()) {
+        'CONFIRMADO' || 'ENTREGADO' => LucideIcons.check,
+        'RECIBIDO' || 'PENDIENTE' => LucideIcons.clock,
+        'PREPARANDO' => LucideIcons.chefHat,
+        'LISTO_PARA_RECOGER' || 'LISTO' => LucideIcons.shoppingBag,
+        'LISTO_PARA_ENVIO' => LucideIcons.package,
+        'EN_CAMINO' => LucideIcons.truck,
+        'ENTREGA_FALLIDA' => LucideIcons.exclamationMark,
+        'CANCELADO' => LucideIcons.x,
+        _ => LucideIcons.clock,
+      };
+
+  /// Etiqueta corta: «Pedido confirmado» → «Confirmado».
+  static String shortLabel(String label) {
+    final short = label.startsWith('Pedido ') ? label.substring(7) : label;
+    return short.isEmpty ? label : short[0].toUpperCase() + short.substring(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = orderStatusVisual(status);
+    final label = shortLabel(visual.label);
+    return Semantics(
+      label: 'Estado: $label',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          StatusGlyph(
+            key: const ValueKey('order-status-mark'),
+            color: visual.color,
+            icon: iconFor(status),
+            size: size,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: V5Typography.caption.copyWith(
+                color: visual.color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Encabezado minimalista: regresar + título + acciones opcionales.
 class OrdersTopBar extends StatelessWidget implements PreferredSizeWidget {
   const OrdersTopBar({

@@ -200,11 +200,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               const SizedBox(width: V5Spacing.sm),
                           itemBuilder: (_, __) => const Align(
                             alignment: Alignment.topCenter,
-                            child: ShimmerBox(
-                              width: HomeCategoryItem.size,
-                              height: HomeCategoryItem.size,
-                              borderRadius:
-                                  BorderRadius.all(Radius.circular(999)),
+                            child: CategoryItemSkeleton(
+                              size: HomeCategoryItem.size,
                             ),
                           ),
                         ),
@@ -260,9 +257,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
                   // Productos reales de la sucursal.
                   catalogAsync.when(
-                    loading: () => const SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: gutter),
-                      sliver: SliverToBoxAdapter(child: CatalogSkeleton()),
+                    loading: () => SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: gutter),
+                      sliver: SliverToBoxAdapter(
+                        child: ProductGridSkeleton(
+                          columns: columns,
+                          crossSpacing: gridSpacing,
+                          mainSpacing: gridSpacing + 2,
+                        ),
+                      ),
                     ),
                     error: (err, _) => SliverToBoxAdapter(
                       child: AppErrorView(

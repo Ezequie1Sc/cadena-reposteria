@@ -85,6 +85,7 @@ class _Bridge extends NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async {
     sdk = sdkCardId;
     calls++;
@@ -333,8 +334,10 @@ void main() {
       expect(recorded, isTrue);
       expect(posts.single.path, ApiEndpoints.mobileNativePayments(42));
       expect(posts.single.headers['X-Financial-Context'], 'a' * 64);
-      expect((await make().journal.findPendingForOrder(42))?.financialContext,
-          'a' * 64,);
+      expect(
+        (await make().journal.findPendingForOrder(42))?.financialContext,
+        'a' * 64,
+      );
       expect(posts.single.data, {
         'marca': 'master',
         'tipo': 'debit_card',

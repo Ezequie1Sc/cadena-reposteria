@@ -192,8 +192,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.addresses,
+        // extra: true (seleccionar) o el ID de la dirección ya elegida.
         builder: (_, state) => AddressesScreen(
-          selectionMode: state.extra == true,
+          selectionMode: state.extra == true || state.extra is int,
+          selectedId: state.extra is int ? state.extra as int : null,
         ),
       ),
       GoRoute(
@@ -208,16 +210,29 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.purchase,
-        builder: (_, state) {
+        pageBuilder: (_, state) {
           final extra = state.extra;
-          if (extra is PurchaseRouteArgs) {
-            return PurchaseScreen(
-              start: extra.start,
-              attemptId: extra.attemptId,
-              orderId: extra.orderId,
-            );
+          final screen = extra is PurchaseRouteArgs
+              ? PurchaseScreen(
+                  start: extra.start,
+                  attemptId: extra.attemptId,
+                  orderId: extra.orderId,
+                )
+              : PurchaseScreen(start: extra == true);
+          if (!screen.start) {
+            return MaterialPage<Object?>(key: state.pageKey, child: screen);
           }
-          return PurchaseScreen(start: extra == true);
+          // Inicio de compra: página transparente sobre el checkout para que
+          // la animación del botón de pago continúe sin pantalla intermedia.
+          return CustomTransitionPage<Object?>(
+            key: state.pageKey,
+            opaque: false,
+            transitionDuration: const Duration(milliseconds: 220),
+            reverseTransitionDuration: const Duration(milliseconds: 180),
+            transitionsBuilder: (_, animation, __, child) =>
+                FadeTransition(opacity: animation, child: child),
+            child: screen,
+          );
         },
       ),
       GoRoute(

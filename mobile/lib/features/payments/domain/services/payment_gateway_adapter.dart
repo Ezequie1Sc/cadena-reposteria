@@ -53,6 +53,7 @@ class NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async {
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(
@@ -63,6 +64,7 @@ class NativePaymentBridge {
           'amountLabel': amountLabel,
           'sdkCardId': sdkCardId,
           'lastFour': lastFour,
+          if (offerSave) 'offerSave': true,
         },
       );
       if (raw == null) return null;
@@ -73,6 +75,8 @@ class NativePaymentBridge {
         'brand': (raw['brand'] as String?)?.trim() ?? '',
         'type': raw['type'] as String? ?? '',
         'mode': (raw['mode'] as String?)?.trim() ?? '',
+        if (((raw['saveToken'] as String?)?.trim() ?? '').isNotEmpty)
+          'saveToken': (raw['saveToken'] as String).trim(),
       };
     } on PlatformException catch (e) {
       if (e.code == 'capture_unavailable') {

@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/core/config/app_config.dart';
 import 'package:dulcegestion_mobile/app/theme/app_theme.dart';
 import 'package:dulcegestion_mobile/features/payments/domain/entities/saved_card.dart';
 import 'package:dulcegestion_mobile/features/payments/domain/services/payment_gateway_adapter.dart';
@@ -13,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeWalletGateway implements PaymentGatewayAdapter {
-
   @override
   Future<ThreeDsChallengeResult> requestThreeDsChallenge({
     required int orderId,
@@ -147,6 +147,9 @@ class _FakeWalletGateway implements PaymentGatewayAdapter {
 }
 
 void main() {
+  // Infraestructura de tarjetas guardadas conservada para una versión futura.
+  setUp(() => AppConfig.debugOffersSavedCards = true);
+  tearDown(() => AppConfig.debugOffersSavedCards = false);
   group('V3.2.0 Dominio — CardBrand, SavedCard y CardPreviewMetadata', () {
     test('detecta marcas oficiales y enmascara sin exponer PAN completo', () {
       expect(CardBrand.detectFromPrefix('4111'), CardBrand.visa);
@@ -336,11 +339,14 @@ void main() {
       );
       expect(find.text('Guardar tarjeta para futuras compras'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Pago seguro mediante Mercado Pago'),
+        find.text('Procesamiento seguro con Mercado Pago'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Pago seguro mediante Mercado Pago'), findsOneWidget);
+      expect(
+        find.text('Procesamiento seguro con Mercado Pago'),
+        findsOneWidget,
+      );
       expect(find.byType(Image), findsNothing);
       expect(tester.takeException(), isNull);
     });

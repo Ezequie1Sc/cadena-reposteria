@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/shared/widgets/loading/app_skeletons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -159,7 +160,9 @@ class _SpeiPaymentScreenState extends ConsumerState<SpeiPaymentScreen> {
                         busy ? 'Registrando…' : 'Registrar transferencia',
                       ),
                     ),
-                  ] else
+                  ] else if (bank.valid && order == null && tracking.isLoading)
+                    const SpeiInstructionsSkeleton()
+                  else
                     Text(
                       !bank.valid
                           ? 'Las instrucciones bancarias aún no están disponibles.'

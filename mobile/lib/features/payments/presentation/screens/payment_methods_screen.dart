@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/core/config/app_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -102,7 +103,8 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
                       const SizedBox(height: 12),
                     ],
                   ],
-                  if (wallet.capabilities.canEnrollSavedCards)
+                  if (AppConfig.offersSavedCards &&
+                      wallet.capabilities.canEnrollSavedCards)
                     _ActionMethodTile(
                       icon: LucideIcons.circlePlus,
                       label: 'Agregar nueva tarjeta',

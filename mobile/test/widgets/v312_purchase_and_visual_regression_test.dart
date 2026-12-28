@@ -309,7 +309,7 @@ void main() {
 
       await tester.pump();
       await tester.pump();
-      expect(find.text('¡Pago exitoso!'), findsNothing);
+      expect(find.text('¡Pedido confirmado!'), findsNothing);
       expect(find.textContaining('conciliando'), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     });

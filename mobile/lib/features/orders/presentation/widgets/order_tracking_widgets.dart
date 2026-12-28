@@ -308,7 +308,11 @@ class OrderProgressStepper extends StatelessWidget {
           const SizedBox(height: V5Spacing.md),
           Row(
             children: [
-              const StatusDot(color: OrderColors.error),
+              StatusGlyph(
+                color: OrderColors.error,
+                icon: cancelled ? LucideIcons.x : LucideIcons.exclamationMark,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -597,12 +601,18 @@ class OrderDocumentActions extends StatelessWidget {
           const SizedBox(height: V5Spacing.md),
           Row(
             children: [
-              StatusDot(
+              StatusGlyph(
                 color: switch (billingStatus) {
                   'EMITIDA' => OrderColors.success,
                   'CANCELADA' => OrderColors.error,
                   _ => OrderColors.warning,
                 },
+                icon: switch (billingStatus) {
+                  'EMITIDA' => LucideIcons.check,
+                  'CANCELADA' => LucideIcons.x,
+                  _ => LucideIcons.clock,
+                },
+                size: 18,
               ),
               const SizedBox(width: 8),
               Expanded(

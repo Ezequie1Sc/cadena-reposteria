@@ -37,6 +37,46 @@ class CustomerAddress extends Equatable {
   final double longitude;
   final bool isDefault;
 
+  /// Calle y número para la línea principal de una tarjeta compacta.
+  String get streetLine {
+    final number = exteriorNumber.trim();
+    final interior = interiorNumber?.trim() ?? '';
+    return [
+          street.trim(),
+          if (number.isNotEmpty) number,
+          if (interior.isNotEmpty) 'Int. $interior',
+        ].join(' ') +
+        (neighborhood.trim().isEmpty ? '' : ', ${neighborhood.trim()}');
+  }
+
+  /// Municipio, estado y código postal.
+  String get areaLine => [
+        municipality.trim(),
+        stateName.trim(),
+        postalCode.trim(),
+      ].where((part) => part.isNotEmpty).join(', ');
+
+  AddressKind get kind => AddressKind.fromAlias(alias);
+
+  CustomerAddress copyWith({bool? isDefault}) => CustomerAddress(
+        id: id,
+        customerId: customerId,
+        alias: alias,
+        recipient: recipient,
+        phone: phone,
+        street: street,
+        exteriorNumber: exteriorNumber,
+        interiorNumber: interiorNumber,
+        neighborhood: neighborhood,
+        municipality: municipality,
+        stateName: stateName,
+        postalCode: postalCode,
+        references: references,
+        latitude: latitude,
+        longitude: longitude,
+        isDefault: isDefault ?? this.isDefault,
+      );
+
   String get formattedLine {
     final extInt = interiorNumber != null && interiorNumber!.isNotEmpty
         ? '$exteriorNumber Int. $interiorNumber'
@@ -86,6 +126,43 @@ class CustomerAddress extends Equatable {
       };
 
   @override
-  List<Object?> get props =>
-      [id, alias, street, exteriorNumber, postalCode, isDefault];
+  List<Object?> get props => [
+        id,
+        customerId,
+        alias,
+        recipient,
+        phone,
+        street,
+        exteriorNumber,
+        interiorNumber,
+        neighborhood,
+        municipality,
+        stateName,
+        postalCode,
+        references,
+        latitude,
+        longitude,
+        isDefault,
+      ];
+}
+
+/// Tipo visual del domicilio derivado de su alias (Casa, Trabajo u Otro).
+enum AddressKind {
+  home('Casa'),
+  work('Trabajo'),
+  other('Otro');
+
+  const AddressKind(this.label);
+  final String label;
+
+  static AddressKind fromAlias(String alias) {
+    final value = alias.trim().toLowerCase();
+    if (value.startsWith('casa') || value.contains('hogar')) return home;
+    if (value.startsWith('trabajo') ||
+        value.contains('oficina') ||
+        value.contains('negocio')) {
+      return work;
+    }
+    return other;
+  }
 }

@@ -61,6 +61,7 @@ class _Bridge extends NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async {
     captures++;
     if (unavailable) throw const CardCaptureUnavailableException();
@@ -220,7 +221,8 @@ void main() {
     expect(bridge.captures, 0);
   }
 
-  testWidgets('Tarjeta nueva: si el formulario no abre se informa y no se cobra',
+  testWidgets(
+      'Tarjeta nueva: si el formulario no abre se informa y no se cobra',
       (tester) async {
     await ledger.closeConfirmed(_key);
     when(() => orders.getOrderTracking(17)).thenAnswer(
@@ -271,7 +273,10 @@ void main() {
     ).thenAnswer((_) async => _challenge);
     await mount(tester);
     expect(find.text('Verificación bancaria pendiente'), findsOneWidget);
-    expect(find.textContaining('no necesitas realizar otro pago'), findsNothing);
+    expect(
+      find.textContaining('no necesitas realizar otro pago'),
+      findsNothing,
+    );
     expect(find.textContaining('Tu pago no fue rechazado'), findsOneWidget);
     expect(find.text('Completar verificación bancaria'), findsNothing);
     expect(find.text('Confirmar nuevo intento'), findsNothing);
@@ -310,12 +315,11 @@ void main() {
     ).called(1);
     expect(bridge.presented, 0);
     expect(find.text('Verificación bancaria pendiente'), findsOneWidget);
-    expect(find.text('¡Pago exitoso!'), findsNothing);
+    expect(find.text('¡Pedido confirmado!'), findsNothing);
     neverCharges();
   });
 
-  testWidgets(
-      'Intento sin registro (404) pide verificar y respeta la negativa',
+  testWidgets('Intento sin registro (404) pide verificar y respeta la negativa',
       (tester) async {
     when(() => gateway.getCapabilities())
         .thenAnswer((_) async => _caps('NO_DISPONIBLE'));

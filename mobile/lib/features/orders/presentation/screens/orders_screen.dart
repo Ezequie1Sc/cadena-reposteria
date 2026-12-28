@@ -263,7 +263,6 @@ class OrderSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = orderStatusVisual(order.status, modality: order.modality);
     final payment = paymentStatusVisual(order.paymentStatus);
     final accent = OrderColors.accent(context);
     final muted = V5Colors.textSecondary(context);
@@ -292,15 +291,7 @@ class OrderSummaryCard extends StatelessWidget {
                     style: V5Typography.caption.copyWith(color: muted),
                   ),
                 ),
-                StatusDot(color: status.color),
-                const SizedBox(width: 6),
-                Text(
-                  status.label,
-                  style: V5Typography.caption.copyWith(
-                    color: status.color,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                OrderStatusMark(status: order.status),
               ],
             ),
             const SizedBox(height: 12),

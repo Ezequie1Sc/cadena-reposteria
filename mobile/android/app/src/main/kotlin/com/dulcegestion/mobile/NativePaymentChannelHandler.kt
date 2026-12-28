@@ -71,6 +71,7 @@ class NativePaymentChannelHandler(
                 val amountLabel = (args?.get("amountLabel") as? String)?.trim().orEmpty()
                 val sdkCardId = (args?.get("sdkCardId") as? String)?.trim().orEmpty()
                 val lastFour = (args?.get("lastFour") as? String)?.trim().orEmpty()
+                val offerSave = args?.get("offerSave") == true
 
                 if (publicKey.isEmpty()) {
                     result.error("missing_public_key", "Falta public_key autorizada por el backend.", null)
@@ -83,6 +84,7 @@ class NativePaymentChannelHandler(
                     putExtra(MercadoPagoCardCaptureActivity.EXTRA_AMOUNT_LABEL, amountLabel)
                     putExtra(MercadoPagoCardCaptureActivity.EXTRA_SDK_CARD_ID, sdkCardId)
                     putExtra(MercadoPagoCardCaptureActivity.EXTRA_LAST_FOUR, lastFour)
+                    putExtra(MercadoPagoCardCaptureActivity.EXTRA_OFFER_SAVE, offerSave)
                 }
                 @Suppress("DEPRECATION")
                 try {
@@ -172,9 +174,13 @@ class NativePaymentChannelHandler(
             val token = data.getStringExtra(MercadoPagoCardCaptureActivity.RESULT_TOKEN).orEmpty()
             val brand = data.getStringExtra(MercadoPagoCardCaptureActivity.RESULT_BRAND).orEmpty()
             val mode = data.getStringExtra(MercadoPagoCardCaptureActivity.RESULT_MODE).orEmpty()
+            val saveToken = data.getStringExtra(MercadoPagoCardCaptureActivity.RESULT_SAVE_TOKEN).orEmpty()
             data.removeExtra(MercadoPagoCardCaptureActivity.RESULT_TOKEN)
+            data.removeExtra(MercadoPagoCardCaptureActivity.RESULT_SAVE_TOKEN)
             if (token.isNotEmpty()) {
-                pending.success(mapOf("token" to token, "brand" to brand, "type" to data.getStringExtra("type"), "mode" to mode))
+                val payload = mutableMapOf("token" to token, "brand" to brand, "type" to data.getStringExtra("type"), "mode" to mode)
+                if (saveToken.isNotEmpty()) payload["saveToken"] = saveToken
+                pending.success(payload)
             } else {
                 pending.error("empty_token", "No se recibió un token válido del SDK.", null)
             }

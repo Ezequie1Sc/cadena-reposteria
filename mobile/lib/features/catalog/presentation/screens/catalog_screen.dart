@@ -245,11 +245,8 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                             const SizedBox(width: AppSpacing.sm),
                         itemBuilder: (_, __) => const Align(
                           alignment: Alignment.topCenter,
-                          child: ShimmerBox(
-                            width: HomeCategoryItem.size,
-                            height: HomeCategoryItem.size,
-                            borderRadius:
-                                BorderRadius.all(Radius.circular(999)),
+                          child: CategoryItemSkeleton(
+                            size: HomeCategoryItem.size,
                           ),
                         ),
                       ),
@@ -317,10 +314,11 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
               ),
             ),
             catalogAsync.when(
-              loading: () => const SliverToBoxAdapter(
+              loading: () => SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                  child: CatalogSkeleton(),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  child: ProductGridSkeleton(columns: columns),
                 ),
               ),
               error: (err, _) => SliverToBoxAdapter(

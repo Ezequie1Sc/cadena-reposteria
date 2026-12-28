@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/shared/widgets/loading/app_skeletons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -185,13 +186,7 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen> {
                     borderRadius: AppRadius.borderXl,
                     border: Border.all(color: context.dulce.border),
                   ),
-                  child: const Center(
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    ),
-                  ),
+                  child: const SessionListSkeleton(),
                 ),
                 error: (err, _) => Container(
                   padding: const EdgeInsets.all(AppSpacing.lg),
