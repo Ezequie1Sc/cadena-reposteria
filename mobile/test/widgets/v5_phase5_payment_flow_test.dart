@@ -492,6 +492,8 @@ void main() {
     testWidgets(
         'guardar tarjeta elegida: alta con token y clave propios solo tras el pago aprobado',
         (tester) async {
+      AppConfig.debugOffersSavedCards = true;
+      addTearDown(() => AppConfig.debugOffersSavedCards = false);
       when(() => gateway.getCapabilities())
           .thenAnswer((_) async => _caps(wallet: true));
       when(
@@ -525,6 +527,28 @@ void main() {
       expect(call.captured[0], 'sav${'c' * 29}');
       expect(call.captured[1], isNot(sentKeys.single));
       expect(sentKeys, hasLength(1));
+    });
+  });
+
+  group('V5.0 sin tarjetas guardadas', () {
+    testWidgets(
+        'aunque el backend permita la cartera no se ofrece guardar ni se registra',
+        (tester) async {
+      expect(AppConfig.offersSavedCards, isFalse);
+      when(() => gateway.getCapabilities())
+          .thenAnswer((_) async => _caps(wallet: true));
+      bridge.saveToken = 'sav${'c' * 29}';
+      await mount(tester);
+      await pay(tester);
+      expect(bridge.lastOfferSave, isFalse);
+      expect(find.text('¡Pedido confirmado!'), findsOneWidget);
+      verifyNever(
+        () => gateway.saveTokenizedCard(
+          cardToken: any(named: 'cardToken'),
+          idempotencyKey: any(named: 'idempotencyKey'),
+          financialContext: any(named: 'financialContext'),
+        ),
+      );
     });
   });
 

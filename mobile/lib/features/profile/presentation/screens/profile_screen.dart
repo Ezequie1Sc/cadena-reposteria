@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/core/config/app_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -117,11 +118,12 @@ class ProfileScreen extends ConsumerWidget {
                 title: 'Mis direcciones',
                 onTap: () => context.push(AppRoutes.addresses),
               ),
-              _ProfileTile(
-                icon: LucideIcons.creditCard,
-                title: 'Mis tarjetas',
-                onTap: () => context.push(AppRoutes.savedCards),
-              ),
+              if (AppConfig.offersSavedCards)
+                _ProfileTile(
+                  icon: LucideIcons.creditCard,
+                  title: 'Mis tarjetas',
+                  onTap: () => context.push(AppRoutes.savedCards),
+                ),
               _ProfileTile(
                 icon: LucideIcons.heart,
                 title: 'Favoritos',

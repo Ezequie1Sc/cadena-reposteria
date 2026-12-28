@@ -201,7 +201,9 @@ class FinancialCoordinator {
       lastFour: card?.lastFour ?? '',
       // Guardar al pagar solo se ofrece con la capacidad de cartera vigente;
       // la opción llega desmarcada y nunca se activa sin el usuario.
-      offerSave: mode == 'new_card_payment' && caps.canEnrollSavedCards,
+      offerSave: AppConfig.offersSavedCards &&
+          mode == 'new_card_payment' &&
+          caps.canEnrollSavedCards,
     );
     check();
     if (result == null) return null;
@@ -228,7 +230,8 @@ class FinancialCoordinator {
       brand: brand,
       type: CardPaymentType.values
           .singleWhere((t) => t.wireValue == result['type']),
-      saveToken: mode == 'new_card_payment' &&
+      saveToken: AppConfig.offersSavedCards &&
+              mode == 'new_card_payment' &&
               caps.canEnrollSavedCards &&
               saveToken != null &&
               saveToken != token &&

@@ -157,6 +157,21 @@ abstract final class AppConfig {
   static bool get supportsCustomerPublicPasswordReset => isStaging || isDemo;
   static const bool supportsPublicGuestCatalog = false;
   static const bool supportsPromoCodes = false;
+
+  /// Tarjetas guardadas fuera del alcance de V5.0: se ocultan sus accesos y
+  /// la opción de guardar al pagar. La infraestructura (proveedor, pantallas,
+  /// rutas, recuperación de altas) se conserva para una versión futura.
+  /// Solo las pruebas de la infraestructura conservada lo activan.
+  static bool get offersSavedCards => _offersSavedCards;
+  static bool _offersSavedCards = false;
+  // ignore: avoid_setters_without_getters
+  static set debugOffersSavedCards(bool value) {
+    assert(() {
+      _offersSavedCards = value;
+      return true;
+    }());
+  }
+
   static const bool supportsRemoteFavorites = false;
   static const bool supportsPushNotifications = false;
   static const bool supportsSelfAccountDeletion = false;

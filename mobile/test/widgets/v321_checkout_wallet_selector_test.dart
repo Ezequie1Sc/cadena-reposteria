@@ -111,6 +111,9 @@ class _ConfigurableGateway implements PaymentGatewayAdapter {
 }
 
 void main() {
+  // Infraestructura de tarjetas guardadas conservada para una versión futura.
+  setUp(() => AppConfig.debugOffersSavedCards = true);
+  tearDown(() => AppConfig.debugOffersSavedCards = false);
   group('V3.2.1 CheckoutPaymentSelectorSheet — Cartera digital en Checkout',
       () {
     test('separa estrictamente canPayWithNativeCard y canEnrollSavedCards', () {

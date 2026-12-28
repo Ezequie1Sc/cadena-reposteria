@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/core/config/app_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,9 +84,11 @@ class _CheckoutPaymentSelectorSheetState
     _paymentMethod = widget.initialSelection.paymentMethod;
     _mode = widget.initialSelection.mode;
     _selectedCard = widget.initialSelection.savedCard;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(savedCardsProvider.notifier).refresh();
-    });
+    if (AppConfig.offersSavedCards) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(savedCardsProvider.notifier).refresh();
+      });
+    }
   }
 
   Future<void> _enrollCardFromCheckout(NativePaymentCapabilities caps) async {
@@ -176,7 +179,8 @@ class _CheckoutPaymentSelectorSheetState
             compact: true,
           ),
           const SizedBox(height: 8),
-          if (!caps.canPayWithNativeCard || caps.canEnrollSavedCards) ...[
+          if (AppConfig.offersSavedCards &&
+              (!caps.canPayWithNativeCard || caps.canEnrollSavedCards)) ...[
             Text(
               'Tus tarjetas',
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
