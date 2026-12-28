@@ -352,13 +352,14 @@ void main() {
       await settle();
       await go('/cart');
       await save('carrito');
-      await tester.tap(find.text('Continuar'));
+      await tester.tap(find.text('Continuar compra'));
       await settle();
       await save('checkout');
-      await tester.tap(find.text('Método de pago'));
+      // Paso 1 (Entrega) → Paso 2 (Pago) en una pantalla dedicada.
+      await tester.tap(find.text('Continuar'));
       await settle();
+      expect(find.text('Método de pago'), findsOneWidget);
       await save('metodos');
-      router.pop();
       await settle();
       await go('/cart');
       disabled = true;
@@ -440,7 +441,7 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         await tester.pump();
         final label = switch (status) {
-          'APROBADO' => '¡Pago exitoso!',
+          'APROBADO' => '¡Pedido confirmado!',
           'RECHAZADO' => 'Pago rechazado',
           _ => 'Pago pendiente'
         };

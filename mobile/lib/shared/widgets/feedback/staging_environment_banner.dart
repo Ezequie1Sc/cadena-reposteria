@@ -9,13 +9,54 @@ class StagingEnvironmentBanner extends StatelessWidget {
   const StagingEnvironmentBanner({
     super.key,
     this.isFinancialFlow = false,
+    this.compact = false,
   });
 
   final bool isFinancialFlow;
 
+  /// Una sola línea discreta, siempre visible, para pantallas de pago V5.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     if (!AppConfig.usesSandboxBackend) return const SizedBox.shrink();
+    if (compact) {
+      return Semantics(
+        container: true,
+        label: 'Demostración Sandbox. Ambiente de pruebas: usa solo tarjetas '
+            'de prueba autorizadas por Mercado Pago. No se realizan cobros reales.',
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6D0D1A).withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  LucideIcons.flaskConical,
+                  size: 13,
+                  color: Color(0xFF6D0D1A),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    isFinancialFlow
+                        ? 'Sandbox · Solo tarjetas de prueba, sin cobros reales'
+                        : 'Demostración · Ambiente de pruebas',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: const Color(0xFF6D0D1A),
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
       width: double.infinity,

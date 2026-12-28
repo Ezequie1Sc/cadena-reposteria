@@ -171,6 +171,10 @@ abstract final class V5Typography {
 }
 
 abstract final class V5Motion {
+  /// AnimatedSize no admite duración cero: con movimiento reducido usa 1 ms.
+  static Duration atLeastFrame(Duration value) =>
+      value > Duration.zero ? value : const Duration(milliseconds: 1);
+
   static const Duration press = Duration(milliseconds: 110);
   static const Duration fast = Duration(milliseconds: 180);
   static const Duration medium = Duration(milliseconds: 300);

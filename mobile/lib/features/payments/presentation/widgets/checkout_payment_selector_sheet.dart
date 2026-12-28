@@ -52,10 +52,17 @@ class CheckoutPaymentSelectorSheet extends ConsumerStatefulWidget {
     super.key,
     required this.availableOffers,
     required this.initialSelection,
+    this.onChanged,
+    this.embedded = false,
   });
 
   final Set<String> availableOffers;
   final CheckoutPaymentSelection initialSelection;
+
+  /// Modo integrado en el paso «Pago»: notifica cada selección válida y no
+  /// muestra el botón de confirmación propio.
+  final ValueChanged<CheckoutPaymentSelection?>? onChanged;
+  final bool embedded;
 
   @override
   ConsumerState<CheckoutPaymentSelectorSheet> createState() =>
@@ -108,6 +115,32 @@ class _CheckoutPaymentSelectorSheetState
     }
   }
 
+  CheckoutPaymentSelection? _lastNotified;
+  bool _notifiedOnce = false;
+
+  void _notify(bool canConfirm) {
+    final callback = widget.onChanged;
+    if (callback == null) return;
+    final next = canConfirm
+        ? CheckoutPaymentSelection(
+            paymentMethod: _paymentMethod,
+            mode: _mode,
+            savedCard: _selectedCard,
+          )
+        : null;
+    final same = _notifiedOnce &&
+        next?.paymentMethod == _lastNotified?.paymentMethod &&
+        next?.mode == _lastNotified?.mode &&
+        next?.savedCard?.id == _lastNotified?.savedCard?.id &&
+        (next == null) == (_lastNotified == null);
+    if (same) return;
+    _notifiedOnce = true;
+    _lastNotified = next;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) callback(next);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final wallet = ref.watch(savedCardsProvider);
@@ -129,13 +162,19 @@ class _CheckoutPaymentSelectorSheetState
     final hasMpOffer = widget.availableOffers.contains('MERCADO_PAGO');
     final otherOffers =
         widget.availableOffers.where((k) => k != 'MERCADO_PAGO').toList();
+    final hasAlternatives =
+        (hasMpOffer && caps.checkoutProAvailable) || otherOffers.isNotEmpty;
+    _notify(canConfirm);
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const StagingEnvironmentBanner(isFinancialFlow: true),
+          StagingEnvironmentBanner(
+            isFinancialFlow: true,
+            compact: widget.embedded,
+          ),
           const SizedBox(height: 8),
           if (!caps.canPayWithNativeCard || caps.canEnrollSavedCards) ...[
             Text(
@@ -317,16 +356,18 @@ class _CheckoutPaymentSelectorSheetState
                 });
               },
             ),
-          const SizedBox(height: 18),
-          Text(
-            'Métodos alternativos',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontFamily: 'Baloo 2',
-                  fontWeight: FontWeight.w700,
-                  color: cs.primary,
-                ),
-          ),
-          const SizedBox(height: 10),
+          if (hasAlternatives) ...[
+            const SizedBox(height: 18),
+            Text(
+              'Métodos alternativos',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontFamily: 'Baloo 2',
+                    fontWeight: FontWeight.w700,
+                    color: cs.primary,
+                  ),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (hasMpOffer && caps.checkoutProAvailable) ...[
             _SheetOptionTile(
               leading: const Icon(
@@ -393,22 +434,24 @@ class _CheckoutPaymentSelectorSheetState
                   ),
             ),
           ],
-          const SizedBox(height: 14),
-          PaymentButton(
-            label: 'Confirmar método',
-            state: canConfirm
-                ? PaymentButtonState.idle
-                : PaymentButtonState.disabled,
-            onPressed: () {
-              Navigator.of(context).pop(
-                CheckoutPaymentSelection(
-                  paymentMethod: _paymentMethod,
-                  mode: _mode,
-                  savedCard: _selectedCard,
-                ),
-              );
-            },
-          ),
+          if (!widget.embedded) ...[
+            const SizedBox(height: 14),
+            PaymentButton(
+              label: 'Confirmar método',
+              state: canConfirm
+                  ? PaymentButtonState.idle
+                  : PaymentButtonState.disabled,
+              onPressed: () {
+                Navigator.of(context).pop(
+                  CheckoutPaymentSelection(
+                    paymentMethod: _paymentMethod,
+                    mode: _mode,
+                    savedCard: _selectedCard,
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );

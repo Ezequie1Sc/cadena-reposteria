@@ -310,7 +310,7 @@ void main() {
     ).called(1);
     expect(bridge.presented, 0);
     expect(find.text('Verificación bancaria pendiente'), findsOneWidget);
-    expect(find.text('¡Pago exitoso!'), findsNothing);
+    expect(find.text('¡Pedido confirmado!'), findsNothing);
     neverCharges();
   });
 

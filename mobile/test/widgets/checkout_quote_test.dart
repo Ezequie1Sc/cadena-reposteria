@@ -75,7 +75,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text('Entrega a domicilio'));
+    await tester.tap(find.text('Envío a domicilio'));
     await tester.pumpAndSettle();
 
     pending.complete(

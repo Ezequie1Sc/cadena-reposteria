@@ -192,8 +192,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.addresses,
+        // extra: true (seleccionar) o el ID de la dirección ya elegida.
         builder: (_, state) => AddressesScreen(
-          selectionMode: state.extra == true,
+          selectionMode: state.extra == true || state.extra is int,
+          selectedId: state.extra is int ? state.extra as int : null,
         ),
       ),
       GoRoute(

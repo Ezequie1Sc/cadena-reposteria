@@ -1,29 +1,31 @@
 import '../../../payments/domain/services/payment_gateway_adapter.dart';
 import '../../../payments/data/financial_coordinator.dart';
 import '../../../../core/config/app_config.dart';
+import 'dart:async';
+import '../../../addresses/presentation/screens/address_form_screen.dart'
+    show addressKindIcon;
 import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import '../../../../app/theme/v5_design_system.dart';
+import '../../../../shared/widgets/commerce/animated_price_text.dart';
+import '../../../branches/domain/entities/branch.dart';
+import '../../../orders/presentation/widgets/orders_ui.dart';
+import '../../../payments/presentation/widgets/animated_card_preview.dart';
+import '../widgets/checkout_v5_widgets.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../app/localization/commerce_localizations.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_durations.dart';
 import '../../../../app/theme/app_radius.dart';
-import '../../../../app/theme/app_shadows.dart';
-import '../../../../app/theme/app_spacing.dart';
-import '../../../../app/theme/app_theme_extensions.dart';
 import '../../../../core/errors/app_exception.dart';
-import '../../../../core/utils/money.dart';
-import '../../../../shared/widgets/buttons/app_buttons.dart';
 import '../../../../shared/widgets/commerce/app_commerce_widgets.dart';
 import '../../../../shared/widgets/dialogs/app_dialogs.dart';
 import '../../../../shared/widgets/feedback/app_toast.dart';
-import '../../../../shared/widgets/images/app_images.dart';
-import '../../../../shared/widgets/navigation/app_navigation.dart';
 import '../../../addresses/domain/entities/customer_address.dart';
 import '../../../orders/presentation/providers/orders_provider.dart';
 import '../../../addresses/presentation/providers/addresses_provider.dart';
@@ -32,7 +34,6 @@ import '../../../branches/presentation/providers/branches_provider.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../payments/data/commercial_payment.dart';
 import '../../../payments/domain/entities/saved_card.dart';
-import '../../../payments/presentation/payment_visual.dart';
 import '../../../payments/presentation/widgets/checkout_payment_selector_sheet.dart';
 import '../../domain/entities/quotation.dart';
 import '../providers/checkout_provider.dart';
@@ -78,6 +79,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   bool _commercialBlock = false;
   bool _retryQuote = false;
   int _quoteRequest = 0;
+  int _step = 0;
+  bool _forward = true;
 
   @override
   void initState() {
@@ -406,23 +409,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
   }
 
-  String get _selectedPaymentSubtitle {
-    if (_offers.isEmpty) {
-      return _commercialBlock
-          ? 'Sin métodos habilitados'
-          : 'Pendiente de cotización';
-    }
-    if (_paymentMethod == null) return 'Seleccionar método de pago';
-    if (_paymentMethod == 'MERCADO_PAGO') {
-      return CheckoutPaymentSelection(
-        paymentMethod: 'MERCADO_PAGO',
-        mode: _cardMode,
-        savedCard: _selectedSavedCard,
-      ).displayLabel;
-    }
-    return _methods[_paymentMethod]?.$1 ?? 'Seleccionar método de pago';
-  }
-
   Future<void> _selectPayment() async {
     final initial = CheckoutPaymentSelection(
       paymentMethod: _paymentMethod ?? _offers.keys.first,
@@ -449,6 +435,52 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     });
   }
 
+  void _goTo(int step) {
+    if (step == _step) return;
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _forward = step > _step;
+      _step = step;
+    });
+  }
+
+  bool get _paymentReady {
+    final quote = _quotation;
+    if (quote == null || _paymentMethod == null) return false;
+    if (_paymentMethod == 'MERCADO_PAGO') {
+      return _cardMode != CheckoutCardMode.alternative &&
+          (_cardMode != CheckoutCardMode.savedCard ||
+              _selectedSavedCard?.isUsable == true);
+    }
+    return _offers.containsKey(_paymentMethod);
+  }
+
+  void _onSelection(CheckoutPaymentSelection? selection) {
+    if (!mounted) return;
+    setState(() {
+      if (selection == null || !_offers.containsKey(selection.paymentMethod)) {
+        _cardMode = CheckoutCardMode.alternative;
+        if (_paymentMethod == 'MERCADO_PAGO') _selectedSavedCard = null;
+        return;
+      }
+      _paymentMethod = selection.paymentMethod;
+      _cardMode = selection.mode;
+      _selectedSavedCard = selection.savedCard;
+      _quotation = _offers[selection.paymentMethod];
+    });
+  }
+
+  Future<void> _changeAddress(int? current) async {
+    final picked = await context.push<int>(
+      AppRoutes.addresses,
+      extra: current ?? true,
+    );
+    if (picked != null && mounted) {
+      setState(() => _selectedAddressId = picked);
+      await _fetchQuotation();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
@@ -463,9 +495,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         ref.watch(branchesProvider).valueOrNull ?? const [];
     final assigned =
         availableBranches.where((b) => b.id == quote?.branchId).firstOrNull;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
 
     ref.listen(cartProvider, (_, __) {
       if (!_confirming) _fetchQuotation();
@@ -488,513 +517,789 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       _fetchQuotation();
     });
 
-    return Scaffold(
-      appBar: AppHeader(title: context.commerceText.checkoutTitle),
-      bottomNavigationBar: quote == null
-          ? null
-          : AppStickyActionBar(
-              child: Center(
-                heightFactor: 1,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      OverflowBar(
-                        alignment: MainAxisAlignment.spaceBetween,
-                        spacing: AppSpacing.sm,
+    // Una cotización invalidada (carrito, domicilio o sucursal) devuelve al
+    // paso de entrega: nunca se muestra un importe antiguo como vigente.
+    if (_step > 0 && !_confirming && (quote == null || _loadingQuote)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _step > 0 && (_quotation == null || _loadingQuote)) {
+          setState(() {
+            _forward = false;
+            _step = 0;
+          });
+        }
+      });
+    }
+
+    final title = const [
+      'Finaliza tu compra',
+      'Método de pago',
+      'Confirma tu compra',
+    ][_step];
+
+    final Widget content = switch (_step) {
+      0 => _deliveryStep(
+          context,
+          homeDelivery: homeDelivery,
+          selectedAddress: selectedAddress,
+          branch: branch,
+          assignedName: assigned?.name,
+          branches: availableBranches.where((b) => b.active).toList(),
+          quote: quote,
+          cartEmpty: cart.isEmpty,
+        ),
+      1 => _paymentStep(context, quote!),
+      _ => _confirmStep(
+          context,
+          quote: quote!,
+          homeDelivery: homeDelivery,
+          selectedAddress: selectedAddress,
+          pickupName: branch?.name,
+          assignedName: assigned?.name,
+        ),
+    };
+
+    final Widget action = switch (_step) {
+      0 => V5PrimaryButton(
+          label: 'Continuar',
+          onPressed: quote != null && !_loadingQuote && _offers.isNotEmpty
+              ? () => _goTo(1)
+              : null,
+        ),
+      1 => V5PrimaryButton(
+          label: 'Continuar',
+          onPressed: _paymentReady ? () => _goTo(2) : null,
+        ),
+      _ => V5PrimaryButton(
+          label: 'Confirmar y pagar',
+          isLoading: _confirming,
+          onPressed: !_confirming && !_loadingQuote && _paymentReady
+              ? _confirmOrder
+              : null,
+        ),
+    };
+
+    return PopScope(
+      canPop: _step == 0 && !_confirming,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_confirming && _step > 0) _goTo(_step - 1);
+      },
+      child: Scaffold(
+        backgroundColor: OrderColors.background(context),
+        appBar: OrdersTopBar(title: title),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              V5Spacing.lg,
+              V5Spacing.sm,
+              V5Spacing.lg,
+              V5Spacing.md,
+            ),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    action,
+                    if (_step == 2) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('Total', style: theme.textTheme.titleMedium),
-                          PriceText(
-                            money: quote.total,
-                            includeCurrencyCode: true,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              color: cs.primary,
-                              fontWeight: FontWeight.w700,
+                          Icon(
+                            LucideIcons.lock,
+                            size: 13,
+                            color: V5Colors.textSecondary(context),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Compra segura',
+                            style: V5Typography.caption.copyWith(
+                              color: V5Colors.textSecondary(context),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.sm + 2),
-                      SizedBox(
-                        height: 54,
-                        child: FilledButton(
-                          onPressed: !_confirming && !_loadingQuote
-                              ? _confirmOrder
-                              : null,
-                          child: _confirming
-                              ? const PaymentDots()
-                              : Text(
-                                  switch (_paymentMethod) {
-                                    'MERCADO_PAGO' => 'Continuar al pago',
-                                    'SPEI' => 'Ver datos de transferencia',
-                                    _ => 'Confirmar pedido'
-                                  },
-                                ),
-                        ),
-                      ),
                     ],
-                  ),
-                ),
-              ),
-            ),
-      body: AbsorbPointer(
-        absorbing: _confirming,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.xs,
-                AppSpacing.lg,
-                AppSpacing.xxl,
-              ),
-              children: [
-                // Indicador editorial de pasos
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  runSpacing: 4,
-                  children: [
-                    const _StepChip(label: 'Entrega', active: true),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        '·',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    _StepChip(label: 'Pago', active: _offers.isNotEmpty),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        '·',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    const _StepChip(label: 'Confirmación', active: false),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Tarjeta desplegable de resumen de productos
-                Container(
-                  decoration: BoxDecoration(
-                    color: cs.surface,
-                    borderRadius: AppRadius.borderXl,
-                    border: Border.all(color: context.dulce.border),
-                    boxShadow:
-                        isDark ? AppShadows.cardDark : AppShadows.cardLight,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    tilePadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
+              ),
+            ),
+          ),
+        ),
+        body: AbsorbPointer(
+          absorbing: _confirming,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      V5Spacing.lg,
+                      V5Spacing.xs,
+                      V5Spacing.lg,
+                      V5Spacing.md,
                     ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    leading: cart.items.isEmpty
-                        ? null
-                        : AppNetworkImage(
-                            imageUrl: cart.items.first.imageUrl,
-                            width: 48,
-                            height: 48,
-                            borderRadius: AppRadius.borderMd,
+                    child: CheckoutStepper(current: _step),
+                  ),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: V5Motion.resolve(
+                        context,
+                        const Duration(milliseconds: 300),
+                      ),
+                      switchInCurve: V5Motion.decelerate,
+                      switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, animation) {
+                        final incoming = child.key == ValueKey(_step);
+                        final dx = (_forward == incoming) ? 0.18 : -0.18;
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween(
+                              begin: Offset(dx, 0),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
                           ),
-                    title: Text(
-                      context.commerceText
-                          .checkoutProductCount(cart.totalUnits),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    subtitle: Text(
-                      context.commerceText.viewDetails,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    children: [
-                      const Divider(height: 1),
-                      if (quote != null)
-                        for (final line in quote.items)
-                          _OrderLine(
-                            name: line.name,
-                            quantity: line.quantity,
-                            amount: line.amount,
-                          )
-                      else
-                        for (final item in cart.items)
-                          _OrderLine(name: item.name, quantity: item.quantity),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xl),
-
-                Text(
-                  'Entrega',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: cs.primary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                DeliveryMethodSelector(
-                  selectedModality: _modality,
-                  onSelect: (mode) {
-                    if (_modality == mode) return;
-                    setState(() {
-                      _modality = mode;
-                    });
-                    _fetchQuotation();
-                  },
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Tarjeta elevada de sucursal o dirección
-                TweenAnimationBuilder<double>(
-                  key: ValueKey(_modality),
-                  tween: Tween(begin: 0.85, end: 1),
-                  duration: AppDurations.resolve(context, AppDurations.micro),
-                  builder: (_, opacity, child) =>
-                      Opacity(opacity: opacity, child: child),
-                  child: _CheckoutInfoCard(
-                    icon: homeDelivery ? LucideIcons.mapPin : LucideIcons.store,
-                    title: homeDelivery
-                        ? selectedAddress?.alias ?? '¿Dónde entregamos?'
-                        : branch?.name ?? 'Selecciona una sucursal',
-                    subtitle: homeDelivery
-                        ? selectedAddress?.formattedLine ??
-                            'Elige una dirección'
-                        : branch?.fullAddress ?? 'Retiro en sucursal',
-                    trailing: Text(
-                      'Cambiar',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w700,
+                        );
+                      },
+                      child: KeyedSubtree(
+                        key: ValueKey(_step),
+                        child: content,
                       ),
                     ),
-                    onTap: () async {
-                      if (!homeDelivery) {
-                        await context.push<int>(AppRoutes.branches);
-                        return;
-                      }
-                      final picked = await context.push<int>(
-                        AppRoutes.addresses,
-                        extra: true,
-                      );
-                      if (picked != null && mounted) {
-                        setState(() => _selectedAddressId = picked);
-                        await _fetchQuotation();
-                      }
-                    },
-                  ),
-                ),
-                if (homeDelivery && availableBranches.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  DropdownButton<int>(
-                    isExpanded: true,
-                    value: availableBranches
-                            .any((b) => b.active && b.id == _deliveryBranch)
-                        ? _deliveryBranch
-                        : 0,
-                    items: [
-                      const DropdownMenuItem(
-                        value: 0,
-                        child: Text('Sucursal más cercana disponible'),
-                      ),
-                      for (final b in availableBranches.where((b) => b.active))
-                        DropdownMenuItem(
-                          value: b.id,
-                          child: Text(b.name, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: _confirming
-                        ? null
-                        : (id) {
-                            setState(
-                              () => _deliveryBranch = id == 0 ? null : id,
-                            );
-                            _fetchQuotation();
-                          },
                   ),
                 ],
-                const SizedBox(height: AppSpacing.xl),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-                Text(
-                  'Pago',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: cs.primary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                _CheckoutInfoCard(
-                  key: const ValueKey('checkout-payment-method-card'),
-                  icon: _methods[_paymentMethod]?.$3 ?? LucideIcons.wallet,
-                  title: 'Método de pago',
-                  subtitle: _selectedPaymentSubtitle,
-                  trailing: _offers.isEmpty
-                      ? null
-                      : Text(
-                          'Cambiar',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: cs.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                  onTap: _offers.isEmpty ? null : _selectPayment,
-                ),
-                const SizedBox(height: AppSpacing.lg),
+  Widget _scroll(List<Widget> children) => ListView(
+        padding: const EdgeInsets.fromLTRB(
+          V5Spacing.lg,
+          0,
+          V5Spacing.lg,
+          V5Spacing.xxl,
+        ),
+        children: children,
+      );
 
-                if (_loadingQuote)
-                  const ClipRRect(
-                    borderRadius: AppRadius.borderPill,
-                    child: LinearProgressIndicator(
-                      minHeight: 5,
-                      semanticsLabel: 'Actualizando cotización',
-                    ),
-                  )
-                else if (_commercialBlock)
-                  _PaymentUnavailableCard(
-                    message: _quoteError!,
-                    homeDelivery: homeDelivery,
-                    onChangeMode: () {
-                      setState(
-                        () =>
-                            _modality = homeDelivery ? 'RECOGIDA' : 'DOMICILIO',
-                      );
-                      _fetchQuotation();
-                    },
-                    onChooseBranch: !homeDelivery &&
-                            (ref.watch(branchesProvider).valueOrNull?.any(
-                                      (candidate) =>
-                                          candidate.active &&
-                                          candidate.id != branch?.id,
-                                    ) ??
-                                false)
-                        ? () => context.push(AppRoutes.branches)
-                        : null,
-                    onCart: () => context.go(AppRoutes.cart),
-                  )
-                else if (_quoteError != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: AppRadius.borderXl,
-                      border: Border.all(color: context.dulce.border),
-                      boxShadow:
-                          isDark ? AppShadows.cardDark : AppShadows.cardLight,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: cs.primary.withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                LucideIcons.info,
-                                size: 18,
-                                color: cs.primary,
-                              ),
+  Widget _deliveryStep(
+    BuildContext context, {
+    required bool homeDelivery,
+    required CustomerAddress? selectedAddress,
+    required Branch? branch,
+    required String? assignedName,
+    required List<Branch> branches,
+    required Quotation? quote,
+    required bool cartEmpty,
+  }) {
+    void setModality(String mode) {
+      if (_modality == mode || _confirming) return;
+      unawaited(HapticFeedback.selectionClick());
+      setState(() => _modality = mode);
+      _fetchQuotation();
+    }
+
+    return _scroll([
+      const CheckoutLabel('¿Cómo deseas recibirlo?'),
+      CheckoutOptionTile(
+        icon: LucideIcons.truck,
+        title: 'Envío a domicilio',
+        selected: homeDelivery,
+        onTap: () => setModality('DOMICILIO'),
+      ),
+      const SizedBox(height: V5Spacing.sm),
+      CheckoutOptionTile(
+        icon: LucideIcons.store,
+        title: 'Recoger en sucursal',
+        selected: !homeDelivery,
+        onTap: () => setModality('RECOGIDA'),
+      ),
+      const SizedBox(height: V5Spacing.xl),
+      AnimatedSize(
+        duration:
+            V5Motion.atLeastFrame(V5Motion.resolve(context, V5Motion.medium)),
+        curve: V5Motion.standard,
+        alignment: Alignment.topCenter,
+        child: Column(
+          key: ValueKey(_modality),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: homeDelivery
+              ? [
+                  _caps('DIRECCIÓN DE ENTREGA'),
+                  if (selectedAddress != null)
+                    _AddressSummary(
+                      address: selectedAddress,
+                      onChange: () => _changeAddress(selectedAddress.id),
+                    )
+                  else
+                    OrderSurface(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Aún no eliges un domicilio.',
+                            style: V5Typography.body.copyWith(
+                              color: V5Colors.textSecondary(context),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _quoteError!,
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_routingFallback) ...[
-                          const SizedBox(height: AppSpacing.md),
-                          AppOutlinedButton(
-                            label: 'Cambiar a retiro',
-                            onPressed: () {
-                              setState(() {
-                                _modality = 'RECOGIDA';
-                                _paymentMethod = null;
-                              });
-                              _fetchQuotation();
-                            },
                           ),
-                        ] else if (_retryQuote) ...[
-                          const SizedBox(height: AppSpacing.md),
-                          AppOutlinedButton(
-                            label: 'Reintentar',
-                            onPressed: _fetchQuotation,
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => _changeAddress(null),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: V5Colors.burgundy,
+                              side: const BorderSide(color: V5Colors.burgundy),
+                              minimumSize: const Size.fromHeight(46),
+                            ),
+                            icon: const Icon(LucideIcons.plus, size: 16),
+                            label: const Text('Elegir o agregar dirección'),
                           ),
                         ],
-                      ],
-                    ),
-                  ),
-                  if (!_retryQuote &&
-                      (branch != null || selectedAddress != null))
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () => context.go(AppRoutes.cart),
-                        child: const Text('Volver al carrito'),
                       ),
                     ),
-                ] else if (quote != null) ...[
-                  if (homeDelivery && quote.distanceKm != null)
+                  if (quote != null) ...[
+                    const SizedBox(height: V5Spacing.md),
+                    OrderSurface(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sucursal asignada',
+                            style: V5Typography.caption.copyWith(
+                              color: V5Colors.textSecondary(context),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              assignedName ?? 'Sucursal #${quote.branchId}',
+                              if (quote.distanceKm != null)
+                                '${quote.distanceKm!.toStringAsFixed(1)} km por carretera',
+                            ].join(' · '),
+                            style: V5Typography.body.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: V5Colors.textPrimary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (branches.length > 1) ...[
+                    const SizedBox(height: V5Spacing.sm),
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<int>(
+                        isExpanded: true,
+                        value: branches.any((b) => b.id == _deliveryBranch)
+                            ? _deliveryBranch
+                            : 0,
+                        style: V5Typography.caption.copyWith(
+                          color: V5Colors.textSecondary(context),
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: 0,
+                            child: Text('Sucursal más cercana disponible'),
+                          ),
+                          for (final b in branches)
+                            DropdownMenuItem(
+                              value: b.id,
+                              child:
+                                  Text(b.name, overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: _confirming
+                            ? null
+                            : (id) {
+                                setState(
+                                  () => _deliveryBranch = id == 0 ? null : id,
+                                );
+                                _fetchQuotation();
+                              },
+                      ),
+                    ),
+                  ],
+                ]
+              : [
+                  _caps('SUCURSAL DE RETIRO'),
+                  if (branches.isEmpty)
                     Text(
-                      "${assigned?.name ?? 'Sucursal #${quote.branchId}'} · ${quote.distanceKm!.toStringAsFixed(2)} km por carretera",
+                      'Consultando sucursales disponibles…',
+                      style: V5Typography.caption.copyWith(
+                        color: V5Colors.textSecondary(context),
+                      ),
                     ),
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: AppRadius.borderXl,
-                      border: Border.all(color: context.dulce.border),
-                      boxShadow:
-                          isDark ? AppShadows.cardDark : AppShadows.cardLight,
+                  for (final b in branches) ...[
+                    CheckoutOptionTile(
+                      icon: LucideIcons.store,
+                      title: b.name,
+                      subtitle: b.fullAddress,
+                      selected: b.id == branch?.id,
+                      onTap: _confirming || b.id == branch?.id
+                          ? null
+                          : () {
+                              unawaited(HapticFeedback.selectionClick());
+                              unawaited(
+                                ref
+                                    .read(selectedBranchIdProvider.notifier)
+                                    .select(b.id),
+                              );
+                            },
                     ),
-                    child: CheckoutSummary(
-                      subtotal: quote.subtotal,
-                      discount: quote.discount,
-                      shipping: quote.shipping,
-                      total: quote.total,
-                      showTotal: false,
-                      shippingLabel: homeDelivery ? 'Envío' : 'Retiro',
+                    const SizedBox(height: V5Spacing.sm),
+                  ],
+                ],
+        ),
+      ),
+      const SizedBox(height: V5Spacing.lg),
+      if (_loadingQuote)
+        const _QuoteSkeleton()
+      else if (_commercialBlock)
+        _PaymentUnavailableCard(
+          message: _quoteError!,
+          homeDelivery: homeDelivery,
+          onChangeMode: () {
+            setState(
+              () => _modality = homeDelivery ? 'RECOGIDA' : 'DOMICILIO',
+            );
+            _fetchQuotation();
+          },
+          onChooseBranch: !homeDelivery &&
+                  branches.any((candidate) => candidate.id != branch?.id)
+              ? () => context.push(AppRoutes.branches)
+              : null,
+          onCart: () => context.go(AppRoutes.cart),
+        )
+      else if (_quoteError != null)
+        _QuoteProblem(
+          message: _quoteError!,
+          routingFallback: _routingFallback,
+          retry: _retryQuote,
+          onPickup: () {
+            setState(() {
+              _modality = 'RECOGIDA';
+              _paymentMethod = null;
+            });
+            _fetchQuotation();
+          },
+          onRetry: _fetchQuotation,
+          onCart: !_retryQuote && (branch != null || selectedAddress != null)
+              ? () => context.go(AppRoutes.cart)
+              : null,
+        )
+      else if (quote != null) ...[
+        Divider(height: 1, color: V5Colors.divider(context)),
+        const SizedBox(height: V5Spacing.sm),
+        CheckoutAmountRow(label: 'Subtotal', money: quote.subtotal),
+        if (quote.discount.isPositive)
+          CheckoutAmountRow(
+            label: 'Descuento',
+            money: quote.discount,
+            prefix: '-',
+          ),
+        if (homeDelivery)
+          CheckoutAmountRow(label: 'Envío', money: quote.shipping)
+        else
+          CheckoutAmountRow(
+            label: 'Retiro en sucursal',
+            text: quote.shipping.isZero ? 'Gratis' : null,
+            money: quote.shipping.isZero ? null : quote.shipping,
+            textColor: OrderColors.success,
+          ),
+        const SizedBox(height: V5Spacing.sm),
+        QuoteExpirationIndicator(expiresAt: quote.expiresAt),
+      ] else if (cartEmpty)
+        const Text('No hay productos en el carrito.')
+      else
+        CheckoutAmountRow(
+          label: homeDelivery ? 'Envío' : 'Retiro',
+          text: 'Por cotizar',
+        ),
+    ]);
+  }
+
+  Widget _caps(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: V5Spacing.sm),
+        child: Text(
+          text,
+          style: V5Typography.caption.copyWith(
+            letterSpacing: 0.6,
+            fontWeight: FontWeight.w600,
+            color: V5Colors.textSecondary(context),
+          ),
+        ),
+      );
+
+  Widget _paymentStep(BuildContext context, Quotation quote) {
+    final accent = OrderColors.accent(context);
+    return _scroll([
+      const SizedBox(height: V5Spacing.sm),
+      Center(
+        child: Text(
+          'Total a pagar',
+          style: V5Typography.caption.copyWith(
+            color: V5Colors.textSecondary(context),
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Center(
+        child: AnimatedPriceText(
+          money: quote.total,
+          style: V5Typography.body.copyWith(
+            fontSize: 32,
+            fontWeight: FontWeight.w800,
+            color: accent,
+          ),
+        ),
+      ),
+      const SizedBox(height: V5Spacing.xl),
+      const CheckoutLabel('Elige cómo pagar'),
+      CheckoutPaymentSelectorSheet(
+        key: ValueKey(_offers.keys.join(',')),
+        embedded: true,
+        availableOffers: _offers.keys.toSet(),
+        initialSelection: CheckoutPaymentSelection(
+          paymentMethod: _paymentMethod ?? _offers.keys.first,
+          mode: _paymentMethod == 'MERCADO_PAGO'
+              ? _cardMode
+              : (_paymentMethod == null
+                  ? CheckoutCardMode.alternative
+                  : CheckoutCardMode.alternative),
+          savedCard: _selectedSavedCard,
+        ),
+        onChanged: _onSelection,
+      ),
+      const SizedBox(height: V5Spacing.lg),
+      const Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(LucideIcons.shieldCheck, size: 15, color: OrderColors.success),
+          SizedBox(width: 6),
+          Text(
+            'Pago seguro y protegido',
+            style: TextStyle(fontSize: 13, color: OrderColors.success),
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _confirmStep(
+    BuildContext context, {
+    required Quotation quote,
+    required bool homeDelivery,
+    required CustomerAddress? selectedAddress,
+    required String? pickupName,
+    required String? assignedName,
+  }) {
+    final accent = OrderColors.accent(context);
+    Widget change(VoidCallback onTap) => TextButton(
+          onPressed: onTap,
+          style: TextButton.styleFrom(
+            foregroundColor: accent,
+            minimumSize: const Size(48, 40),
+          ),
+          child: const Text('Cambiar'),
+        );
+    final paymentLabel = _paymentMethod == 'MERCADO_PAGO'
+        ? CheckoutPaymentSelection(
+            paymentMethod: 'MERCADO_PAGO',
+            mode: _cardMode,
+            savedCard: _selectedSavedCard,
+          ).displayLabel
+        : _methods[_paymentMethod]?.$1 ?? 'Método de pago';
+
+    return _scroll([
+      OrderSurface(
+        padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+        child: Row(
+          children: [
+            Icon(
+              homeDelivery ? LucideIcons.truck : LucideIcons.store,
+              size: 19,
+              color: accent,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    homeDelivery ? 'Envío a domicilio' : 'Recoger en sucursal',
+                    style: V5Typography.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: V5Colors.textPrimary(context),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  QuoteExpirationIndicator(expiresAt: quote.expiresAt),
-                ] else if (cart.isEmpty)
-                  const Text('No hay productos en el carrito.'),
+                  Text(
+                    homeDelivery
+                        ? [
+                            selectedAddress?.streetLine ?? '',
+                            if (assignedName != null) 'Desde $assignedName',
+                          ].where((e) => e.isNotEmpty).join(' · ')
+                        : pickupName ?? '',
+                    style: V5Typography.caption.copyWith(
+                      color: V5Colors.textSecondary(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            change(() => _goTo(0)),
+          ],
+        ),
+      ),
+      const SizedBox(height: V5Spacing.sm),
+      OrderSurface(
+        padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+        child: Row(
+          children: [
+            if (_selectedSavedCard case final card?
+                when _cardMode == CheckoutCardMode.savedCard)
+              CardBrandBadge(brand: card.brand, compact: true)
+            else
+              Icon(
+                _methods[_paymentMethod]?.$3 ?? LucideIcons.wallet,
+                size: 19,
+                color: accent,
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                paymentLabel,
+                style: V5Typography.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: V5Colors.textPrimary(context),
+                ),
+              ),
+            ),
+            change(() => _goTo(1)),
+          ],
+        ),
+      ),
+      const SizedBox(height: V5Spacing.xl),
+      const CheckoutLabel('Resumen del pedido'),
+      for (final line in quote.items)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              OrderProductThumb(productId: line.productId, size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${line.quantity} × ${line.name}',
+                  style: V5Typography.body.copyWith(
+                    color: V5Colors.textPrimary(context),
+                  ),
+                ),
+              ),
+              PriceText(
+                money: line.amount,
+                style: V5Typography.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: V5Colors.textPrimary(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      const SizedBox(height: V5Spacing.sm),
+      Divider(height: 1, color: V5Colors.divider(context)),
+      const SizedBox(height: V5Spacing.sm),
+      CheckoutAmountRow(label: 'Subtotal', money: quote.subtotal),
+      if (quote.discount.isPositive)
+        CheckoutAmountRow(
+          label: 'Descuento',
+          money: quote.discount,
+          prefix: '-',
+        ),
+      if (homeDelivery)
+        CheckoutAmountRow(label: 'Envío', money: quote.shipping)
+      else
+        CheckoutAmountRow(
+          label: 'Retiro en sucursal',
+          text: quote.shipping.isZero ? 'Gratis' : null,
+          money: quote.shipping.isZero ? null : quote.shipping,
+          textColor: OrderColors.success,
+        ),
+      const SizedBox(height: V5Spacing.sm),
+      Divider(height: 1, color: V5Colors.divider(context)),
+      const SizedBox(height: V5Spacing.sm),
+      CheckoutAmountRow(label: 'Total', money: quote.total, emphasized: true),
+      const SizedBox(height: V5Spacing.md),
+      QuoteExpirationIndicator(expiresAt: quote.expiresAt),
+    ]);
+  }
+}
+
+class _AddressSummary extends StatelessWidget {
+  const _AddressSummary({required this.address, required this.onChange});
+  final CustomerAddress address;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = OrderColors.accent(context);
+    return OrderSurface(
+      padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(addressKindIcon(address.kind), size: 18, color: accent),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  address.alias,
+                  style: V5Typography.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: V5Colors.textPrimary(context),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  address.streetLine,
+                  style: V5Typography.body.copyWith(
+                    color: V5Colors.textPrimary(context),
+                  ),
+                ),
+                Text(
+                  address.areaLine,
+                  style: V5Typography.caption.copyWith(
+                    color: V5Colors.textSecondary(context),
+                  ),
+                ),
               ],
             ),
           ),
-        ),
+          TextButton(
+            onPressed: onChange,
+            style: TextButton.styleFrom(foregroundColor: accent),
+            child: const Text('Cambiar'),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StepChip extends StatelessWidget {
-  const _StepChip({required this.label, required this.active});
-
-  final String label;
-  final bool active;
+class _QuoteSkeleton extends StatelessWidget {
+  const _QuoteSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Text(
-      label,
-      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: active ? cs.primary : context.dulce.textSecondary,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+    Widget bar(double w) => Container(
+          width: w,
+          height: 12,
+          decoration: BoxDecoration(
+            color: const Color(0xFFEFE8E0),
+            borderRadius: BorderRadius.circular(6),
           ),
+        );
+    return Semantics(
+      label: 'Actualizando cotización',
+      child: Column(
+        children: [
+          for (var i = 0; i < 2; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [bar(90), bar(70)],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
 
-class _CheckoutInfoCard extends StatelessWidget {
-  const _CheckoutInfoCard({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    this.trailing,
-    this.onTap,
+class _QuoteProblem extends StatelessWidget {
+  const _QuoteProblem({
+    required this.message,
+    required this.routingFallback,
+    required this.retry,
+    required this.onPickup,
+    required this.onRetry,
+    required this.onCart,
   });
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final VoidCallback? onTap;
+  final String message;
+  final bool routingFallback;
+  final bool retry;
+  final VoidCallback onPickup;
+  final VoidCallback onRetry;
+  final VoidCallback? onCart;
 
   @override
   Widget build(BuildContext context) {
-    final stackAction = MediaQuery.textScalerOf(context).scale(16) >= 24;
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: AppRadius.borderXl,
-        border: Border.all(color: context.dulce.border),
-        boxShadow: isDark ? AppShadows.cardDark : AppShadows.cardLight,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: AppRadius.borderXl,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, size: 19, color: cs.primary),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      if (stackAction && trailing != null) trailing!,
-                    ],
+    final accent = OrderColors.accent(context);
+    return OrderSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(LucideIcons.info, size: 18, color: accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: V5Typography.body.copyWith(
+                      color: V5Colors.textPrimary(context),
+                    ),
                   ),
                 ),
-                if (!stackAction && trailing != null) ...[
-                  const SizedBox(width: 8),
-                  trailing!,
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
-        ),
+          if (routingFallback || retry) ...[
+            const SizedBox(height: V5Spacing.md),
+            OutlinedButton(
+              onPressed: routingFallback ? onPickup : onRetry,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: accent,
+                side: BorderSide(color: accent),
+                minimumSize: const Size.fromHeight(46),
+              ),
+              child: Text(routingFallback ? 'Cambiar a retiro' : 'Reintentar'),
+            ),
+          ],
+          if (onCart != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: onCart,
+                child: const Text('Volver al carrito'),
+              ),
+            ),
+        ],
       ),
     );
   }
-}
-
-class _OrderLine extends StatelessWidget {
-  const _OrderLine({required this.name, required this.quantity, this.amount});
-
-  final String name;
-  final int quantity;
-  final Money? amount;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        title: Text('$quantity × $name'),
-        subtitle: amount == null ? null : PriceText(money: amount!),
-      );
 }
 
 class _PaymentUnavailableCard extends StatelessWidget {

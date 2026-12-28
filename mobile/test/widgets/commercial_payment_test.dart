@@ -252,7 +252,7 @@ void main() {
       });
       await mount(tester, start: true, coordinator: coordinator);
       expect(count, 1);
-      expect(find.text('¡Pago exitoso!'), findsOneWidget);
+      expect(find.text('¡Pedido confirmado!'), findsOneWidget);
       expect(await ledger.listAll(), isEmpty);
       verifyNever(() => checkout.checkoutPro(17));
       verifyNever(
@@ -304,7 +304,7 @@ void main() {
     );
   });
   for (final pair in {
-    'APROBADO': '¡Pago exitoso!',
+    'APROBADO': '¡Pedido confirmado!',
     'RECHAZADO': 'Pago rechazado',
     'CANCELADO': 'Pago cancelado',
     'VENCIDO': 'El pago ha vencido',
@@ -426,14 +426,14 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await mount(tester, start: true);
     expect(launches.single.arguments, hosted.url.toString());
-    expect(find.text('¡Pago exitoso!'), findsNothing);
+    expect(find.text('¡Pedido confirmado!'), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tracking('APROBADO');
     when(() => checkout.checkoutPro(17, payment: 9))
         .thenAnswer((_) async => attempt('APROBADO'));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.text('¡Pago exitoso!'), findsOneWidget);
+    expect(find.text('¡Pedido confirmado!'), findsOneWidget);
     expect(launches, hasLength(1));
     verify(
       () => checkout.confirmCheckout(quotationId: 21, idempotencyKey: op.key),
@@ -464,7 +464,7 @@ void main() {
     when(() => checkout.checkoutPro(17, payment: 9))
         .thenAnswer((_) async => attempt('APROBADO'));
     await mount(tester);
-    expect(find.text('¡Pago exitoso!'), findsNothing);
+    expect(find.text('¡Pedido confirmado!'), findsNothing);
     expect(find.textContaining('conciliando'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

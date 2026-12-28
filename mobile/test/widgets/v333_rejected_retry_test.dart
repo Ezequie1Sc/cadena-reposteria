@@ -327,7 +327,7 @@ void main() {
         idempotencyKey: sentKeys.single,
       ),
     ).called(greaterThanOrEqualTo(1));
-    expect(find.text('¡Pago exitoso!'), findsOneWidget);
+    expect(find.text('¡Pedido confirmado!'), findsOneWidget);
     expect(await ledger.findPendingForOrder(17), isNull);
   });
 
@@ -344,7 +344,7 @@ void main() {
       sentKeys.single,
     );
     await payAgain(tester);
-    expect(find.text('¡Pago exitoso!'), findsOneWidget);
+    expect(find.text('¡Pedido confirmado!'), findsOneWidget);
     expect(sentKeys, hasLength(2));
     expect({_key, ...sentKeys}, hasLength(3));
     expect(bridge.captures, 2);
@@ -354,9 +354,10 @@ void main() {
       (tester) async {
     nextApproves = [true];
     await mount(tester);
-    await tester.tap(find.text('Volver a pagar'));
+    final target = tester.getCenter(find.text('Volver a pagar'));
+    await tester.tapAt(target);
     await tester.pump();
-    await tester.tap(find.text('Volver a pagar'), warnIfMissed: false);
+    await tester.tapAt(target);
     await tester.pumpAndSettle();
     expect(bridge.captures, 1);
     expect(sentKeys, hasLength(1));

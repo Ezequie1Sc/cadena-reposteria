@@ -38,7 +38,7 @@ import UIKit
         case "reverse":
           guard let data = call.arguments as? [String: Double], let lat = data["lat"], let lon = data["lon"] else { result([]); return }
           CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lon)) { places, _ in
-            result((places ?? []).map { place in ["label": [place.name, place.locality, place.administrativeArea].compactMap { $0 }.joined(separator: ", ")] })
+            result((places ?? []).map { place in AppDelegate.components(place) })
           }
         case "search":
           guard let query = call.arguments as? String else { result([]); return }
@@ -46,9 +46,8 @@ import UIKit
           geocoder.geocodeAddressString(String(query.prefix(250))) { places, error in
             if error != nil { result(FlutterError(code: "unavailable", message: nil, details: nil)); return }
             result((places ?? []).compactMap { place -> [String: Any]? in
-              guard let p = place.location?.coordinate else { return nil }
-              return ["label": [place.name, place.locality, place.administrativeArea].compactMap { $0 }.joined(separator: ", "),
-                      "lat": p.latitude, "lon": p.longitude]
+              guard place.location != nil else { return nil }
+              return AppDelegate.components(place)
             })
           }
         case "getLocation":
@@ -107,6 +106,27 @@ import UIKit
     if status != .notDetermined { checkLocationAuthorization() }
   }
 
+  /// Componentes postales estructurados; los ausentes se envían como nulos.
+  static func components(_ place: CLPlacemark) -> [String: Any] {
+    func value(_ text: String?) -> Any { text ?? NSNull() }
+    var row: [String: Any] = [
+      "label": [place.name, place.locality, place.administrativeArea].compactMap { $0 }.joined(separator: ", "),
+      "street": value(place.thoroughfare),
+      "number": value(place.subThoroughfare),
+      "neighborhood": value(place.subLocality),
+      "locality": value(place.locality),
+      "municipality": value(place.subAdministrativeArea),
+      "state": value(place.administrativeArea),
+      "postalCode": value(place.postalCode),
+      "countryCode": value(place.isoCountryCode)
+    ]
+    if let point = place.location?.coordinate {
+      row["lat"] = point.latitude
+      row["lon"] = point.longitude
+    }
+    return row
+  }
+
   func locationManager(_ manager: CLLocationManager, didUpdateLocations updates: [CLLocation]) {
     guard let position = updates.last, position.horizontalAccuracy >= 0 else {
       locationError("unavailable")
@@ -119,7 +139,8 @@ import UIKit
     completeLocation([
       "latitude": position.coordinate.latitude,
       "longitude": position.coordinate.longitude,
-      "approximate": approximate
+      "approximate": approximate,
+      "accuracy": position.horizontalAccuracy
     ])
   }
 

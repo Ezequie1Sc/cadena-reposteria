@@ -1,3 +1,4 @@
+import '../widgets/purchase_success_view.dart';
 import '../../../../core/config/app_config.dart';
 import '../../data/financial_coordinator.dart';
 import '../../domain/entities/three_ds_challenge.dart';
@@ -978,6 +979,33 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           ),
         );
       }
+    }
+
+    Widget popScope(Widget child) => PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            timer?.cancel();
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(AppRoutes.orders);
+            }
+          },
+          child: child,
+        );
+
+    // Éxito solo con pago APROBADO confirmado por el backend.
+    if (isApproved && !busy) {
+      return popScope(
+        PurchaseSuccessView(
+          key: ValueKey('success-${purchase?.order}'),
+          orderReference: orderReference,
+          total: latestTracking?.total,
+          onViewOrder: purchase?.order != null ? viewOrder : null,
+          onHome: () => context.go(AppRoutes.home),
+        ),
+      );
     }
 
     return PopScope(

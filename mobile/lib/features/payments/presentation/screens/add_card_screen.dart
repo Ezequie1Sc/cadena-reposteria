@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../../app/theme/v5_design_system.dart';
+import '../../../orders/presentation/widgets/orders_ui.dart';
+import '../widgets/bank_card_face.dart';
 import '../../../../shared/widgets/feedback/staging_environment_banner.dart';
-import '../../domain/entities/saved_card.dart';
 import '../../data/financial_coordinator.dart';
 import '../providers/saved_cards_provider.dart';
-import '../widgets/animated_card_preview.dart';
 
 class AddCardScreen extends ConsumerStatefulWidget {
   const AddCardScreen({super.key, this.amountLabel});
@@ -123,53 +125,124 @@ class _AddCardScreenState extends ConsumerState<AddCardScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Agregar tarjeta')),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const StagingEnvironmentBanner(isFinancialFlow: true),
-                const SizedBox(height: 12),
-                const AnimatedCardPreview(metadata: CardPreviewMetadata()),
-                const SizedBox(height: 20),
-                Text(
-                  'Visa · Mastercard',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const Text(
-                  'Mercado Pago solicitará los datos en una pantalla protegida. Guardar la tarjeta no autoriza un cobro.',
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: consent,
-                  onChanged:
-                      busy ? null : (v) => setState(() => consent = v == true),
-                  title: const Text('Guardar tarjeta para futuras compras'),
-                ),
-                const Text('Pago seguro mediante Mercado Pago'),
-                if (message != null)
-                  Semantics(liveRegion: true, child: Text(message!)),
-                const SizedBox(height: 16),
-                if (resolutionAvailable)
-                  FilledButton(
-                    onPressed: busy ? null : verifyPrevious,
-                    child: Text(
-                      busy ? 'Verificando…' : 'Verificar registro anterior',
+  Widget build(BuildContext context) {
+    final accent = OrderColors.accent(context);
+    final secondary = V5Colors.textSecondary(context);
+    return Scaffold(
+      backgroundColor: OrderColors.background(context),
+      appBar: const OrdersTopBar(title: 'Agregar tarjeta'),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const StagingEnvironmentBanner(
+                    isFinancialFlow: true,
+                    compact: true,
+                  ),
+                  const SizedBox(height: 14),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: 1),
+                    duration: V5Motion.resolve(context, V5Motion.medium),
+                    curve: V5Motion.decelerate,
+                    builder: (_, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                        offset: Offset(0, 14 * (1 - t)),
+                        child: child,
+                      ),
                     ),
-                  )
-                else
-                  FilledButton(
-                    onPressed: consent && !busy ? () => submit() : null,
-                    child: Text(
-                      busy ? 'Verificando…' : 'Continuar con Mercado Pago',
+                    child: const BankCardFace(holderLabel: 'TITULAR'),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Visa · Mastercard',
+                    style: V5Typography.body.copyWith(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: V5Colors.textPrimary(context),
                     ),
                   ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    'Número, titular, vencimiento y código de seguridad se capturan en el formulario protegido de Mercado Pago. DulceGestión nunca recibe ni guarda el número completo ni el CVV. Guardar la tarjeta no autoriza un cobro.',
+                    style: V5Typography.caption.copyWith(color: secondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Material(
+                    color: OrderColors.surface(context),
+                    borderRadius: BorderRadius.circular(14),
+                    child: CheckboxListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: V5Colors.burgundy,
+                      value: consent,
+                      onChanged: busy
+                          ? null
+                          : (v) => setState(() => consent = v == true),
+                      title: Text(
+                        'Guardar tarjeta para futuras compras',
+                        style: V5Typography.body.copyWith(
+                          color: V5Colors.textPrimary(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (message != null) ...[
+                    const SizedBox(height: 10),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message!,
+                        style: V5Typography.caption.copyWith(
+                          color: OrderColors.warning,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  if (resolutionAvailable)
+                    V5PrimaryButton(
+                      label:
+                          busy ? 'Verificando…' : 'Verificar registro anterior',
+                      isLoading: busy,
+                      onPressed: verifyPrevious,
+                    )
+                  else
+                    V5PrimaryButton(
+                      label:
+                          busy ? 'Verificando…' : 'Continuar con Mercado Pago',
+                      isLoading: busy,
+                      onPressed: consent ? () => submit() : null,
+                    ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(LucideIcons.lock, size: 14, color: accent),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Procesamiento seguro con Mercado Pago',
+                          style:
+                              V5Typography.caption.copyWith(color: secondary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }

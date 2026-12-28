@@ -336,11 +336,11 @@ void main() {
       );
       expect(find.text('Guardar tarjeta para futuras compras'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Pago seguro mediante Mercado Pago'),
+        find.text('Procesamiento seguro con Mercado Pago'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Pago seguro mediante Mercado Pago'), findsOneWidget);
+      expect(find.text('Procesamiento seguro con Mercado Pago'), findsOneWidget);
       expect(find.byType(Image), findsNothing);
       expect(tester.takeException(), isNull);
     });
