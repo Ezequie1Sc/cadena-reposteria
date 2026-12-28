@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/shared/widgets/loading/app_skeletons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -103,7 +104,7 @@ class _AddressesScreenState extends ConsumerState<AddressesScreen> {
         onRefresh: () => ref.read(addressesProvider.notifier).refresh(),
         child: async.when(
           skipLoadingOnRefresh: true,
-          loading: () => const OrdersSkeletonList(count: 2, height: 150),
+          loading: () => const AddressListSkeleton(),
           error: (err, _) => AppErrorView(
             message: AppErrorView.describe(err),
             onRetry: () => ref.read(addressesProvider.notifier).refresh(),

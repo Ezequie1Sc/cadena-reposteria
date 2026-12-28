@@ -1,3 +1,4 @@
+import '../shared/widgets/loading/app_skeletons.dart';
 import '../features/auth/presentation/providers/auth_provider.dart';
 import '../features/payments/presentation/providers/saved_cards_provider.dart';
 import '../core/config/app_config.dart';
@@ -41,14 +42,16 @@ class DulceGestionApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      builder: (context, child) => AppConfig.usesSandboxBackend
-          ? Banner(
-              message: 'DEMO',
-              location: BannerLocation.topEnd,
-              color: const Color(0xff6d0d1a),
-              child: child,
-            )
-          : child!,
+      builder: (context, child) => V5ShimmerScope(
+        child: AppConfig.usesSandboxBackend
+            ? Banner(
+                message: 'DEMO',
+                location: BannerLocation.topEnd,
+                color: const Color(0xff6d0d1a),
+                child: child,
+              )
+            : child!,
+      ),
       routerConfig: router,
     );
   }

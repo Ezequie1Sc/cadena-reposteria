@@ -1,3 +1,4 @@
+import 'package:dulcegestion_mobile/shared/widgets/loading/app_skeletons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +22,13 @@ class FavoritesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final favIds = ref.watch(favoritesProvider);
-    final catalog = ref.watch(branchCatalogProvider).valueOrNull ?? const [];
+    final catalogAsync = ref.watch(branchCatalogProvider);
+    final catalog = catalogAsync.valueOrNull ?? const [];
+    // Con favoritos guardados y catálogo aún sin datos: skeleton, nunca el
+    // estado vacío.
+    final waiting = favIds.isNotEmpty &&
+        catalogAsync.valueOrNull == null &&
+        catalogAsync.isLoading;
     final favProducts = catalog.where((p) => favIds.contains(p.id)).toList();
     final categoryNames = {
       for (final c in ref.watch(categoriesProvider).valueOrNull ??
@@ -69,55 +76,61 @@ class FavoritesScreen extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: favProducts.isEmpty
-                ? AppEmptyState(
-                    icon: LucideIcons.heart,
-                    illustrationAsset: AppAssets.chefEmptyFavorites,
-                    title: 'Sin favoritos todavía',
-                    message:
-                        'Marca tus postres preferidos con el corazón para encontrarlos más rápido.',
-                    actionLabel: 'Explorar catálogo',
-                    onAction: () => context.go(AppRoutes.catalog),
-                  )
-                : GridView.builder(
+            child: waiting
+                ? SingleChildScrollView(
                     padding: const EdgeInsets.all(AppSpacing.lg),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: AppSpacing.md,
-                      mainAxisSpacing: AppSpacing.md,
-                      mainAxisExtent: HomeProductCard.extentFor(
-                        (width -
-                                AppSpacing.lg * 2 -
-                                AppSpacing.md * (columns - 1)) /
-                            columns,
-                        scale,
-                      ),
-                    ),
-                    itemCount: favProducts.length,
-                    itemBuilder: (_, idx) {
-                      final product = favProducts[idx];
-                      return HomeProductCard(
-                        key: ValueKey(product.id),
-                        name: product.name,
-                        price: product.price,
-                        imageUrl: product.imageUrl,
-                        isFavorite: true,
-                        heroTag: 'favorites-product-${product.id}',
-                        onTap: () => context.push(
-                          AppRoutes.productDetail(product.id),
-                          extra: 'favorites-product-${product.id}',
+                    child: ProductGridSkeleton(columns: columns),
+                  )
+                : favProducts.isEmpty
+                    ? AppEmptyState(
+                        icon: LucideIcons.heart,
+                        illustrationAsset: AppAssets.chefEmptyFavorites,
+                        title: 'Sin favoritos todavía',
+                        message:
+                            'Marca tus postres preferidos con el corazón para encontrarlos más rápido.',
+                        actionLabel: 'Explorar catálogo',
+                        onAction: () => context.go(AppRoutes.catalog),
+                      )
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          crossAxisSpacing: AppSpacing.md,
+                          mainAxisSpacing: AppSpacing.md,
+                          mainAxisExtent: HomeProductCard.extentFor(
+                            (width -
+                                    AppSpacing.lg * 2 -
+                                    AppSpacing.md * (columns - 1)) /
+                                columns,
+                            scale,
+                          ),
                         ),
-                        onToggleFavorite: () => ref
-                            .read(favoritesProvider.notifier)
-                            .toggle(product.id),
-                        category: categoryNames[product.categoryId],
-                        soldOut: product.stock == 0,
-                        onAddToCart: product.stock > 0
-                            ? () => addWithCartFeedback(context, ref, product)
-                            : null,
-                      );
-                    },
-                  ),
+                        itemCount: favProducts.length,
+                        itemBuilder: (_, idx) {
+                          final product = favProducts[idx];
+                          return HomeProductCard(
+                            key: ValueKey(product.id),
+                            name: product.name,
+                            price: product.price,
+                            imageUrl: product.imageUrl,
+                            isFavorite: true,
+                            heroTag: 'favorites-product-${product.id}',
+                            onTap: () => context.push(
+                              AppRoutes.productDetail(product.id),
+                              extra: 'favorites-product-${product.id}',
+                            ),
+                            onToggleFavorite: () => ref
+                                .read(favoritesProvider.notifier)
+                                .toggle(product.id),
+                            category: categoryNames[product.categoryId],
+                            soldOut: product.stock == 0,
+                            onAddToCart: product.stock > 0
+                                ? () =>
+                                    addWithCartFeedback(context, ref, product)
+                                : null,
+                          );
+                        },
+                      ),
           ),
         ],
       ),

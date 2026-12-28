@@ -57,7 +57,7 @@ class _BranchesScreenState extends ConsumerState<BranchesScreen> {
       body: RefreshIndicator(
         onRefresh: () async => ref.invalidate(branchesProvider),
         child: branchesAsync.when(
-          loading: () => const OrderSkeleton(),
+          loading: () => const BranchListSkeleton(),
           error: (err, _) => AppErrorView(
             message: AppErrorView.describe(err),
             onRetry: () => ref.invalidate(branchesProvider),

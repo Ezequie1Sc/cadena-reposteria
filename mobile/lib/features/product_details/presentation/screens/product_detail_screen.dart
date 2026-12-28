@@ -101,7 +101,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     return Scaffold(
       backgroundColor: panel,
       body: detailAsync.when(
-        loading: () => const Center(child: AppLoadingIndicator()),
+        loading: () => const ProductDetailSkeleton(),
         error: (err, _) => SafeArea(
           child: Column(
             children: [
@@ -319,7 +319,9 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                     Transform.translate(
                       offset: const Offset(0, -overlap),
                       child: _RecommendationsRail(products: recommendations),
-                    ),
+                    )
+                  else if (catalog == null && catalogAsync.isLoading)
+                    const RecommendationsSkeleton(),
                 ],
               ),
             ),

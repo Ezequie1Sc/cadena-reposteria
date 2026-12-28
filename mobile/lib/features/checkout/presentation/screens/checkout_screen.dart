@@ -1,3 +1,4 @@
+import '../../../../shared/widgets/loading/app_skeletons.dart';
 import '../../../payments/domain/services/payment_gateway_adapter.dart';
 import '../../../payments/data/financial_coordinator.dart';
 import '../../../../core/config/app_config.dart';
@@ -760,6 +761,36 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     _AddressSummary(
                       address: selectedAddress,
                       onChange: () => _changeAddress(selectedAddress.id),
+                    )
+                  else if (ref.watch(addressesProvider).valueOrNull == null &&
+                      ref.watch(addressesProvider).isLoading)
+                    const OrderSurface(
+                      key: ValueKey('checkout-address-skeleton'),
+                      padding: EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Row(
+                        children: [
+                          ShimmerBox(
+                            width: 18,
+                            height: 18,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SkeletonLine(width: 80, height: 14),
+                                SizedBox(height: 8),
+                                SkeletonLine(width: double.infinity),
+                                SizedBox(height: 6),
+                                SkeletonLine(width: 150, height: 11),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: 12),
+                          SkeletonLine(width: 54, height: 14),
+                        ],
+                      ),
                     )
                   else
                     OrderSurface(
