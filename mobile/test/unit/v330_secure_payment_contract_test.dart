@@ -119,6 +119,7 @@ class _Bridge extends NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async {
     captures++;
     if (unavailable) throw const CardCaptureUnavailableException();

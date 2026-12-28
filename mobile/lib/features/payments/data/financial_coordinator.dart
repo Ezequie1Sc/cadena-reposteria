@@ -149,7 +149,13 @@ class FinancialCoordinator {
   Future<bool> _threeDsReady() async =>
       (await bridge.getNativeCapabilities())['threeDsSupported'] == true;
 
-  Future<({String token, String brand, CardPaymentType type})?> _capture(
+  Future<
+      ({
+        String token,
+        String brand,
+        CardPaymentType type,
+        String? saveToken,
+      })?> _capture(
     String mode, {
     String? cardId,
     String amount = '',
@@ -193,6 +199,9 @@ class FinancialCoordinator {
       amountLabel: amount,
       sdkCardId: card?.sdkCardId ?? '',
       lastFour: card?.lastFour ?? '',
+      // Guardar al pagar solo se ofrece con la capacidad de cartera vigente;
+      // la opción llega desmarcada y nunca se activa sin el usuario.
+      offerSave: mode == 'new_card_payment' && caps.canEnrollSavedCards,
     );
     check();
     if (result == null) return null;
@@ -213,11 +222,20 @@ class FinancialCoordinator {
         !RegExp('[a-zA-Z]').hasMatch(token)) {
       throw StateError('Datos no verificables');
     }
+    final saveToken = result['saveToken'];
     return (
       token: token,
       brand: brand,
       type: CardPaymentType.values
-          .singleWhere((t) => t.wireValue == result['type'])
+          .singleWhere((t) => t.wireValue == result['type']),
+      saveToken: mode == 'new_card_payment' &&
+              caps.canEnrollSavedCards &&
+              saveToken != null &&
+              saveToken != token &&
+              RegExp(r'^[a-zA-Z0-9]{16,256}$').hasMatch(saveToken) &&
+              RegExp('[a-zA-Z]').hasMatch(saveToken)
+          ? saveToken
+          : null,
     );
   }
 
@@ -504,14 +522,55 @@ class FinancialCoordinator {
             paymentId: response.paymentId,
           );
         }
-        return _recover(
+        final outcome = await _recover(
           entry.copyWith(
             paymentId:
                 (response?.paymentId ?? 0) > 0 ? response!.paymentId : null,
           ),
           amount,
         );
+        final saveToken = capture.saveToken;
+        if (outcome == PaymentOutcome.approved && saveToken != null) {
+          await _saveAfterPayment(saveToken, capture.brand);
+        }
+        return outcome;
       });
+
+  /// Alta opcional elegida en el formulario de pago. Solo ocurre después de
+  /// un pago aprobado y con su propio UUID, contexto y registro previo. Un
+  /// fallo nunca altera el resultado del pago: queda para la recuperación de
+  /// altas con la clave original.
+  Future<void> _saveAfterPayment(String token, String brand) async {
+    try {
+      await _exclusive(null, () async {
+        if (await _enrollment() != null) return;
+        final caps = await gateway.getCapabilities();
+        check();
+        if (!caps.canEnrollSavedCards) return;
+        final context = await _context();
+        final entry = await _record(null, context: context);
+        try {
+          final saved = await gateway.saveTokenizedCard(
+            cardToken: token,
+            idempotencyKey: entry.idempotencyKey,
+            financialContext: context,
+          );
+          check();
+          if (_validCard(saved) && saved.brand.wireId == brand) {
+            await journal.closeConfirmed(entry.idempotencyKey);
+          }
+        } catch (_) {
+          check();
+          await journal.updateStatus(
+            entry.idempotencyKey,
+            status: RecoveryEntryStatus.uncertain,
+          );
+        }
+      });
+    } catch (_) {
+      // El pago ya está aprobado; el alta pendiente se concilia después.
+    }
+  }
 
   /// Revalida con el servidor la intención pendiente de un pedido sin cobrar
   /// ni abrir la captura. Un cierre sin cargo libera la referencia local.

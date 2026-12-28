@@ -276,3 +276,218 @@ class CheckoutAmountRow extends StatelessWidget {
     );
   }
 }
+
+/// Botón de pago que se transforma mientras se procesa la compra.
+///
+/// Reposo: píldora borgoña de ancho completo con el importe. Al procesar, el
+/// texto se desvanece, el botón se contrae hacia el centro hasta una cápsula
+/// gris (≈380 ms) y dentro aparecen dos puntos blancos con efecto gusano. No
+/// muestra texto de estado, spinners ni éxito: el resultado lo presenta la
+/// pantalla de confirmación solo cuando el backend aprueba el pago.
+class MorphingPayButton extends StatefulWidget {
+  const MorphingPayButton({
+    super.key,
+    required this.label,
+    required this.processing,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool processing;
+  final VoidCallback? onPressed;
+
+  static const Duration contractDuration = Duration(milliseconds: 380);
+  static const double height = 54;
+  static const double capsuleWidth = 84;
+  static const Color processingGrey = Color(0xFF9A9A9F);
+
+  @override
+  State<MorphingPayButton> createState() => _MorphingPayButtonState();
+}
+
+class _MorphingPayButtonState extends State<MorphingPayButton>
+    with TickerProviderStateMixin {
+  late final AnimationController _morph = AnimationController(
+    vsync: this,
+    duration: MorphingPayButton.contractDuration,
+    value: widget.processing ? 1 : 0,
+  );
+  late final AnimationController _worm = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _morph.addStatusListener(_syncWorm);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncWorm(_morph.status);
+  }
+
+  @override
+  void didUpdateWidget(MorphingPayButton old) {
+    super.didUpdateWidget(old);
+    if (old.processing == widget.processing) return;
+    if (V5Motion.reduceMotion(context)) {
+      _morph.value = widget.processing ? 1 : 0;
+      _syncWorm(_morph.status);
+    } else if (widget.processing) {
+      _morph.forward();
+    } else {
+      _morph.reverse();
+    }
+  }
+
+  void _syncWorm(AnimationStatus _) {
+    if (!mounted) return;
+    final show = widget.processing && _morph.value >= 0.999;
+    if (show && !V5Motion.reduceMotion(context)) {
+      if (!_worm.isAnimating) _worm.repeat(reverse: true);
+    } else {
+      _worm.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _morph
+      ..removeStatusListener(_syncWorm)
+      ..dispose();
+    _worm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null && !widget.processing;
+    final contract = CurvedAnimation(
+      parent: _morph,
+      curve: const Interval(0.12, 1, curve: Curves.easeInOutCubic),
+      reverseCurve: Curves.easeOutCubic,
+    );
+    final fade = CurvedAnimation(
+      parent: _morph,
+      curve: const Interval(0, 0.35, curve: Curves.easeOut),
+    );
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.processing ? 'Procesando pago' : widget.label,
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final full = constraints.maxWidth;
+          return SizedBox(
+            height: MorphingPayButton.height,
+            width: full,
+            child: AnimatedBuilder(
+              animation: _morph,
+              builder: (context, _) {
+                final t = contract.value;
+                final width = full -
+                    (full - MorphingPayButton.capsuleWidth) * t.clamp(0, 1);
+                final color = Color.lerp(
+                  enabled || widget.processing
+                      ? V5Colors.burgundy
+                      : V5Colors.burgundy.withValues(alpha: 0.65),
+                  MorphingPayButton.processingGrey,
+                  t.clamp(0, 1),
+                )!;
+                final showWorm = widget.processing && _morph.value >= 0.999;
+                return Center(
+                  child: V5Pressable(
+                    enabled: enabled,
+                    child: Material(
+                      color: color,
+                      shape: const StadiumBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('morphing-pay-button'),
+                        onTap: enabled ? widget.onPressed : null,
+                        child: SizedBox(
+                          width: width,
+                          height: MorphingPayButton.height,
+                          child: Center(
+                            child: showWorm
+                                ? _WormDots(animation: _worm)
+                                : Opacity(
+                                    opacity: 1 - fade.value,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                      child: Text(
+                                        widget.label,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.fade,
+                                        style: V5Typography.buttonLabel
+                                            .copyWith(color: V5Colors.white),
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Dos puntos blancos que se persiguen y se estiran (efecto gusano).
+class _WormDots extends StatelessWidget {
+  const _WormDots({required this.animation});
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        key: const ValueKey('morphing-pay-worm'),
+        width: 40,
+        height: 10,
+        child: CustomPaint(painter: _WormPainter(animation)),
+      );
+}
+
+class _WormPainter extends CustomPainter {
+  _WormPainter(this.animation) : super(repaint: animation);
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.height / 2;
+    final travel = size.width - size.height;
+    final p = animation.value;
+    final lead = Curves.easeInOutCubic.transform(p);
+    final tail =
+        Curves.easeInOutCubic.transform(((p - 0.18) / 0.82).clamp(0.0, 1.0));
+    final a = r + travel * (lead < tail ? lead : tail);
+    final b = r + travel * (lead < tail ? tail : lead);
+    final white = Paint()..color = V5Colors.white;
+    canvas
+      ..drawLine(
+        Offset(a, r),
+        Offset(b, r),
+        Paint()
+          ..color = V5Colors.white.withValues(alpha: 0.55)
+          ..strokeWidth = size.height * 0.55
+          ..strokeCap = StrokeCap.round,
+      )
+      ..drawCircle(Offset(r + travel * lead, r), r, white)
+      ..drawCircle(Offset(r + travel * tail, r), r, white);
+  }
+
+  @override
+  bool shouldRepaint(_WormPainter old) => false;
+}

@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ConfigurableGateway implements PaymentGatewayAdapter {
-
   @override
   Future<ThreeDsChallengeResult> requestThreeDsChallenge({
     required int orderId,
@@ -146,10 +145,11 @@ void main() {
     testWidgets('Tarjeta nueva QA sin cartera ni Checkout Pro', (tester) async {
       final gateway = _ConfigurableGateway(
         capabilities: const NativePaymentCapabilities(
-            nativePaymentsEnabled: true,
-            savedCardsEnabled: false,
-            checkoutProAvailable: false,
-            publicKey: 'TEST-pk',),
+          nativePaymentsEnabled: true,
+          savedCardsEnabled: false,
+          checkoutProAvailable: false,
+          publicKey: 'TEST-pk',
+        ),
       );
 
       await tester.pumpWidget(
@@ -351,6 +351,7 @@ class _FakeEnrollBridge extends NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async =>
       {
         'token': 'tokfixture1234567890',

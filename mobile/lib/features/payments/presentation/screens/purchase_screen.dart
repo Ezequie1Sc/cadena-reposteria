@@ -35,6 +35,10 @@ class PurchaseScreen extends ConsumerStatefulWidget {
   final String? attemptId;
   final int? orderId;
 
+  /// Resultado al volver al checkout cuando el usuario cerró el formulario de
+  /// tarjeta sin enviar el pago y el pedido sin pagar quedó cancelado.
+  static const abandonedResult = 'purchase-abandoned';
+
   @override
   ConsumerState<PurchaseScreen> createState() => _PurchaseScreenState();
 }
@@ -68,6 +72,13 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
   /// El intento anterior terminó sin cargo y la referencia se liberó.
   bool previousClosed = false;
   ChallengeAttempt? lastChallenge;
+
+  /// Compra iniciada desde el checkout: mientras se procesa, esta página es
+  /// transparente y el botón de pago del checkout muestra la animación.
+  late bool inline = widget.start;
+
+  /// El usuario cerró el formulario antes de enviar el pago.
+  bool abandoned = false;
 
   bool get current =>
       mounted && owner != null && ref.read(authProvider).profile?.id == owner;
@@ -257,6 +268,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           launchMode: allowWrite ? 'write' : 'check',
         );
         if (!current) return;
+        if (outcome == PaymentOutcome.cancelled &&
+            allowWrite &&
+            await _releaseAbandoned(op, tracking, coordinator)) {
+          return;
+        }
+        if (!current) return;
         ref.invalidate(activeOrdersProvider);
         ref.invalidate(orderTrackingProvider(id));
         if (outcome == PaymentOutcome.approved) {
@@ -307,7 +324,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           }
           notice = switch (outcome) {
             PaymentOutcome.cancelled =>
-              'Captura cancelada o no disponible. No se envió el pago.',
+              'Cerraste el formulario de tarjeta. No se envió el pago ni se realizó ningún cargo.',
             PaymentOutcome.ready =>
               'Verifica el pedido antes de continuar al pago.',
             PaymentOutcome.challengePending =>
@@ -539,10 +556,18 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
           ? 'No se pudo confirmar la operación. Consulta el estado antes de volver a pagar.'
           : 'No se pudo continuar. Vuelve a consultar tu compra.';
     } finally {
-      if (current) {
+      if (mounted && current && abandoned) {
+        busy = false;
+        if (context.canPop()) {
+          context.pop(PurchaseScreen.abandonedResult);
+        } else {
+          context.go(AppRoutes.checkout);
+        }
+      } else if (current) {
         setState(() {
           busy = false;
           writing = false;
+          inline = false;
           if (state == FinancialState.checking) {
             state = FinancialState.unconfirmed;
           }
@@ -559,6 +584,45 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
         }
       }
     }
+  }
+
+  /// Formulario cerrado antes de enviar el pago: no existe intento de cobro
+  /// (la captura precede al registro y al POST). Si el pedido sigue sin pago,
+  /// se cancela con el contrato existente para liberar la reserva y el
+  /// usuario vuelve al checkout con su carrito. El pedido cancelado se
+  /// conserva en el historial del servidor. Ante cualquier duda (intento
+  /// registrado, pago distinto de SIN_PAGO o fallo al cancelar) no se toca
+  /// nada y se muestra el estado para consultarlo.
+  Future<bool> _releaseAbandoned(
+    PurchaseReference op,
+    OrderTracking tracking,
+    FinancialCoordinator coordinator,
+  ) async {
+    final id = op.order!;
+    if (tracking.paymentStatus != 'SIN_PAGO' ||
+        !tracking.canCustomerCancel ||
+        await coordinator.journal.findPendingForOrder(id) != null) {
+      return false;
+    }
+    if (!current) return false;
+    try {
+      await ref.read(ordersRepositoryProvider).cancelOrder(id);
+    } catch (_) {
+      return false;
+    }
+    if (!current) return false;
+    await ref
+        .read(purchaseJournalProvider(owner!))
+        .remove(attemptId: op.attemptId, orderId: id);
+    ref.invalidate(activeOrdersProvider);
+    ref.invalidate(orderTrackingProvider(id));
+    PaymentDiagnostics.logEvent(
+      'native_form_abandoned',
+      orderId: id,
+      financialStatus: 'order_cancelled',
+    );
+    abandoned = true;
+    return true;
   }
 
   String _challengeNotice(ChallengeAttempt? previous, bool available) {
@@ -747,6 +811,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (inline || abandoned) {
+      // Sin pantalla intermedia: el checkout sigue visible con su botón
+      // animado. Se bloquean toques y el gesto atrás mientras se procesa.
+      return const PopScope(
+        canPop: false,
+        child: AbsorbPointer(child: SizedBox.expand()),
+      );
+    }
     final isApproved = state == FinancialState.approved;
     final cs = Theme.of(context).colorScheme;
 
@@ -796,7 +868,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
 
     final actions = <Widget>[
       if (AppConfig.usesSandboxBackend)
-        const StagingEnvironmentBanner(isFinancialFlow: true),
+        const StagingEnvironmentBanner(isFinancialFlow: true, compact: true),
     ];
     if (busy && writing) {
       actions.add(
@@ -903,6 +975,19 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen>
               child: const Text('Continuar'),
             ),
           );
+          if (purchase?.order != null &&
+              latestTracking?.canCustomerCancel == true &&
+              latestTracking?.paymentStatus == 'SIN_PAGO') {
+            actions.add(
+              OutlinedButton(
+                onPressed: cancelling ? null : cancelPurchase,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                ),
+                child: Text(cancelling ? 'Cancelando...' : 'Cancelar compra'),
+              ),
+            );
+          }
         } else if (attempt?.canOpen == true &&
             (state == FinancialState.pending ||
                 state == FinancialState.unconfirmed ||

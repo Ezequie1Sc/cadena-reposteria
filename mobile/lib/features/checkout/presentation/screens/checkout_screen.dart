@@ -13,6 +13,7 @@ import '../../../branches/domain/entities/branch.dart';
 import '../../../orders/presentation/widgets/orders_ui.dart';
 import '../../../payments/presentation/widgets/animated_card_preview.dart';
 import '../widgets/checkout_v5_widgets.dart';
+import '../../../payments/presentation/screens/purchase_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -386,16 +387,35 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         await journal.save(reference);
       }
       if (!mounted || ref.read(authProvider).profile?.id != account) return;
-      context.go(
-        AppRoutes.purchase,
-        extra: PurchaseRouteArgs(
-          attemptId: reference.attemptId,
-          // Sin pedido confirmado, continuar con la misma referencia es
-          // idempotente (misma llave de confirmación): se reanuda la compra.
-          // Con pedido, solo se consulta la operación pendiente.
-          start: previous == null || previous.order == null,
-        ),
+      final start = previous == null || previous.order == null;
+      final args = PurchaseRouteArgs(
+        attemptId: reference.attemptId,
+        // Sin pedido confirmado, continuar con la misma referencia es
+        // idempotente (misma llave de confirmación): se reanuda la compra.
+        // Con pedido, solo se consulta la operación pendiente.
+        start: start,
       );
+      if (!start) {
+        context.go(AppRoutes.purchase, extra: args);
+        return;
+      }
+      // La compra se procesa sobre esta pantalla: el botón conserva su
+      // animación hasta el resultado. Si el usuario cierra el formulario sin
+      // enviar el pago, vuelve aquí con el carrito intacto.
+      final result = await context.push<Object?>(
+        AppRoutes.purchase,
+        extra: args,
+      );
+      if (!mounted || ref.read(authProvider).profile?.id != account) return;
+      if (result == PurchaseScreen.abandonedResult) {
+        AppToast.info(
+          context,
+          'Pago cancelado',
+          'No se realizó ningún cargo. Tu carrito sigue listo.',
+        );
+        setState(() => _confirming = false);
+        await _fetchQuotation();
+      }
     } catch (_) {
       if (mounted) {
         AppToast.error(
@@ -569,9 +589,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           label: 'Continuar',
           onPressed: _paymentReady ? () => _goTo(2) : null,
         ),
-      _ => V5PrimaryButton(
-          label: 'Confirmar y pagar',
-          isLoading: _confirming,
+      _ => MorphingPayButton(
+          label: 'Pagar ${quote!.total.format()}',
+          processing: _confirming,
           onPressed: !_confirming && !_loadingQuote && _paymentReady
               ? _confirmOrder
               : null,

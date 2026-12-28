@@ -46,6 +46,7 @@ class _Capture extends NativePaymentBridge {
     String amountLabel = '',
     String sdkCardId = '',
     String lastFour = '',
+    bool offerSave = false,
   }) async =>
       {
         'token': 'syntheticPaymentFixture',
@@ -194,7 +195,8 @@ void main() {
         ),
       );
       when(() => gateway.getFinancialContext()).thenAnswer(
-          (_) async => FinancialContextResponse(contexto: 'a' * 64),);
+        (_) async => FinancialContextResponse(contexto: 'a' * 64),
+      );
       when(() => gateway.listSavedCards()).thenAnswer((_) async => [card]);
       final ledger = FinancialRecoveryJournal(
         storage,

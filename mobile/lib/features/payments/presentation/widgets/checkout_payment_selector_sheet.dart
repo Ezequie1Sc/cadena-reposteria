@@ -171,9 +171,9 @@ class _CheckoutPaymentSelectorSheetState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          StagingEnvironmentBanner(
+          const StagingEnvironmentBanner(
             isFinancialFlow: true,
-            compact: widget.embedded,
+            compact: true,
           ),
           const SizedBox(height: 8),
           if (!caps.canPayWithNativeCard || caps.canEnrollSavedCards) ...[
