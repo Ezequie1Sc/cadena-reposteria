@@ -11,6 +11,7 @@ import '../../../../shared/widgets/dialogs/app_dialogs.dart';
 import '../../data/delivery_location.dart';
 import '../../domain/entities/delivery_point.dart';
 import '../../domain/entities/geo_address.dart';
+import 'address_form_screen.dart' show deliveryMapAndroidView, openFreeMapStyle;
 
 typedef AddressMatch = ({String label, DeliveryPoint point});
 
@@ -269,7 +270,6 @@ class _DeliveryMapState extends State<DeliveryMap> {
   @override
   Widget build(BuildContext context) {
     final initial = widget.initial;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final reduce = V5Motion.reduceMotion(context);
     final canConfirm = loaded && !moving && selected != null;
     final radius = _accuracyRadiusPixels();
@@ -298,8 +298,8 @@ class _DeliveryMapState extends State<DeliveryMap> {
                       Positioned.fill(
                         child: MapLibreMap(
                           key: ValueKey(generation),
-                          styleString:
-                              'https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}',
+                          androidView: deliveryMapAndroidView,
+                          styleString: openFreeMapStyle(context),
                           initialCameraPosition: CameraPosition(
                             target: initial == null
                                 ? const LatLng(19.8, -90.3)

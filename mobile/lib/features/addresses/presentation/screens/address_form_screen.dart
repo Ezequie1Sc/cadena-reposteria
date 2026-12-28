@@ -61,6 +61,8 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   bool _noNumber = false;
   bool _saving = false;
   bool _locating = false;
+  bool _justLocated = false;
+  Timer? _locatedTimer;
   bool _searching = false;
   bool _applying = false;
 
@@ -145,6 +147,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
 
   @override
   void dispose() {
+    _locatedTimer?.cancel();
     if (_locating) {
       unawaited(DeliveryLocation.cancel().catchError((Object _) {}));
     }
@@ -202,6 +205,7 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     try {
       final result = await DeliveryLocation.locate();
       if (!mounted) return;
+      _showLocated();
       setState(() {
         _point = result.point;
         _approximate = result.approximate;
@@ -237,6 +241,15 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
     } finally {
       if (mounted) setState(() => _locating = false);
     }
+  }
+
+  /// Check verde temporal «Ubicación obtenida» (solo presentación).
+  void _showLocated() {
+    _locatedTimer?.cancel();
+    setState(() => _justLocated = true);
+    _locatedTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted) setState(() => _justLocated = false);
+    });
   }
 
   Future<void> _openLocationSettings(String reason) async {
@@ -448,31 +461,21 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                 V5Spacing.xxl + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
-                _LocateButton(
-                  locating: _locating,
-                  onPressed: _busy ? null : _useLocation,
-                ),
-                const SizedBox(height: V5Spacing.md),
-                _SearchBox(
-                  controller: _searchCtrl,
-                  searching: _searching,
-                  onSubmit: _busy ? null : _searchAddress,
-                ),
-                const SizedBox(height: V5Spacing.md),
-                _MapPreview(
+                _LocationCard(
                   point: _point,
+                  headline: _detected?.headline,
+                  searchController: _searchCtrl,
+                  searching: _searching,
+                  locating: _locating,
+                  justLocated: _justLocated,
+                  onSearch: _busy ? null : _searchAddress,
+                  onLocate: _busy ? null : _useLocation,
                   onAdjust: _busy ? null : _chooseMap,
                 ),
                 _LocationStatus(
                   problem: _locationProblem,
                   notice: _locationNotice,
-                  detected: _point != null && _locationProblem == null
-                      ? (_approximate && !_confirmedOnMap
-                          ? null
-                          : _confirmedOnMap
-                              ? 'Ubicación confirmada'
-                              : 'Ubicación detectada')
-                      : null,
+                  detected: null,
                   onSettings: _openLocationSettings,
                 ),
                 if (missing.isNotEmpty) ...[
@@ -697,52 +700,483 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
   }
 }
 
-class _LocateButton extends StatelessWidget {
-  const _LocateButton({required this.locating, required this.onPressed});
+/// Estilo cartográfico gratuito de OpenFreeMap con calles, nombres y
+/// edificios. (Positron es casi blanco a zoom de calle.)
+String openFreeMapStyle(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? 'https://tiles.openfreemap.org/styles/dark'
+        : 'https://tiles.openfreemap.org/styles/liberty';
+
+/// En Android el mapa debe dibujarse en un TextureView: la superficie
+/// predeterminada (SurfaceView) no admite el recorte redondeado, las
+/// transiciones ni los controles superpuestos y se veía en blanco.
+const deliveryMapAndroidView =
+    AndroidMapView(surface: AndroidMapSurface.textureView);
+
+/// Mapa integrado del formulario: buscador y «Usar mi ubicación» flotan
+/// sobre la cartografía; debajo, el punto de entrega con «Ajustar».
+class _LocationCard extends StatefulWidget {
+  const _LocationCard({
+    required this.point,
+    required this.headline,
+    required this.searchController,
+    required this.searching,
+    required this.locating,
+    required this.justLocated,
+    required this.onSearch,
+    required this.onLocate,
+    required this.onAdjust,
+  });
+
+  final DeliveryPoint? point;
+  final String? headline;
+  final TextEditingController searchController;
+  final bool searching;
   final bool locating;
-  final VoidCallback? onPressed;
+  final bool justLocated;
+  final VoidCallback? onSearch;
+  final VoidCallback? onLocate;
+  final VoidCallback? onAdjust;
+
+  @override
+  State<_LocationCard> createState() => _LocationCardState();
+}
+
+class _LocationCardState extends State<_LocationCard> {
+  static const _fallback = LatLng(20.17, -90.13);
+  static bool get _live =>
+      !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST');
+
+  MapLibreMapController? _controller;
+  Timer? _watchdog;
+  bool _loaded = false;
+  bool _failed = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+  }
+
+  void _watch() {
+    _watchdog?.cancel();
+    if (!_live) return;
+    _watchdog = Timer(const Duration(seconds: 15), () {
+      if (mounted && !_loaded) setState(() => _failed = true);
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      _generation++;
+      _failed = false;
+      _loaded = false;
+      _controller = null;
+    });
+    _watch();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LocationCard old) {
+    super.didUpdateWidget(old);
+    final p = widget.point;
+    if (p != null &&
+        (old.point?.latitude != p.latitude ||
+            old.point?.longitude != p.longitude)) {
+      unawaited(
+        _controller?.animateCamera(
+          CameraUpdate.newLatLngZoom(LatLng(p.latitude, p.longitude), 17),
+          duration: V5Motion.reduceMotion(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 900),
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _watchdog?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return V5Pressable(
-      enabled: onPressed != null,
-      child: SizedBox(
-        height: 54,
-        child: FilledButton(
-          onPressed: onPressed,
-          style: FilledButton.styleFrom(
-            backgroundColor: V5Colors.burgundy,
-            foregroundColor: Colors.white,
-            disabledBackgroundColor: V5Colors.burgundy.withValues(alpha: 0.7),
-            disabledForegroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+    final p = widget.point;
+    final accent = OrderColors.accent(context);
+    final shadow = [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: 0.12),
+        blurRadius: 12,
+        offset: const Offset(0, 4),
+      ),
+    ];
+
+    Widget map;
+    if (!_live) {
+      map = const ColoredBox(color: Color(0xFFE8EDE6));
+    } else if (_failed) {
+      map = ColoredBox(
+        color: const Color(0xFFF1ECE4),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.mapPinOff, color: accent),
+              const SizedBox(height: 4),
+              Text(
+                'No pudimos cargar el mapa',
+                style: V5Typography.caption.copyWith(
+                  color: V5Colors.lightTextSecondary,
+                ),
+              ),
+              TextButton(onPressed: _retry, child: const Text('Reintentar')),
+            ],
+          ),
+        ),
+      );
+    } else {
+      map = Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: MapLibreMap(
+              key: ValueKey(_generation),
+              androidView: deliveryMapAndroidView,
+              styleString: openFreeMapStyle(context),
+              initialCameraPosition: CameraPosition(
+                target: p == null ? _fallback : LatLng(p.latitude, p.longitude),
+                zoom: p == null ? 12.5 : 17,
+              ),
+              compassEnabled: false,
+              rotateGesturesEnabled: false,
+              scrollGesturesEnabled: false,
+              tiltGesturesEnabled: false,
+              zoomGesturesEnabled: false,
+              doubleClickZoomEnabled: false,
+              onMapCreated: (c) => _controller = c,
+              onStyleLoadedCallback: () {
+                _watchdog?.cancel();
+                if (mounted) setState(() => _loaded = true);
+              },
             ),
           ),
-          child: AnimatedSwitcher(
-            duration: V5Motion.resolve(context, V5Motion.fast),
-            child: locating
-                ? const Row(
-                    key: ValueKey('locating'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _Pulse(),
-                      SizedBox(width: 10),
-                      Text('Buscando ubicación…'),
-                    ],
-                  )
-                : const Row(
-                    key: ValueKey('idle'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(LucideIcons.locateFixed, size: 18),
-                      SizedBox(width: 8),
-                      Text(
-                        'Usar mi ubicación',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ],
+          // Estado de carga mientras llegan el estilo y los tiles.
+          IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _loaded ? 0 : 1,
+              duration: V5Motion.resolve(context, V5Motion.medium),
+              child: const ColoredBox(
+                color: Color(0xFFF1ECE4),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: V5Colors.burgundy,
+                    ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: OrderColors.surface(context),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: SizedBox(
+              height: 250,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned.fill(child: map),
+                  if (p != null)
+                    IgnorePointer(
+                      child: _DropPin(
+                        key: ValueKey('${p.latitude},${p.longitude}'),
+                      ),
+                    )
+                  else
+                    const IgnorePointer(child: _DropPin(animate: false)),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    right: 12,
+                    child: _FloatingSearch(
+                      controller: widget.searchController,
+                      searching: widget.searching,
+                      onSubmit: widget.onSearch,
+                      shadow: shadow,
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 14,
+                    child: _LocateCapsule(
+                      locating: widget.locating,
+                      done: widget.justLocated,
+                      onPressed: widget.onLocate,
+                      shadow: shadow,
+                    ),
+                  ),
+                  if (_live)
+                    const Positioned(
+                      right: 8,
+                      bottom: 4,
+                      child: IgnorePointer(
+                        child: Text(
+                          '© OpenFreeMap © OpenStreetMap',
+                          style: TextStyle(
+                            fontSize: 8.5,
+                            color: Color(0xFF6B6B6B),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          InkWell(
+            borderRadius:
+                const BorderRadius.vertical(bottom: Radius.circular(20)),
+            onTap: widget.onAdjust,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+              child: Row(
+                children: [
+                  Icon(LucideIcons.mapPin, size: 18, color: accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Punto de entrega',
+                          style: V5Typography.body.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: V5Colors.textPrimary(context),
+                          ),
+                        ),
+                        Text(
+                          widget.headline ??
+                              (p == null
+                                  ? 'Ubicación de tu domicilio'
+                                  : 'Punto seleccionado en el mapa'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: V5Typography.caption.copyWith(
+                            color: V5Colors.textSecondary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    'Ajustar',
+                    style: V5Typography.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Marcador central: cae y rebota levemente cuando cambia el punto.
+class _DropPin extends StatelessWidget {
+  const _DropPin({super.key, this.animate = true});
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) {
+    const pin = FractionalTranslation(
+      translation: Offset(0, -0.45),
+      child: Icon(Icons.location_on, size: 46, color: V5Colors.burgundy),
+    );
+    if (!animate || V5Motion.reduceMotion(context)) return pin;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutBack,
+      builder: (_, t, child) => Transform.translate(
+        offset: Offset(0, -26 * (1 - t)),
+        child: Opacity(opacity: t.clamp(0, 1), child: child),
+      ),
+      child: pin,
+    );
+  }
+}
+
+class _FloatingSearch extends StatelessWidget {
+  const _FloatingSearch({
+    required this.controller,
+    required this.searching,
+    required this.onSubmit,
+    required this.shadow,
+  });
+  final TextEditingController controller;
+  final bool searching;
+  final VoidCallback? onSubmit;
+  final List<BoxShadow> shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: shadow,
+      ),
+      child: TextField(
+        controller: controller,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => onSubmit?.call(),
+        style: V5Typography.body.copyWith(color: V5Colors.lightTextPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'Buscar dirección',
+          hintStyle: V5Typography.body.copyWith(color: V5Colors.lightTextMuted),
+          prefixIcon: const Icon(
+            LucideIcons.search,
+            size: 18,
+            color: V5Colors.lightTextSecondary,
+          ),
+          suffixIcon: searching
+              ? const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : IconButton(
+                  tooltip: 'Buscar domicilio escrito',
+                  onPressed: onSubmit,
+                  icon: const Icon(
+                    LucideIcons.arrowRight,
+                    size: 18,
+                    color: V5Colors.burgundy,
+                  ),
+                ),
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+        ),
+      ),
+    );
+  }
+}
+
+class _LocateCapsule extends StatelessWidget {
+  const _LocateCapsule({
+    required this.locating,
+    required this.done,
+    required this.onPressed,
+    required this.shadow,
+  });
+  final bool locating;
+  final bool done;
+  final VoidCallback? onPressed;
+  final List<BoxShadow> shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget content;
+    if (done && !locating) {
+      content = const Row(
+        key: ValueKey('done'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.circleCheck, size: 17, color: OrderColors.success),
+          SizedBox(width: 8),
+          Text(
+            'Ubicación obtenida',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: OrderColors.success,
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Row(
+        key: ValueKey(locating),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (locating)
+            const _Pulse(color: V5Colors.burgundy)
+          else
+            const Icon(
+              LucideIcons.locateFixed,
+              size: 17,
+              color: V5Colors.burgundy,
+            ),
+          const SizedBox(width: 8),
+          Text(
+            locating ? 'Buscando ubicación…' : 'Usar mi ubicación',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: V5Colors.burgundy,
+            ),
+          ),
+        ],
+      );
+    }
+    return V5Pressable(
+      enabled: onPressed != null,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: shadow,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: onPressed,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+              child: AnimatedSwitcher(
+                duration: V5Motion.resolve(context, V5Motion.fast),
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: ScaleTransition(
+                    scale: Tween(begin: 0.92, end: 1.0).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: content,
+              ),
+            ),
           ),
         ),
       ),
@@ -752,7 +1186,8 @@ class _LocateButton extends StatelessWidget {
 
 /// Indicador de búsqueda GPS: un anillo que se expande con suavidad.
 class _Pulse extends StatefulWidget {
-  const _Pulse();
+  const _Pulse({this.color = Colors.white});
+  final Color color;
   @override
   State<_Pulse> createState() => _PulseState();
 }
@@ -793,7 +1228,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: Colors.white.withValues(alpha: 1 - _c.value),
+                    color: widget.color.withValues(alpha: 1 - _c.value),
                     width: 1.5,
                   ),
                 ),
@@ -801,191 +1236,9 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
               Container(
                 width: 7,
                 height: 7,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
-class _SearchBox extends StatelessWidget {
-  const _SearchBox({
-    required this.controller,
-    required this.searching,
-    required this.onSubmit,
-  });
-  final TextEditingController controller;
-  final bool searching;
-  final VoidCallback? onSubmit;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: OrderColors.surface(context),
-      borderRadius: BorderRadius.circular(16),
-      child: TextField(
-        controller: controller,
-        textInputAction: TextInputAction.search,
-        onSubmitted: (_) => onSubmit?.call(),
-        style: V5Typography.body.copyWith(color: V5Colors.textPrimary(context)),
-        decoration: InputDecoration(
-          hintText: 'Buscar domicilio',
-          hintStyle: V5Typography.body.copyWith(
-            color: V5Colors.textMuted(context),
-          ),
-          prefixIcon: Icon(
-            LucideIcons.search,
-            size: 18,
-            color: V5Colors.textSecondary(context),
-          ),
-          suffixIcon: searching
-              ? const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              : IconButton(
-                  tooltip: 'Buscar domicilio escrito',
-                  onPressed: onSubmit,
-                  icon: Icon(
-                    LucideIcons.arrowRight,
-                    size: 18,
-                    color: OrderColors.accent(context),
-                  ),
-                ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
-          ),
-          filled: true,
-          fillColor: OrderColors.surface(context),
-          contentPadding: const EdgeInsets.symmetric(vertical: 14),
-        ),
-      ),
-    );
-  }
-}
-
-/// Vista previa compacta del punto. Usa MapLibre en el dispositivo y una
-/// representación esquemática en pruebas (sin vistas de plataforma).
-class _MapPreview extends StatelessWidget {
-  const _MapPreview({required this.point, required this.onAdjust});
-  final DeliveryPoint? point;
-  final VoidCallback? onAdjust;
-
-  static bool get _live =>
-      !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST');
-
-  @override
-  Widget build(BuildContext context) {
-    final p = point;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Material(
-        color: OrderColors.surface(context),
-        child: InkWell(
-          onTap: onAdjust,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 150,
-                child: AnimatedSwitcher(
-                  duration: V5Motion.resolve(context, V5Motion.medium),
-                  child: p == null
-                      ? const _EmptyPreview(key: ValueKey('empty'))
-                      : Stack(
-                          key: ValueKey('${p.latitude},${p.longitude}'),
-                          alignment: Alignment.center,
-                          children: [
-                            Positioned.fill(
-                              child: _live
-                                  ? IgnorePointer(
-                                      child: MapLibreMap(
-                                        styleString:
-                                            'https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}',
-                                        initialCameraPosition: CameraPosition(
-                                          target:
-                                              LatLng(p.latitude, p.longitude),
-                                          zoom: 16.5,
-                                        ),
-                                        compassEnabled: false,
-                                        rotateGesturesEnabled: false,
-                                        scrollGesturesEnabled: false,
-                                        tiltGesturesEnabled: false,
-                                        zoomGesturesEnabled: false,
-                                      ),
-                                    )
-                                  : const ColoredBox(color: Color(0xFFE8EDE6)),
-                            ),
-                            const FractionalTranslation(
-                              translation: Offset(0, -0.4),
-                              child: Icon(
-                                Icons.location_on,
-                                size: 40,
-                                color: V5Colors.burgundy,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      LucideIcons.move,
-                      size: 15,
-                      color: OrderColors.accent(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      p == null ? 'Elegir en el mapa' : 'Ajustar ubicación',
-                      style: V5Typography.body.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: V5Colors.textPrimary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyPreview extends StatelessWidget {
-  const _EmptyPreview({super.key});
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: V5Colors.burgundy.withValues(alpha: 0.05),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                LucideIcons.mapPinned,
-                size: 30,
-                color: OrderColors.accent(context).withValues(alpha: 0.75),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Aún no hay un punto de entrega',
-                style: V5Typography.caption.copyWith(
-                  color: V5Colors.textSecondary(context),
+                  color: widget.color,
                 ),
               ),
             ],

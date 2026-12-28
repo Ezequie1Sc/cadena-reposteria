@@ -243,7 +243,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Ajustar ubicación'), findsOneWidget);
+    expect(find.text('Ajustar'), findsOneWidget);
     expect(find.text('Coordenadas del punto de entrega'), findsNothing);
   });
 }

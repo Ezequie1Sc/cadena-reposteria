@@ -266,7 +266,10 @@ void main() {
       expect(find.text('24800'), findsOneWidget);
       expect(find.text('Barrio de San Francisco'), findsOneWidget);
       expect(find.text('Centro'), findsNothing);
-      expect(find.text('Ubicación detectada'), findsOneWidget);
+      expect(find.text('Ubicación obtenida'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Ubicación obtenida'), findsNothing);
       // Sin número exterior detectado: se pide, no se inventa.
       expect(find.textContaining('número exterior'), findsWidgets);
     });
