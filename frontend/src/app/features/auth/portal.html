@@ -1,0 +1,157 @@
+<main class="login-shell">
+  <div class="login-card" [class.activating]="activation()">
+    <aside class="welcome-panel">
+      <div class="wordmark">
+        <img
+          src="/dulcegestion-identidad/dulcegestion-logo.svg"
+          alt="DulceGestión"
+          width="150"
+          height="38"
+        />
+      </div>
+
+      <div class="welcome-content">
+        <div class="illustration" aria-hidden="true">
+          <svg viewBox="0 0 400 310" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- Arco decorativo -->
+
+            <path d="M92 263V120C92 60 140 20 200 20C260 20 308 60 308 120V263" fill="#574238" />
+
+            <path
+              d="M110 263V120C110 70 150 38 200 38C250 38 290 70 290 120V263"
+              stroke="#A58A73"
+              stroke-width="1.5"
+            />
+
+            <!-- Elementos decorativos -->
+
+            <circle cx="70" cy="105" r="4" fill="#D6BEA5" />
+            <circle cx="330" cy="155" r="3" fill="#D6BEA5" />
+            <circle cx="270" cy="65" r="3" fill="#D6BEA5" />
+
+            <path
+              d="M65 155V173M56 164H74"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <path
+              d="M326 87V109M315 98H337"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <!-- Hojas -->
+
+            <path d="M105 264C55 255 37 225 43 192C80 195 108 225 105 264Z" fill="#A58A73" />
+
+            <path d="M295 264C345 255 363 225 357 192C320 195 292 225 295 264Z" fill="#A58A73" />
+
+            <path
+              d="M103 264C83 239 69 220 54 207M297 264C317 239 331 220 346 207"
+              stroke="#E4D3BE"
+              stroke-width="1.5"
+            />
+
+            <!-- Base del pastel -->
+
+            <rect x="117" y="247" width="166" height="10" rx="5" fill="#EADCC9" />
+
+            <path d="M185 257H215V276H185V257Z" fill="#D6BEA5" />
+
+            <rect x="155" y="275" width="90" height="8" rx="4" fill="#EADCC9" />
+
+            <!-- Primer nivel -->
+
+            <rect x="128" y="182" width="144" height="65" rx="10" fill="#D6BEA5" />
+
+            <path
+              d="M128 199C144 211 153 187 170 201C186 215 199 189 216 202C232 215 250 191 272 200"
+              stroke="#F5E9DA"
+              stroke-width="8"
+              stroke-linecap="round"
+            />
+
+            <!-- Segundo nivel -->
+
+            <rect x="153" y="131" width="94" height="51" rx="9" fill="#EADCC9" />
+
+            <path
+              d="M153 146C168 157 181 137 199 149C215 161 231 140 247 147"
+              stroke="#F8F0E5"
+              stroke-width="7"
+              stroke-linecap="round"
+            />
+
+            <!-- Decoración superior -->
+
+            <path d="M182 131C182 115 192 110 200 100C208 110 218 115 218 131" fill="#F8F0E5" />
+
+            <circle cx="200" cy="98" r="8" fill="#B77B65" />
+
+            <path
+              d="M200 90C200 81 207 77 213 76"
+              stroke="#D6BEA5"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+
+            <!-- Línea inferior -->
+
+            <path d="M38 284H362" stroke="#A58A73" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </div>
+
+        <div class="welcome-copy">
+          <div [attr.aria-hidden]="activation()">
+            <h2>
+              Una gestión más<br />
+              dulce y sencilla
+            </h2>
+            <p>Tu negocio, en un solo lugar</p>
+          </div>
+          <div [attr.aria-hidden]="!activation()">
+            <h2>
+              Todo comienza<br />
+              aquí
+            </h2>
+            <p>Activa tu acceso a DulceGestión</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <section class="login-main" aria-label="Acceso">
+      <div class="forms" [class.switching]="switching">
+        @if (activation()) {
+          <div class="scene" #scene animate.enter="arriving" animate.leave="leaving">
+            <app-activation />
+          </div>
+        } @else {
+          <div class="scene" #scene animate.enter="arriving" animate.leave="leaving">
+            <app-login />
+          </div>
+        }
+      </div>
+      <footer class="login-footer">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+
+        Acceso exclusivo para personal autorizado.
+      </footer>
+    </section>
+  </div>
+
+  <p class="copyright">© 2026 DulceGestión. Todos los derechos reservados.</p>
+</main>

@@ -10,7 +10,7 @@ import { errorMessage } from '../../../core/http/api';
   selector: 'app-login',
   imports: [RouterLink, NavIcon, ReactiveFormsModule],
   templateUrl: './login.html',
-  styleUrl: './login.css',
+  styleUrl: '../portal-form.css',
 })
 export class LoginPage {
   readonly auth = inject(AuthService);
