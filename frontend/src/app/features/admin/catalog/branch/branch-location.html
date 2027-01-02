@@ -1,0 +1,308 @@
+<section class="dg-section" [formGroup]="form()" aria-labelledby="branch-location-title">
+  <h3 id="branch-location-title">
+    <dg-icon [name]="icons.pin" [size]="18" /> Ubicación <span class="optional">Mapa opcional</span>
+  </h3>
+
+  <div class="map" [class.failed]="mapState() === 'error'">
+    <div class="canvas" #canvas></div>
+    @if (mapState() !== 'ready') {
+      <dg-skeleton
+        class="cover"
+        shape="map"
+        height="var(--map-height)"
+        label="Cargando mapa"
+        [state]="mapState()"
+        errorMessage="No se pudo cargar el mapa. Comprueba tu conexión o escribe las coordenadas."
+        [retryable]="true"
+        (retry)="startMap()"
+      />
+    }
+
+    @if (credit()) {
+      <div class="search" (focusout)="leaveSearch($event)">
+        <div class="search-box">
+          <dg-icon name="search" [size]="17" />
+          <input
+            type="text"
+            #searchInput
+            role="combobox"
+            aria-label="Buscar dirección o lugar"
+            aria-autocomplete="list"
+            aria-controls="branch-places"
+            [attr.aria-expanded]="listOpen()"
+            [attr.aria-activedescendant]="
+              listOpen() && active() >= 0 ? 'branch-place-' + active() : null
+            "
+            autocomplete="off"
+            maxlength="200"
+            placeholder="Busca una calle, colonia o lugar"
+            [disabled]="busy()"
+            [value]="query()"
+            (input)="type($any($event.target).value)"
+            (keydown)="searchKey($event)"
+          />
+          @if (searchState() === 'loading') {
+            <span class="dg-spin" aria-hidden="true"></span>
+          }
+          @if (query()) {
+            <button
+              type="button"
+              aria-label="Borrar búsqueda"
+              [disabled]="busy()"
+              (click)="type(''); searchInput.focus()"
+            >
+              <dg-icon name="close" [size]="16" />
+            </button>
+          }
+        </div>
+        <div class="results" [hidden]="!listOpen()">
+          <ul id="branch-places" role="listbox" aria-label="Lugares encontrados">
+            @for (place of results(); track $index) {
+              <li
+                role="option"
+                [id]="'branch-place-' + $index"
+                [attr.aria-selected]="active() === $index"
+                (mousedown)="$event.preventDefault()"
+                (mousemove)="active.set($index)"
+                (click)="pick(place)"
+              >
+                <dg-icon [name]="icons.pin" [size]="17" />
+                <span
+                  >{{ place.title }}<small>{{ place.detail }}</small></span
+                >
+              </li>
+            }
+          </ul>
+          <div role="status" class="search-note">
+            @switch (searchState()) {
+              @case ('loading') {
+                Buscando…
+              }
+              @case ('error') {
+                {{ searchError() }}
+                <button type="button" class="text" (click)="searchInput.focus(); search()">
+                  Reintentar
+                </button>
+              }
+              @case ('ready') {
+                @if (!results().length) {
+                  Sin resultados. Prueba con la calle y la ciudad.
+                }
+              }
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <button
+      type="button"
+      class="locate"
+      #locateButton
+      [disabled]="busy()"
+      [attr.aria-busy]="locating()"
+      (click)="locate()"
+    >
+      @if (locating()) {
+        <span class="dg-spin" aria-hidden="true"></span> Localizando…
+      } @else {
+        <dg-icon [name]="icons.locate" [size]="17" /> Usar mi ubicación
+      }
+    </button>
+  </div>
+
+  @if (device(); as here) {
+    <div class="status info" role="status">
+      <dg-icon [name]="icons.locate" [size]="20" />
+      <p>
+        <strong>¿La sucursal está donde te encuentras ahora?</strong>
+        Precisión de tu ubicación: {{ precision() }}.
+        @if (here.accuracy > 100) {
+          Es aproximada, tendrás que ajustar el marcador.
+        }
+      </p>
+      <div class="actions">
+        <button type="button" dgButton="secondary" (click)="dismissDevice(); locateButton.focus()">
+          No
+        </button>
+        <button type="button" dgButton (click)="useDevice()">Colocar marcador aquí</button>
+      </div>
+    </div>
+  } @else if (point()) {
+    <div class="status chosen">
+      <dg-icon name="success" [size]="20" />
+      <p role="status">
+        <strong>Ubicación seleccionada</strong>
+        {{ source() || (saved() && !moved() ? 'Ubicación guardada' : 'Coordenadas capturadas') }}.
+        Arrastra el marcador para ajustarla.
+      </p>
+      <div class="actions">
+        @if (mapState() === 'ready') {
+          <button type="button" class="text" (click)="center()">Centrar</button>
+        }
+        @if (moved()) {
+          <button
+            type="button"
+            class="text"
+            [disabled]="busy()"
+            (click)="restore(); locateButton.focus()"
+          >
+            Restaurar
+          </button>
+        }
+        <button
+          type="button"
+          class="text"
+          [disabled]="busy()"
+          (click)="clear(); locateButton.focus()"
+        >
+          Quitar
+        </button>
+      </div>
+    </div>
+  } @else {
+    <div class="status">
+      <dg-icon [name]="icons.pin" [size]="20" />
+      <p role="status">
+        <strong>Sin ubicación seleccionada</strong>
+        {{
+          credit()
+            ? 'Busca la dirección o toca el mapa para colocar el marcador.'
+            : 'Acerca el mapa y toca el punto donde está la sucursal.'
+        }}
+      </p>
+      <div class="actions">
+        @if (mapState() === 'ready') {
+          <button type="button" class="text" [disabled]="busy()" (click)="placeAtCenter()">
+            Marcar el centro
+          </button>
+        }
+        @if (moved()) {
+          <button type="button" class="text" [disabled]="busy()" (click)="restore()">
+            Restaurar
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="notes" aria-live="polite">
+    @if (serverError()) {
+      <p class="bad" tabindex="-1" data-location-error>
+        <dg-icon name="error" [size]="16" /> {{ serverError() }}
+      </p>
+    }
+    @if (locationError()) {
+      <p class="bad"><dg-icon name="error" [size]="16" /> {{ locationError() }}</p>
+    }
+    @if (hint()) {
+      <p><dg-icon name="info" [size]="16" /> {{ hint() }}</p>
+    }
+    @if (incomplete() && mapState() === 'ready') {
+      <p>
+        <dg-icon name="warning" [size]="16" /> Algunas zonas del mapa no se cargaron.
+        <button type="button" class="text" (click)="startMap()">Recargar mapa</button>
+      </p>
+    }
+    @switch (lookup()) {
+      @case ('loading') {
+        <p><span class="dg-spin" aria-hidden="true"></span> Consultando la dirección del punto…</p>
+      }
+      @case ('empty') {
+        <p>
+          <dg-icon name="info" [size]="16" /> No hay una dirección registrada en este punto.
+          Escríbela abajo.
+        </p>
+      }
+      @case ('error') {
+        <p class="bad">
+          <dg-icon name="error" [size]="16" /> {{ lookupError() }} Escribe la dirección abajo.
+          <button type="button" class="text" [disabled]="busy()" (click)="lookUp()">
+            Reintentar
+          </button>
+        </p>
+      }
+      @case ('done') {
+        @if (!suggestion()) {
+          <p>
+            <dg-icon name="info" [size]="16" /> Revisa la dirección y completa el número si hace
+            falta.
+          </p>
+        }
+      }
+    }
+    @if (suggestion()) {
+      <div class="suggestion">
+        <p>
+          <strong>Conservamos la dirección que ya tenías.</strong> El mapa indica:
+          {{ suggestionText() }}
+        </p>
+        <div class="actions">
+          <button
+            type="button"
+            dgButton="secondary"
+            [disabled]="busy()"
+            (click)="acceptSuggestion()"
+          >
+            Usar la del mapa
+          </button>
+          <button type="button" class="text" (click)="suggestion.set(null)">Conservar</button>
+        </div>
+      </div>
+    }
+  </div>
+
+  @if (mapState() === 'error') {
+    <div class="dg-grid coordinates">
+      <dg-field label="Latitud" [messages]="latitudeMessages"
+        ><input dgControl formControlName="latitud" inputmode="decimal" autocomplete="off"
+      /></dg-field>
+      <dg-field label="Longitud" [messages]="longitudeMessages"
+        ><input dgControl formControlName="longitud" inputmode="decimal" autocomplete="off"
+      /></dg-field>
+    </div>
+  }
+
+  <div class="dg-grid address">
+    <dg-field
+      class="dg-wide"
+      label="Dirección"
+      [icon]="icons.pin"
+      [messages]="{ required: 'Ingresa la calle y el número de la sucursal.' }"
+      ><input
+        dgControl
+        formControlName="direccion"
+        placeholder="Ej. Calle 60 núm. 499, Centro"
+        autocomplete="off"
+    /></dg-field>
+    <dg-field
+      label="Ciudad"
+      [icon]="icons.city"
+      [messages]="{ required: 'Ingresa la ciudad de la sucursal.' }"
+      ><input dgControl formControlName="ciudad" placeholder="Ej. Mérida" autocomplete="off"
+    /></dg-field>
+    <dg-field
+      label="Estado o entidad"
+      [icon]="icons.state"
+      [messages]="{ required: 'Ingresa el estado o entidad.' }"
+      ><input dgControl formControlName="estado" placeholder="Ej. Yucatán" autocomplete="off"
+    /></dg-field>
+    <dg-field label="Código postal" [icon]="icons.postal"
+      ><input
+        dgControl
+        formControlName="codigo_postal"
+        placeholder="Ej. 97000"
+        inputmode="text"
+        autocomplete="off"
+    /></dg-field>
+  </div>
+  @if (credit(); as provider) {
+    <p class="credit">
+      Direcciones de <a [href]="provider.url" target="_blank" rel="noopener">{{ provider.name }}</a>
+      con datos de
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+        >OpenStreetMap</a
+      >.
+    </p>
+  }
+</section>

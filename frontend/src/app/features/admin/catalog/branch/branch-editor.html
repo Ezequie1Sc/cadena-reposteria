@@ -1,0 +1,99 @@
+<dg-modal
+  size="xl"
+  icon="store"
+  [heading]="editing() ? 'Editar sucursal' : 'Nueva sucursal'"
+  [description]="
+    editing()
+      ? 'Actualiza los datos y la ubicación del punto de venta.'
+      : 'Registra los datos y la ubicación del punto de venta.'
+  "
+  [busy]="branchForm.busy()"
+  (closed)="closed.emit()"
+>
+  <form
+    id="branch-form"
+    [formGroup]="form"
+    [dgForm]="save"
+    (failed)="fail($event)"
+    #branchForm="dgForm"
+    novalidate
+  >
+    @if (loadState() === 'ready') {
+      @if (notice()) {
+        <div class="branch-notice" tabindex="-1" #alert>
+          <dg-alert tone="negative">{{ notice() }}</dg-alert>
+        </div>
+      }
+      <section class="dg-section" aria-labelledby="branch-general-title">
+        <h3 id="branch-general-title"><dg-icon name="store" [size]="18" /> Información general</h3>
+        <div class="dg-grid branch-general">
+          <dg-field
+            label="Nombre"
+            icon="store"
+            [messages]="{ required: 'Ingresa el nombre de la sucursal.' }"
+            ><input
+              dgControl
+              formControlName="nombre"
+              placeholder="Ej. Sucursal Centro"
+              autocomplete="off"
+          /></dg-field>
+          <dg-field
+            label="Código"
+            [icon]="icons.hash"
+            [messages]="{ required: 'Ingresa el código de la sucursal.' }"
+            ><input
+              dgControl
+              formControlName="codigo"
+              placeholder="Ej. CENTRO-01"
+              autocomplete="off"
+          /></dg-field>
+          <dg-field label="Teléfono" [icon]="icons.phone"
+            ><input
+              dgControl
+              type="tel"
+              formControlName="telefono"
+              placeholder="Ej. 999 000 0000"
+              autocomplete="off"
+          /></dg-field>
+        </div>
+      </section>
+      <dg-branch-location [form]="form" [saved]="savedPoint()" [busy]="branchForm.busy()" />
+    } @else {
+      <div class="branch-loading">
+        <dg-skeleton
+          shape="form"
+          [rows]="4"
+          [height]="loadState() === 'error' ? '220px' : null"
+          label="Cargando sucursal"
+          [state]="loadState()"
+          [errorMessage]="loadError()"
+          [retryable]="true"
+          (retry)="load()"
+        />
+        @if (loadState() === 'loading') {
+          <dg-skeleton shape="map" height="300px" [decorative]="true" />
+          <dg-skeleton shape="form" [rows]="2" [decorative]="true" />
+        }
+      </div>
+    }
+  </form>
+  <div dgActions>
+    <button
+      type="button"
+      dgButton="secondary"
+      [disabled]="branchForm.busy()"
+      (click)="modal().close()"
+    >
+      Cancelar
+    </button>
+    <button
+      type="submit"
+      form="branch-form"
+      dgButton
+      [busy]="branchForm.busy()"
+      [disabled]="loadState() !== 'ready'"
+    >
+      {{ branchForm.busy() ? 'Guardando…' : editing() ? 'Guardar cambios' : 'Crear sucursal' }}
+    </button>
+  </div>
+</dg-modal>

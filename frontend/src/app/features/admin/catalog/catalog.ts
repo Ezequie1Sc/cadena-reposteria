@@ -4,23 +4,18 @@ import { Skeleton } from '../../../shared/components/feedback/feedback';
 import { NavIcon } from '../../../shared/components/icon/icon';
 import {
   Component,
+  ComponentRef,
   DestroyRef,
   ElementRef,
   ViewChild,
+  ViewContainerRef,
   computed,
   effect,
   inject,
   signal,
   untracked,
 } from '@angular/core';
-import {
-  FormsModule,
-  ReactiveFormsModule,
-  FormControl,
-  FormRecord,
-  ValidatorFn,
-  Validators,
-} from '@angular/forms';
+import { FormsModule, ReactiveFormsModule, FormControl, FormRecord } from '@angular/forms';
 import { ProductPhoto } from '../../administration/product-photo';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -28,14 +23,10 @@ import { Api, errorMessage } from '../../../core/http/api';
 import { AuthService } from '../../../core/auth/auth';
 import { DialogService } from '../../../shared/services/dialog';
 import { ToastService } from '../../../shared/services/toast.service';
-import {
-  CatalogName,
-  CatalogRecord,
-  Field,
-  catalogDefinitions,
-  labelFor,
-  Scalar,
-} from './definitions';
+import { CatalogName, CatalogRecord, Field, catalogDefinitions, labelFor } from './definitions';
+import { catalogBody, fieldChecks } from './catalog-form';
+import { BRANCH_EDITOR } from './branch/branch-token';
+import type { BranchEditor } from './branch/branch-editor';
 
 interface CatalogList {
   total: number;
@@ -100,6 +91,9 @@ export class CatalogPage {
   readonly dialogLoading = signal(false);
   readonly dialogError = signal('');
   readonly saving = signal(false);
+  @ViewChild('branchHost', { static: true, read: ViewContainerRef }) branchHost!: ViewContainerRef;
+  private readonly branchForm = inject(BRANCH_EDITOR, { optional: true });
+  private branchEditor?: ComponentRef<BranchEditor>;
   readonly choices = signal<Record<string, Choice[]>>({});
   form = new FormRecord<FormControl<string>>({});
   tomorrowLimit = today();
@@ -136,6 +130,7 @@ export class CatalogPage {
       this.name.set(data['resource'] as CatalogName);
       clearTimeout(this.searchTimer);
       this.close();
+      this.closeBranch();
       this.category.set('');
       this.query.set('');
       this.search.set('');
@@ -253,6 +248,11 @@ export class CatalogPage {
       await this.router.navigateByUrl('/admin/products/new');
       return;
     }
+    if (mode !== 'detail' && this.name() === 'sucursales') {
+      this.close();
+      this.openBranch(row?.id ?? null);
+      return;
+    }
     const request = ++this.detailId;
     this.mode.set(mode);
     this.dialogError.set('');
@@ -274,28 +274,27 @@ export class CatalogPage {
     }
   }
 
+  private openBranch(id: number | null) {
+    this.closeBranch();
+    if (!this.branchForm) return;
+    const editor = this.branchHost.createComponent(this.branchForm);
+    editor.setInput('branchId', id);
+    editor.instance.closed.subscribe(() => this.closeBranch());
+    this.branchEditor = editor;
+  }
+  private closeBranch() {
+    this.branchEditor?.destroy();
+    this.branchEditor = undefined;
+  }
+
   private buildForm(row: CatalogRecord | null) {
     for (const field of this.editable()) {
-      const checks: ValidatorFn[] = [];
-      if (field.required && !(row && field.kind === 'password')) checks.push(Validators.required);
-      if (field.minLength) checks.push(Validators.minLength(field.minLength));
-      if (field.maxLength) checks.push(Validators.maxLength(field.maxLength));
-      if (field.min !== undefined) checks.push(Validators.min(field.min));
-      if (field.max !== undefined) checks.push(Validators.max(field.max));
-      if (field.pattern) checks.push(Validators.pattern(field.pattern));
-      if (field.kind === 'integer') checks.push(Validators.pattern(/^\d+$/));
-      if (field.kind === 'decimal') checks.push(Validators.pattern(/^-?\d+(\.\d+)?$/));
-      if (field.kind === 'email')
-        checks.push(Validators.email, Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/));
-      if (field.kind === 'date')
-        checks.push((c) => (c.value && c.value > today() ? { future: true } : null));
-      if (field.required && field.kind !== 'password')
-        checks.push((c) =>
-          typeof c.value === 'string' && !c.value.trim() ? { required: true } : null,
-        );
       this.form.addControl(
         field.key,
-        new FormControl(String(row?.[field.key] ?? ''), { nonNullable: true, validators: checks }),
+        new FormControl(String(row?.[field.key] ?? ''), {
+          nonNullable: true,
+          validators: fieldChecks(field, !!row),
+        }),
       );
     }
   }
@@ -334,15 +333,7 @@ export class CatalogPage {
     if (this.form.invalid) return;
     const name = this.name(),
       row = this.record(),
-      body: Record<string, Scalar> = {};
-    for (const f of this.editable()) {
-      const c = this.form.controls[f.key];
-      if (c.disabled || (row && !c.dirty)) continue;
-      const value = f.kind === 'password' ? c.value : String(c.value ?? '').trim();
-      if (!value && (!row || f.kind === 'password')) continue;
-      body[f.key] =
-        value === '' ? null : f.kind === 'select' || f.kind === 'integer' ? Number(value) : value;
-    }
+      body = catalogBody(this.editable(), this.form, row);
     if (!Object.keys(body).length) {
       this.dialogError.set('Modifica al menos un campo para guardar.');
       return;

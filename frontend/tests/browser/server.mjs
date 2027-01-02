@@ -2,13 +2,13 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
-export async function frontendServer() {
+export async function frontendServer({ port = 0, config = {} } = {}) {
   const root = resolve(process.env.DG_TEST_BUILD ?? 'dist/dulcegestion-web/browser');
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname === '/config.json') {
-        res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({apiBaseUrl:'/api',reportTimeZone:'UTC'}));
+        res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({apiBaseUrl:'/api',reportTimeZone:'UTC',...config}));
         return;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -53,6 +53,7 @@ export async function frontendServer() {
       const mime = {
         '.html': 'text/html',
         '.js': 'text/javascript',
+        '.mjs': 'text/javascript',
         '.css': 'text/css',
         '.json': 'application/json',
         '.svg': 'image/svg+xml',
@@ -66,7 +67,7 @@ export async function frontendServer() {
       res.writeHead(500).end();
     }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await new Promise((ok) => server.listen(port, '127.0.0.1', ok));
   return {
     url: 'http://127.0.0.1:' + server.address().port,
     close: () => new Promise((ok) => server.close(ok)),
