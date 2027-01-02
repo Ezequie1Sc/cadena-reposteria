@@ -1,5 +1,5 @@
 .branch-general {
-  --columns: 3;
+  --columns: 2;
 }
 .branch-notice {
   margin-bottom: var(--dg-gap);

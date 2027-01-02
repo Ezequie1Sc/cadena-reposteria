@@ -3,10 +3,10 @@
   margin-top: var(--dg-section);
   padding-top: var(--dg-section);
   border-top: 1px solid var(--dg-line);
-  --map-height: clamp(270px, 36dvh, 350px);
+  --map-height: clamp(280px, 38dvh, 370px);
 }
-.optional {
-  margin-left: auto;
+.lead {
+  margin: calc(6px - var(--dg-gap)) 0 var(--dg-gap);
   font: var(--dg-help);
   color: var(--dg-subtle);
 }
@@ -28,6 +28,45 @@
 .cover {
   z-index: 1;
   background: var(--dg-paper);
+}
+/* La punta del marcador señala el centro exacto del mapa. */
+.pin {
+  position: absolute;
+  z-index: 1;
+  inset: 50% auto auto 50%;
+  pointer-events: none;
+}
+.pin svg {
+  position: absolute;
+  left: -20px;
+  bottom: -2px;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 35%));
+  transition: transform 200ms var(--ease-out);
+}
+.pin i {
+  position: absolute;
+  left: -7px;
+  top: -2px;
+  width: 14px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 30%);
+  transition: transform 200ms var(--ease-out);
+}
+.pin path {
+  fill: var(--dg-accent);
+  stroke: var(--dg-paper);
+  stroke-width: 2.5;
+}
+.pin circle {
+  fill: var(--dg-paper);
+}
+.pin.lifted svg {
+  transform: translateY(-12px);
+}
+.pin.lifted i {
+  transform: scale(0.6);
 }
 .search {
   position: absolute;
@@ -229,8 +268,7 @@
 .address {
   --columns: 3;
 }
-.address,
-.coordinates {
+.address {
   margin-top: 18px;
 }
 .credit {
@@ -242,29 +280,6 @@
   text-decoration: underline;
 }
 /* MapLibre crea estos elementos fuera de la plantilla. */
-.canvas ::ng-deep .branch-pin {
-  cursor: grab;
-  border-radius: 10px;
-}
-.canvas ::ng-deep .branch-pin:active {
-  cursor: grabbing;
-}
-.canvas ::ng-deep .branch-pin:focus-visible {
-  outline: 3px solid var(--dg-focus);
-  outline-offset: 2px;
-}
-.canvas ::ng-deep .branch-pin svg {
-  display: block;
-  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 35%));
-}
-.canvas ::ng-deep .branch-pin path {
-  fill: var(--dg-accent);
-  stroke: var(--dg-paper);
-  stroke-width: 2.5;
-}
-.canvas ::ng-deep .branch-pin circle {
-  fill: var(--dg-paper);
-}
 .canvas ::ng-deep .maplibregl-map {
   font: 400 0.75rem/1.5 var(--font-sans);
 }

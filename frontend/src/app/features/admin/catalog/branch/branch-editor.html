@@ -5,7 +5,7 @@
   [description]="
     editing()
       ? 'Actualiza los datos y la ubicación del punto de venta.'
-      : 'Registra los datos y la ubicación del punto de venta.'
+      : 'Escribe los datos del negocio y elige su ubicación. Del resto nos encargamos nosotros.'
   "
   [busy]="branchForm.busy()"
   (closed)="closed.emit()"
@@ -35,16 +35,6 @@
               dgControl
               formControlName="nombre"
               placeholder="Ej. Sucursal Centro"
-              autocomplete="off"
-          /></dg-field>
-          <dg-field
-            label="Código"
-            [icon]="icons.hash"
-            [messages]="{ required: 'Ingresa el código de la sucursal.' }"
-            ><input
-              dgControl
-              formControlName="codigo"
-              placeholder="Ej. CENTRO-01"
               autocomplete="off"
           /></dg-field>
           <dg-field label="Teléfono" [icon]="icons.phone"

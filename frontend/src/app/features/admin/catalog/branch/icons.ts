@@ -2,15 +2,6 @@ import type { LucideIconData } from '@lucide/angular';
 
 // Datos de @lucide/angular 1.75.0 (licencia ISC; phone y map-pin provienen de Feather, MIT).
 // Se guardan aquí para que estos iconos no entren en el paquete inicial.
-export const hashIcon: LucideIconData = {
-  name: 'hash',
-  node: [
-    ['line', { x1: '4', x2: '20', y1: '9', y2: '9' }],
-    ['line', { x1: '4', x2: '20', y1: '15', y2: '15' }],
-    ['line', { x1: '10', x2: '8', y1: '3', y2: '21' }],
-    ['line', { x1: '16', x2: '14', y1: '3', y2: '21' }],
-  ],
-};
 export const phoneIcon: LucideIconData = {
   name: 'phone',
   node: [

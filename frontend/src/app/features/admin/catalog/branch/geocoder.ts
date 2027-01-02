@@ -10,6 +10,8 @@ export interface Place extends Point {
   detail: string;
   /** exact: número o establecimiento. street: punto de la calle. area: ciudad, colonia o estado. */
   precision: 'exact' | 'street' | 'area';
+  /** Ciudad, municipio o estado: su centro no sirve ni como punto de partida. */
+  wide: boolean;
   address: Address;
   /** Calle y colonia, sin número. */
   road: string;
@@ -68,15 +70,22 @@ export class Geocoder {
       : { name: 'Photon', url: 'https://photon.komoot.io/' };
   }
 
-  search(text: string, near: Point, signal: AbortSignal) {
+  /** Busca en todo el país. No depende de dónde esté la persona ni de qué muestre el mapa. */
+  async search(text: string, signal: AbortSignal) {
     const geoapify = this.settings.provider === 'geoapify';
-    return this.request(
+    const places = await this.request(
       geoapify ? 'autocomplete' : 'api/',
       geoapify
-        ? { text, limit: '5', lang: 'es', bias: `proximity:${near.lng},${near.lat}` }
-        : { q: text, limit: '5', lat: String(near.lat), lon: String(near.lng), zoom: '10' },
+        ? { text, limit: '6', lang: 'es', filter: 'countrycode:mx' }
+        : { q: text, limit: '6', bbox: '-118.5,14.3,-86.6,32.8' },
       signal,
     );
+    // Un mismo edificio puede venir varias veces con idéntico texto.
+    const seen = new Set<string>();
+    return places.filter(({ title, detail }) => {
+      const text = title + '|' + detail;
+      return !seen.has(text) && seen.add(text);
+    });
   }
 
   async reverse(point: Point, signal: AbortSignal): Promise<Address | null> {
@@ -132,14 +141,23 @@ function toPlace(feature: Feature): Place | null {
   const street = text('street') || (kind === 'street' ? name : '');
   const number = street && text('housenumber');
   const line = [street, number].filter(Boolean).join(' ');
-  const area = text('district') || text('suburb') || text('locality');
-  const city = text('city') || (kind === 'city' ? name : '');
   const state = text('state') || (kind === 'state' ? name : '');
+  // Los proveedores no siempre informan la localidad. El municipio es el dato oficial más cercano.
+  const city =
+    text('city') ||
+    (kind === 'city' ? name : '') ||
+    text('town') ||
+    text('village') ||
+    text('municipality') ||
+    text('county').replace(/^municipio de /i, '') ||
+    (state === 'Ciudad de México' ? state : '');
+  const area =
+    [text('suburb'), text('district'), text('locality')].find((part) => part && part !== city) ??
+    '';
   const business =
     kind === 'house' || kind === 'building' || kind === 'amenity' || kind === 'other';
   const precision = number || (business && (street || name)) ? 'exact' : street ? 'street' : 'area';
-  const withArea = (road: string) =>
-    road && [road, area !== city ? area : ''].filter(Boolean).join(', ');
+  const withArea = (road: string) => road && [road, area].filter(Boolean).join(', ');
   const title = (number ? line : '') || name || line || area || city || state;
   if (!title) return null;
   const around = [line !== title ? line : '', area, city, state, text('country')];
@@ -148,6 +166,7 @@ function toPlace(feature: Feature): Place | null {
     lng,
     title,
     precision,
+    wide: ['city', 'county', 'state', 'country', 'postcode'].includes(kind),
     detail: [...new Set(around)].filter((part) => part && part !== title).join(', '),
     address: {
       direccion: withArea(line),

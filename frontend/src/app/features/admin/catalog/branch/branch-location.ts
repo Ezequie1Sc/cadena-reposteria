@@ -2,6 +2,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   computed,
   effect,
   inject,
@@ -27,6 +28,7 @@ import {
   Place,
   Point,
   addressKeys,
+  metersBetween,
 } from './geocoder';
 import { cityIcon, locateIcon, pinIcon, postalIcon, stateIcon } from './icons';
 
@@ -35,15 +37,24 @@ const reasons: Record<GeocodingError['kind'], string> = {
   limit: 'El servicio de direcciones recibió demasiadas consultas.',
   provider: 'El servicio de direcciones no respondió.',
 };
+const blank: Address = { direccion: '', ciudad: '', estado: '', codigo_postal: '' };
 const reason = (error: unknown) =>
   error instanceof GeocodingError ? reasons[error.kind] : reasons.provider;
 
-const coordinateMessages = (name: string, limit: number) => {
-  const range = `La ${name} debe estar entre -${limit} y ${limit}.`;
-  return { min: range, max: range, pattern: 'Usa solo números y punto decimal.' };
-};
+/** Diferencia menor que un paso: es el mismo lugar. */
+const together = (a: Point | null, b: Point | null) => !!a && !!b && metersBetween(a, b) < 1;
+const describe = (address: Address | null) =>
+  address
+    ? addressKeys
+        .map((key) => address[key])
+        .filter(Boolean)
+        .join(', ')
+    : '';
 
-/** Edita las coordenadas y la dirección del formulario. Nunca guarda datos por su cuenta. */
+/**
+ * El marcador está fijo en el centro y la persona mueve el mapa. Al confirmar se escriben las
+ * coordenadas y la dirección en el formulario. Nunca guarda datos por su cuenta.
+ */
 @Component({
   selector: 'dg-branch-location',
   imports: [ReactiveFormsModule, Skeleton, NavIcon, DgButton, DgField, DgControl],
@@ -62,13 +73,15 @@ export class BranchLocation {
     state: stateIcon,
     postal: postalIcon,
   };
-  readonly latitudeMessages = coordinateMessages('latitud', 90);
-  readonly longitudeMessages = coordinateMessages('longitud', 180);
+  readonly confirmButton = viewChild('confirmButton', { read: ElementRef<HTMLElement> });
   readonly canvas = viewChild.required<ElementRef<HTMLElement>>('canvas');
   readonly mapState = signal<'loading' | 'ready' | 'error'>('loading');
   readonly incomplete = signal(false);
+  /** Ubicación confirmada: la que se guardará. */
   readonly point = signal<Point | null>(null);
-  readonly source = signal('');
+  /** Lugar bajo el marcador que todavía no se confirma. */
+  readonly candidate = signal<Point | null>(null);
+  readonly moving = signal(false);
   readonly hint = signal('');
   readonly serverError = signal('');
 
@@ -82,33 +95,20 @@ export class BranchLocation {
 
   readonly locating = signal(false);
   readonly locationError = signal('');
-  readonly device = signal<(Point & { accuracy: number }) | null>(null);
-  readonly precision = computed(() => {
-    const meters = this.device()?.accuracy;
-    if (meters === undefined) return '';
-    return meters < 1000
-      ? '±' + Math.max(1, Math.round(meters)) + ' m'
-      : '±' + (meters / 1000).toLocaleString('es-MX', { maximumFractionDigits: 1 }) + ' km';
-  });
 
   readonly lookup = signal<'idle' | 'loading' | 'done' | 'empty' | 'error'>('idle');
   readonly lookupError = signal('');
   readonly suggestion = signal<Address | null>(null);
-  readonly suggestionText = computed(() => {
-    const value = this.suggestion();
-    return value
-      ? addressKeys
-          .map((key) => value[key])
-          .filter(Boolean)
-          .join(', ')
-      : '';
-  });
+  readonly suggestionText = computed(() => describe(this.suggestion()));
+  readonly found = signal<Address | null>(null);
+  readonly foundText = computed(() => describe(this.found()));
   readonly moved = computed(() => {
     const saved = this.saved(),
       point = this.point();
     return !!saved && (saved.lat !== point?.lat || saved.lng !== point?.lng);
   });
 
+  private readonly injector = inject(Injector);
   private readonly themes = inject(ThemeService);
   private readonly life = new AbortController();
   private geocoder: Geocoder | null = null;
@@ -118,6 +118,10 @@ export class BranchLocation {
   private lookupTask?: AbortController;
   private searchTimer?: ReturnType<typeof setTimeout>;
   private lookupTimer?: ReturnType<typeof setTimeout>;
+  /** Punto al que corresponde la dirección encontrada o en consulta. */
+  private target: Point | null = null;
+  /** Último reposo del mapa: un cambio de tamaño no cuenta como elegir otro lugar. */
+  private rest: Point | null = null;
   /** Último valor escrito por la búsqueda. Si el campo difiere, lo escribió una persona. */
   private readonly filled = new Map<AddressKey, string>();
 
@@ -167,7 +171,6 @@ export class BranchLocation {
     const now = this.point();
     if (now?.lat === next?.lat && now?.lng === next?.lng) return;
     this.point.set(next);
-    this.map?.setMarker(next);
   }
 
   private async loadGeocoder() {
@@ -205,9 +208,8 @@ export class BranchLocation {
           ready: () => current() && this.mapState.set('ready'),
           failed: fail,
           incomplete: () => current() && this.incomplete.set(true),
-          placed: (point) => this.place(point, 'Marcador colocado en el mapa'),
-          closer: () =>
-            this.hint.set('Acércate hasta distinguir las calles y toca el punto exacto.'),
+          moving: () => current() && this.moving.set(true),
+          settled: (center) => current() && this.settle(center),
         },
         task.signal,
       );
@@ -215,9 +217,6 @@ export class BranchLocation {
       this.map = map;
       map.setTheme(this.themes.current());
       map.setLocked(this.busy());
-      map.setMarker(this.point());
-      const device = this.device();
-      if (device) map.setDevice(device, device.accuracy);
     } catch {
       fail();
     }
@@ -246,8 +245,7 @@ export class BranchLocation {
     this.searchState.set('loading');
     this.listOpen.set(true);
     try {
-      const near = this.point() ?? this.map?.center ?? { lat: 23.6, lng: -101.5 };
-      const places = await this.geocoder.search(text, near, task.signal);
+      const places = await this.geocoder.search(text, task.signal);
       if (task.signal.aborted) return;
       this.results.set(places);
       this.active.set(places.length ? 0 : -1);
@@ -289,27 +287,33 @@ export class BranchLocation {
   pick(place: Place) {
     this.query.set(place.title);
     this.closeList();
-    this.dismissDevice();
     this.locationError.set('');
+    this.hint.set('');
     if (place.precision === 'area') {
       // El centro de una ciudad no es la ubicación de la sucursal.
-      this.map?.fly(place, 14);
-      this.hint.set('Mapa centrado en ' + place.title + '. Toca el punto exacto de la sucursal.');
+      this.stopLookup();
+      this.lookup.set('idle');
+      this.found.set(null);
+      this.target = place;
+      this.rest = null;
+      this.map?.fly(place, place.wide ? 13 : 16);
+      this.hint.set(
+        this.map
+          ? 'Mapa centrado en ' + place.title + '. Acércalo hasta la entrada de la sucursal.'
+          : 'Busca también la calle para ubicar la sucursal.',
+      );
       return;
     }
-    this.move(place, 'Resultado de la búsqueda');
-    this.map?.fly(place, 17);
-    if (place.precision === 'street')
-      this.hint.set('El marcador está en la calle. Arrástralo hasta la entrada de la sucursal.');
-    this.stopLookup();
-    this.lookup.set('done');
-    this.fill(place.address);
+    if (this.mapState() === 'ready' && place.precision === 'street')
+      this.hint.set('Mueve el mapa hasta la entrada exacta de la sucursal.');
+    this.propose(place, place.address);
   }
 
-  // Ubicación del dispositivo: solo se consulta al pulsar el botón y no cambia la sucursal.
+  // Ubicación del dispositivo: solo se consulta al pulsar el botón y hay que confirmarla.
   locate() {
     if (this.locating() || this.busy()) return;
     this.locationError.set('');
+    this.hint.set('');
     if (!navigator.geolocation || !isSecureContext) {
       this.locationError.set('Este navegador no permite consultar tu ubicación.');
       return;
@@ -319,14 +323,23 @@ export class BranchLocation {
       ({ coords }) => {
         if (this.life.signal.aborted) return;
         this.locating.set(false);
-        const device = {
-          lat: coords.latitude,
-          lng: coords.longitude,
-          accuracy: coords.accuracy,
-        };
-        this.device.set(device);
-        this.hint.set('');
-        this.map?.setDevice(device, device.accuracy);
+        const rough = coords.accuracy > 100;
+        const here = { lat: coords.latitude, lng: coords.longitude };
+        if (rough) {
+          const margin =
+            coords.accuracy < 1000
+              ? Math.round(coords.accuracy) + ' m'
+              : (coords.accuracy / 1000).toLocaleString('es-MX', { maximumFractionDigits: 1 }) +
+                ' km';
+          this.hint.set(
+            'Ubicación aproximada (±' +
+              margin +
+              '). Mueve el mapa hasta la entrada de la sucursal.',
+          );
+          if (this.mapState() !== 'ready') return;
+        }
+        this.map?.setDevice(here, coords.accuracy);
+        this.propose(here);
       },
       (error) => {
         if (this.life.signal.aborted) return;
@@ -336,42 +349,89 @@ export class BranchLocation {
             ? 'El permiso de ubicación está bloqueado. Actívalo en el navegador o busca la dirección.'
             : error.code === 3
               ? 'Tu ubicación tardó demasiado. Inténtalo de nuevo o busca la dirección.'
-              : 'No se pudo obtener tu ubicación. Busca la dirección o coloca el marcador.',
+              : 'No se pudo obtener tu ubicación. Busca la dirección o mueve el mapa.',
         );
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
   }
-  useDevice() {
-    const device = this.device();
-    if (!device) return;
-    const rough = device.accuracy > 100;
-    this.dismissDevice();
-    this.place(device, 'Colocado en tu ubicación');
-    this.map?.focusMarker();
-    if (rough) this.hint.set('Tu ubicación era aproximada. Ajusta el marcador en el mapa.');
+
+  /** Lleva el marcador al lugar. Sin mapa no hay nada que ajustar y se usa directamente. */
+  private propose(point: Point, address: Address | null = null) {
+    this.stopLookup();
+    this.target = point;
+    this.found.set(address);
+    this.lookup.set(address ? 'done' : 'idle');
+    this.rest = null;
+    if (this.map) return this.map.fly(point);
+    this.candidate.set(point);
+    this.confirm();
   }
-  dismissDevice() {
-    if (!this.device()) return;
-    this.device.set(null);
-    this.map?.setDevice(null);
+  private settle(center: Point | null) {
+    this.moving.set(false);
+    if (this.busy()) return;
+    if (together(center, this.rest)) return;
+    this.rest = center;
+    if (!center || together(center, this.point())) {
+      this.candidate.set(null);
+      // Se buscó de nuevo el lugar ya confirmado: solo falta su dirección.
+      const found = this.found();
+      if (center && found && together(center, this.target)) this.fill(found);
+      return;
+    }
+    this.candidate.set(center);
+    this.suggestion.set(null);
+    const expected = together(center, this.target);
+    if (expected && this.found()) return;
+    if (!expected) this.hint.set('');
+    this.seek(center);
+  }
+  private seek(point: Point) {
+    this.stopLookup();
+    this.target = point;
+    this.found.set(null);
+    this.lookup.set(this.geocoder ? 'loading' : 'idle');
+    if (this.geocoder) this.lookupTimer = setTimeout(() => void this.lookUp(), 550);
   }
 
-  // Punto de la sucursal
-  place(point: Point, source: string) {
-    if (this.busy()) return;
-    this.move(point, source);
-    this.stopLookup();
-    if (!this.geocoder) return;
-    this.lookup.set('loading');
-    this.lookupTimer = setTimeout(() => void this.lookUp(), 800);
-  }
-  private move(point: Point, source: string) {
+  confirm() {
+    const point = this.candidate();
+    if (!point || this.busy()) return;
     this.hint.set('');
-    this.suggestion.set(null);
-    this.source.set(source);
     this.write('latitud', point.lat.toFixed(7));
     this.write('longitud', point.lng.toFixed(7));
+    this.candidate.set(null);
+    if (this.found()) this.fill(this.found()!);
+    else if (this.lookup() === 'empty') this.fill(blank);
+    else if (!together(point, this.target) || this.lookup() === 'idle') this.seek(point);
+  }
+  closer() {
+    this.map?.closer();
+  }
+  discard() {
+    this.stopLookup();
+    this.lookup.set('idle');
+    this.hint.set('');
+    this.candidate.set(null);
+    const point = this.point();
+    if (point) this.map?.fly(point);
+  }
+  /** Evita guardar sin el lugar que la persona ya eligió. Devuelve true si falta confirmarlo. */
+  askConfirmation() {
+    if (!this.candidate()) return false;
+    this.hint.set('Confirma la ubicación del mapa o descártala para continuar.');
+    // El botón se habilita cuando el formulario termina el intento de guardar.
+    setTimeout(() =>
+      afterNextRender(
+        () => {
+          const button = this.confirmButton()?.nativeElement;
+          button?.focus({ preventScroll: true });
+          button?.scrollIntoView({ block: 'center' });
+        },
+        { injector: this.injector },
+      ),
+    );
+    return true;
   }
   private write(key: string, value: string) {
     const control = this.form().controls[key];
@@ -380,7 +440,7 @@ export class BranchLocation {
     control.setValue(value);
   }
   async lookUp() {
-    const point = this.point();
+    const point = this.target;
     if (!point || !this.geocoder) return;
     this.stopLookup();
     const task = (this.lookupTask = new AbortController());
@@ -388,8 +448,11 @@ export class BranchLocation {
     try {
       const address = await this.geocoder.reverse(point, task.signal);
       if (task.signal.aborted) return;
-      this.lookup.set(address && Object.values(address).some(Boolean) ? 'done' : 'empty');
-      this.fill(address ?? { direccion: '', ciudad: '', estado: '', codigo_postal: '' });
+      const some = !!address && Object.values(address).some(Boolean);
+      this.found.set(some ? address : null);
+      this.lookup.set(some ? 'done' : 'empty');
+      // Se confirmó antes de que llegara la dirección.
+      if (!this.candidate() && together(point, this.point())) this.fill(address ?? blank);
     } catch (error) {
       if (task.signal.aborted) return;
       this.lookupError.set(reason(error));
@@ -420,13 +483,6 @@ export class BranchLocation {
     if (address) this.fill(address, true);
   }
 
-  center() {
-    const point = this.point();
-    if (point) this.map?.fly(point);
-  }
-  placeAtCenter() {
-    this.map?.placeAtCenter();
-  }
   clear() {
     this.reset();
     this.write('latitud', '');
@@ -443,10 +499,11 @@ export class BranchLocation {
     this.map?.fly(saved);
   }
   private reset() {
+    this.candidate.set(null);
+    this.found.set(null);
     this.stopLookup();
     this.lookup.set('idle');
     this.hint.set('');
-    this.source.set('');
     this.suggestion.set(null);
   }
   private stopLookup() {

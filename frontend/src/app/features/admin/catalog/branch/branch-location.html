@@ -1,7 +1,12 @@
 <section class="dg-section" [formGroup]="form()" aria-labelledby="branch-location-title">
-  <h3 id="branch-location-title">
-    <dg-icon [name]="icons.pin" [size]="18" /> Ubicación <span class="optional">Mapa opcional</span>
-  </h3>
+  <h3 id="branch-location-title"><dg-icon [name]="icons.pin" [size]="18" /> Ubicación</h3>
+  <p class="lead">
+    @if (credit()) {
+      Busca la dirección o mueve el mapa hasta la entrada. Completaremos la dirección por ti.
+    } @else {
+      Mueve el mapa hasta la entrada de la sucursal y escribe su dirección.
+    }
+  </p>
 
   <div class="map" [class.failed]="mapState() === 'error'">
     <div class="canvas" #canvas></div>
@@ -12,10 +17,18 @@
         height="var(--map-height)"
         label="Cargando mapa"
         [state]="mapState()"
-        errorMessage="No se pudo cargar el mapa. Comprueba tu conexión o escribe las coordenadas."
+        errorMessage="No se pudo cargar el mapa. Reintenta o escribe la dirección abajo."
         [retryable]="true"
         (retry)="startMap()"
       />
+    } @else {
+      <div class="pin" [class.lifted]="moving()" aria-hidden="true">
+        <i></i>
+        <svg viewBox="0 0 40 50" width="40" height="50">
+          <path d="M20 2C10 2 3 9.3 3 19c0 12 17 29 17 29s17-17 17-29C37 9.3 30 2 20 2z" />
+          <circle cx="20" cy="19" r="6.5" />
+        </svg>
+      </div>
     }
 
     @if (credit()) {
@@ -111,35 +124,46 @@
     </button>
   </div>
 
-  @if (device(); as here) {
-    <div class="status info" role="status">
-      <dg-icon [name]="icons.locate" [size]="20" />
-      <p>
-        <strong>¿La sucursal está donde te encuentras ahora?</strong>
-        Precisión de tu ubicación: {{ precision() }}.
-        @if (here.accuracy > 100) {
-          Es aproximada, tendrás que ajustar el marcador.
+  @if (candidate()) {
+    <div class="status info">
+      <dg-icon [name]="icons.pin" [size]="20" />
+      <p role="status">
+        <strong>¿Es aquí la sucursal?</strong>
+        @switch (lookup()) {
+          @case ('loading') {
+            Buscando la dirección de este punto…
+          }
+          @case ('done') {
+            {{ foundText() }}
+          }
+          @default {
+            Podrás escribir la dirección después de confirmar.
+          }
         }
       </p>
       <div class="actions">
-        <button type="button" dgButton="secondary" (click)="dismissDevice(); locateButton.focus()">
-          No
+        <button type="button" dgButton="secondary" [disabled]="busy()" (click)="discard()">
+          Descartar
         </button>
-        <button type="button" dgButton (click)="useDevice()">Colocar marcador aquí</button>
+        <button
+          type="button"
+          dgButton
+          #confirmButton
+          [disabled]="busy() || moving()"
+          (click)="confirm(); locateButton.focus({ preventScroll: true })"
+        >
+          Confirmar ubicación
+        </button>
       </div>
     </div>
   } @else if (point()) {
     <div class="status chosen">
       <dg-icon name="success" [size]="20" />
       <p role="status">
-        <strong>Ubicación seleccionada</strong>
-        {{ source() || (saved() && !moved() ? 'Ubicación guardada' : 'Coordenadas capturadas') }}.
-        Arrastra el marcador para ajustarla.
+        <strong>{{ saved() && !moved() ? 'Ubicación guardada' : 'Ubicación confirmada' }}</strong>
+        Mueve el mapa si necesitas cambiarla.
       </p>
       <div class="actions">
-        @if (mapState() === 'ready') {
-          <button type="button" class="text" (click)="center()">Centrar</button>
-        }
         @if (moved()) {
           <button
             type="button"
@@ -167,19 +191,19 @@
         <strong>Sin ubicación seleccionada</strong>
         {{
           credit()
-            ? 'Busca la dirección o toca el mapa para colocar el marcador.'
-            : 'Acerca el mapa y toca el punto donde está la sucursal.'
+            ? 'Busca la dirección o acerca el mapa hasta distinguir las calles.'
+            : 'Acerca el mapa hasta distinguir las calles.'
         }}
       </p>
       <div class="actions">
-        @if (mapState() === 'ready') {
-          <button type="button" class="text" [disabled]="busy()" (click)="placeAtCenter()">
-            Marcar el centro
-          </button>
-        }
         @if (moved()) {
           <button type="button" class="text" [disabled]="busy()" (click)="restore()">
             Restaurar
+          </button>
+        }
+        @if (mapState() === 'ready') {
+          <button type="button" class="text" [disabled]="busy()" (click)="closer()">
+            Acercar mapa
           </button>
         }
       </div>
@@ -206,7 +230,9 @@
     }
     @switch (lookup()) {
       @case ('loading') {
-        <p><span class="dg-spin" aria-hidden="true"></span> Consultando la dirección del punto…</p>
+        @if (!candidate()) {
+          <p><span class="dg-spin" aria-hidden="true"></span> Completando la dirección…</p>
+        }
       }
       @case ('empty') {
         <p>
@@ -223,9 +249,9 @@
         </p>
       }
       @case ('done') {
-        @if (!suggestion()) {
+        @if (!suggestion() && !candidate()) {
           <p>
-            <dg-icon name="info" [size]="16" /> Revisa la dirección y completa el número si hace
+            <dg-icon name="info" [size]="16" /> Dirección completada. Revísala y corrige lo que haga
             falta.
           </p>
         }
@@ -252,21 +278,10 @@
     }
   </div>
 
-  @if (mapState() === 'error') {
-    <div class="dg-grid coordinates">
-      <dg-field label="Latitud" [messages]="latitudeMessages"
-        ><input dgControl formControlName="latitud" inputmode="decimal" autocomplete="off"
-      /></dg-field>
-      <dg-field label="Longitud" [messages]="longitudeMessages"
-        ><input dgControl formControlName="longitud" inputmode="decimal" autocomplete="off"
-      /></dg-field>
-    </div>
-  }
-
   <div class="dg-grid address">
     <dg-field
       class="dg-wide"
-      label="Dirección"
+      label="Calle, número y colonia"
       [icon]="icons.pin"
       [messages]="{ required: 'Ingresa la calle y el número de la sucursal.' }"
       ><input
@@ -276,7 +291,7 @@
         autocomplete="off"
     /></dg-field>
     <dg-field
-      label="Ciudad"
+      label="Ciudad o municipio"
       [icon]="icons.city"
       [messages]="{ required: 'Ingresa la ciudad de la sucursal.' }"
       ><input dgControl formControlName="ciudad" placeholder="Ej. Mérida" autocomplete="off"
