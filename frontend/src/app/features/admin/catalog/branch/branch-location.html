@@ -57,6 +57,16 @@
           @if (searchState() === 'loading') {
             <span class="dg-spin" aria-hidden="true"></span>
           }
+          @if (onDemand() && query().trim().length > 2 && searchState() === 'idle') {
+            <button
+              type="button"
+              class="go"
+              [disabled]="busy()"
+              (click)="searchInput.focus(); search()"
+            >
+              Buscar
+            </button>
+          }
           @if (query()) {
             <button
               type="button"
@@ -130,14 +140,15 @@
       <p role="status">
         <strong>¿Es aquí la sucursal?</strong>
         @switch (lookup()) {
-          @case ('loading') {
-            Buscando la dirección de este punto…
-          }
           @case ('done') {
             {{ foundText() }}
           }
           @default {
-            Podrás escribir la dirección después de confirmar.
+            {{
+              credit()
+                ? 'Al confirmar completaremos la dirección.'
+                : 'Podrás escribir la dirección después de confirmar.'
+            }}
           }
         }
       </p>
@@ -236,13 +247,18 @@
       }
       @case ('empty') {
         <p>
-          <dg-icon name="info" [size]="16" /> No hay una dirección registrada en este punto.
-          Escríbela abajo.
+          <dg-icon name="info" [size]="16" /> No hay una dirección completa registrada en este
+          punto. Escribe abajo lo que falte.
         </p>
       }
       @case ('error') {
         <p class="bad">
-          <dg-icon name="error" [size]="16" /> {{ lookupError() }} Escribe la dirección abajo.
+          <dg-icon name="error" [size]="16" /> {{ lookupError() }}
+          @if (street()) {
+            Tomamos la calle del mapa. Completa lo demás o reinténtalo.
+          } @else {
+            Tu ubicación se conserva. Escribe la dirección abajo o reinténtalo.
+          }
           <button type="button" class="text" [disabled]="busy()" (click)="lookUp()">
             Reintentar
           </button>

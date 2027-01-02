@@ -32,6 +32,9 @@ importers:
       '@lucide/angular':
         specifier: ^1.70.0
         version: 1.75.0(@angular/common@22.2.4(@angular/core@22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.4(@angular/compiler@22.2.4)(rxjs@7.8.2))
+      libphonenumber-js:
+        specifier: ^1.13.19
+        version: 1.13.19
       maplibre-gl:
         specifier: ^6.23.1
         version: 6.23.1
@@ -60,6 +63,9 @@ importers:
       axe-core:
         specifier: 4.10.3
         version: 4.10.3
+      country-flag-icons:
+        specifier: ^1.6.22
+        version: 1.6.22
       playwright-core:
         specifier: 1.62.1
         version: 1.62.1
@@ -1374,6 +1380,9 @@ packages:
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
+  country-flag-icons@1.6.22:
+    resolution: {integrity: sha512-yCKhjLWS/LOzwhhowiMDdjKqhCdWZSoF59NallmQdwqnidhmrrlFrPFgbu2GzhnuKqDtVhfFPwk14suoomsNvg==}
+
   css-select@7.0.0:
     resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
     engines: {node: '>=20.19.0'}
@@ -1574,6 +1583,9 @@ packages:
 
   kdbush@4.1.0:
     resolution: {integrity: sha512-e9vurzrXJQrFX6ckpHP3bvj5l+9CnYzkxDNnNQ1h2QTqdWsUAJgXiKdGNcOa1EY85dU8KbQ+z/FdQdB7P+9yfQ==}
+
+  libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -3173,6 +3185,8 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
+  country-flag-icons@1.6.22: {}
+
   css-select@7.0.0:
     dependencies:
       boolbase: 2.0.0
@@ -3351,6 +3365,8 @@ snapshots:
   jsonc-parser@3.3.1: {}
 
   kdbush@4.1.0: {}
+
+  libphonenumber-js@1.13.19: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

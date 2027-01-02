@@ -40,12 +40,14 @@ export function metersBetween(a: Point, b: Point) {
   return Math.hypot(x, y) * 6371008;
 }
 
+/** Se comparte entre formularios: reabrir no repite consultas. */
+const cache = new Map<string, Place[]>();
+
 /**
  * Photon y Geoapify responden con GeoJSON y los mismos nombres de propiedades. El proveedor se elige
  * en config.json ("geocoding"), así puede cambiarse sin publicar una versión nueva.
  */
 export class Geocoder {
-  private readonly cache = new Map<string, Place[]>();
   private constructor(private readonly settings: Settings) {}
 
   static async load(signal: AbortSignal): Promise<Geocoder | null> {
@@ -62,6 +64,14 @@ export class Geocoder {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Photon es un servidor público para consultas ocasionales y bloquea a quien lo usa de más. Con él
+   * se busca solo al pedirlo. Geoapify admite sugerencias mientras se escribe.
+   */
+  get typeahead() {
+    return this.settings.provider === 'geoapify';
   }
 
   get credit() {
@@ -90,8 +100,9 @@ export class Geocoder {
 
   async reverse(point: Point, signal: AbortSignal): Promise<Address | null> {
     const query: Record<string, string> = {
-      lat: point.lat.toFixed(6),
-      lon: point.lng.toFixed(6),
+      // Un metro de precisión: suficiente para la dirección y permite reutilizar la respuesta.
+      lat: point.lat.toFixed(5),
+      lon: point.lng.toFixed(5),
     };
     if (this.settings.provider === 'geoapify') query['lang'] = 'es';
     const [place] = await this.request('reverse', query, signal);
@@ -107,7 +118,7 @@ export class Geocoder {
     const url = new URL(path, this.settings.url);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const id = url.href;
-    const known = this.cache.get(id);
+    const known = cache.get(id);
     if (known) return structuredClone(known);
     if (this.settings.key) url.searchParams.set('apiKey', this.settings.key);
     let response: Response;
@@ -124,7 +135,7 @@ export class Geocoder {
     const body = await response.json().catch(() => null);
     if (!Array.isArray(body?.features)) throw new GeocodingError('provider');
     const places = body.features.flatMap((item: Feature) => toPlace(item) ?? []) as Place[];
-    this.cache.set(id, places);
+    cache.set(id, places);
     return structuredClone(places);
   }
 }

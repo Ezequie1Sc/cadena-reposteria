@@ -92,6 +92,8 @@ export class BranchLocation {
   readonly searchState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   readonly searchError = signal('');
   readonly listOpen = signal(false);
+  /** El proveedor no admite consultas mientras se escribe: hay que pedir la búsqueda. */
+  readonly onDemand = signal(false);
 
   readonly locating = signal(false);
   readonly locationError = signal('');
@@ -100,6 +102,7 @@ export class BranchLocation {
   readonly lookupError = signal('');
   readonly suggestion = signal<Address | null>(null);
   readonly suggestionText = computed(() => describe(this.suggestion()));
+  readonly street = signal('');
   readonly found = signal<Address | null>(null);
   readonly foundText = computed(() => describe(this.found()));
   readonly moved = computed(() => {
@@ -117,7 +120,6 @@ export class BranchLocation {
   private searchTask?: AbortController;
   private lookupTask?: AbortController;
   private searchTimer?: ReturnType<typeof setTimeout>;
-  private lookupTimer?: ReturnType<typeof setTimeout>;
   /** Punto al que corresponde la dirección encontrada o en consulta. */
   private target: Point | null = null;
   /** Último reposo del mapa: un cambio de tamaño no cuenta como elegir otro lugar. */
@@ -177,6 +179,7 @@ export class BranchLocation {
     try {
       this.geocoder = await Geocoder.load(this.life.signal);
       this.credit.set(this.geocoder?.credit ?? null);
+      this.onDemand.set(!!this.geocoder && !this.geocoder.typeahead);
     } catch {
       /* Sin proveedor se conserva el mapa y la captura manual. */
     }
@@ -228,7 +231,7 @@ export class BranchLocation {
     this.stopSearch();
     this.active.set(-1);
     this.results.set([]);
-    if (value.trim().length < 3) {
+    if (value.trim().length < 3 || !this.geocoder?.typeahead) {
       this.closeList();
       this.searchState.set('idle');
       return;
@@ -384,14 +387,11 @@ export class BranchLocation {
     const expected = together(center, this.target);
     if (expected && this.found()) return;
     if (!expected) this.hint.set('');
-    this.seek(center);
-  }
-  private seek(point: Point) {
+    // La dirección se consulta al confirmar, no en cada movimiento del mapa.
     this.stopLookup();
-    this.target = point;
+    this.target = center;
     this.found.set(null);
-    this.lookup.set(this.geocoder ? 'loading' : 'idle');
-    if (this.geocoder) this.lookupTimer = setTimeout(() => void this.lookUp(), 550);
+    this.lookup.set('idle');
   }
 
   confirm() {
@@ -401,9 +401,11 @@ export class BranchLocation {
     this.write('latitud', point.lat.toFixed(7));
     this.write('longitud', point.lng.toFixed(7));
     this.candidate.set(null);
+    this.target = point;
+    this.street.set('');
     if (this.found()) this.fill(this.found()!);
-    else if (this.lookup() === 'empty') this.fill(blank);
-    else if (!together(point, this.target) || this.lookup() === 'idle') this.seek(point);
+    else if (this.geocoder) void this.lookUp();
+    else this.useStreet(point);
   }
   closer() {
     this.map?.closer();
@@ -451,13 +453,22 @@ export class BranchLocation {
       const some = !!address && Object.values(address).some(Boolean);
       this.found.set(some ? address : null);
       this.lookup.set(some ? 'done' : 'empty');
-      // Se confirmó antes de que llegara la dirección.
-      if (!this.candidate() && together(point, this.point())) this.fill(address ?? blank);
+      if (!together(point, this.point())) return;
+      if (some) this.fill(address);
+      else this.useStreet(point);
     } catch (error) {
       if (task.signal.aborted) return;
       this.lookupError.set(reason(error));
       this.lookup.set('error');
+      if (together(point, this.point())) this.useStreet(point);
     }
+  }
+
+  /** Sin respuesta del proveedor queda un dato cierto: la calle que ya muestra el mapa. */
+  private useStreet(point: Point) {
+    const street = this.map?.streetAt(point) ?? '';
+    this.street.set(street);
+    this.fill({ ...blank, direccion: street });
   }
 
   private fill(address: Address, replace = false) {
@@ -507,7 +518,6 @@ export class BranchLocation {
     this.suggestion.set(null);
   }
   private stopLookup() {
-    clearTimeout(this.lookupTimer);
     this.lookupTask?.abort();
   }
   private stopSearch() {

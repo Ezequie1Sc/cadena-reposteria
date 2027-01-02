@@ -53,6 +53,11 @@
                 "glob": "maplibre-gl{.css,-worker.mjs}",
                 "input": "node_modules/maplibre-gl/dist",
                 "output": "/maplibre"
+              },
+              {
+                "glob": "[A-Z][A-Z].svg",
+                "input": "node_modules/country-flag-icons/3x2",
+                "output": "/banderas"
               }
             ],
             "styles": [
@@ -111,6 +116,11 @@
                   "glob": "maplibre-gl{.css,-worker.mjs}",
                   "input": "node_modules/maplibre-gl/dist",
                   "output": "/maplibre"
+                },
+                {
+                  "glob": "[A-Z][A-Z].svg",
+                  "input": "node_modules/country-flag-icons/3x2",
+                  "output": "/banderas"
                 }
               ]
             },
@@ -145,6 +155,11 @@
                   "glob": "maplibre-gl{.css,-worker.mjs}",
                   "input": "node_modules/maplibre-gl/dist",
                   "output": "/maplibre"
+                },
+                {
+                  "glob": "[A-Z][A-Z].svg",
+                  "input": "node_modules/country-flag-icons/3x2",
+                  "output": "/banderas"
                 }
               ]
             }

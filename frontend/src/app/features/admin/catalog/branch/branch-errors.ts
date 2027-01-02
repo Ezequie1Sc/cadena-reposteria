@@ -25,7 +25,10 @@ for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
   messages[key] = {
     missing,
     string_too_short: missing,
-    string_too_long: 'Usa como máximo ' + limits[key] + ' caracteres.',
+    string_too_long:
+      key === 'telefono'
+        ? 'El servidor no admite este teléfono. Revísalo.'
+        : 'Usa como máximo ' + limits[key] + ' caracteres.',
     string_type: 'Revisa ' + labels[key] + '.',
     value_error: 'Revisa ' + labels[key] + '.',
   };

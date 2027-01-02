@@ -1,0 +1,57 @@
+<button
+  type="button"
+  class="toggle"
+  #toggle
+  aria-haspopup="listbox"
+  [attr.aria-expanded]="open()"
+  [attr.aria-label]="'País: ' + phone().country().name + ', ' + phone().country().prefix"
+  [disabled]="phone().disabled()"
+  (click)="show()"
+>
+  <img [src]="flag(phone().country().id)" alt="" width="24" height="16" />
+  <span>{{ phone().country().prefix }}</span>
+  <i aria-hidden="true"></i>
+</button>
+@if (open()) {
+  <div class="panel-countries">
+    <div class="find">
+      <dg-icon name="search" [size]="16" />
+      <input
+        type="text"
+        role="combobox"
+        aria-label="Buscar país o prefijo"
+        aria-autocomplete="list"
+        aria-expanded="true"
+        aria-controls="phone-countries"
+        [attr.aria-activedescendant]="matches().length ? 'phone-country-' + active() : null"
+        placeholder="País o prefijo"
+        autocomplete="off"
+        maxlength="40"
+        [value]="query()"
+        (input)="search($any($event.target).value)"
+        (keydown)="key($event)"
+      />
+    </div>
+    <ul id="phone-countries" role="listbox" aria-label="Países" tabindex="-1">
+      @for (country of matches(); track country.id) {
+        <li
+          role="option"
+          [id]="'phone-country-' + $index"
+          [attr.aria-selected]="active() === $index"
+          (mousedown)="$event.preventDefault()"
+          (mousemove)="active.set($index)"
+          (click)="pick(country)"
+        >
+          <img [src]="flag(country.id)" alt="" width="24" height="16" loading="lazy" />
+          <span>{{ country.name }}</span>
+          <small>{{ country.prefix }}</small>
+        </li>
+      }
+    </ul>
+    <p role="status" [class.none]="!matches().length">
+      @if (!matches().length) {
+        Ningún país coincide con «{{ query() }}».
+      }
+    </p>
+  </div>
+}

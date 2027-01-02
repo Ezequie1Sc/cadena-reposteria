@@ -204,6 +204,34 @@ export class BranchMap {
   fly(point: Point, zoom = 17) {
     this.map.flyTo({ center: [point.lng, point.lat], zoom, duration: 1100 });
   }
+  /**
+   * Calle junto al punto según el propio mapa. Vacío si no hay ninguna cerca o si, como en una
+   * esquina, hay dos posibles: no se adivina cuál es.
+   */
+  streetAt(point: Point) {
+    if (!this.map.getSource('openmaptiles')) return '';
+    const near = new Map<string, number>();
+    const roads = this.map.querySourceFeatures('openmaptiles', {
+      sourceLayer: 'transportation_name',
+    });
+    for (const { geometry, properties } of roads) {
+      const name = properties['name:es'] ?? properties['name'];
+      const lines =
+        geometry.type === 'LineString'
+          ? [geometry.coordinates]
+          : geometry.type === 'MultiLineString'
+            ? geometry.coordinates
+            : [];
+      if (typeof name !== 'string' || !name) continue;
+      for (const line of lines)
+        for (let i = 1; i < line.length; i++) {
+          const meters = metersToSegment(point, line[i - 1], line[i]);
+          if (meters < (near.get(name) ?? 50)) near.set(name, meters);
+        }
+    }
+    const [first, second] = [...near].sort((a, b) => a[1] - b[1]);
+    return first && first[1] < 35 && (!second || second[1] - first[1] > 15) ? first[0] : '';
+  }
   closer() {
     this.map.flyTo({ zoom: Math.min(17, this.map.getZoom() + 4) });
   }
@@ -245,6 +273,14 @@ export class BranchMap {
     }
     return style;
   }
+}
+
+function metersToSegment(point: Point, from: number[], to: number[]) {
+  const east = 111195 * Math.cos((point.lat * Math.PI) / 180);
+  const [ax, ay] = [(from[0] - point.lng) * east, (from[1] - point.lat) * 111195];
+  const [dx, dy] = [(to[0] - from[0]) * east, (to[1] - from[1]) * 111195];
+  const along = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(ax + along * dx, ay + along * dy);
 }
 
 function paint(layer: LayerSpecification, c: Palette): LayerSpecification {

@@ -37,13 +37,12 @@
               placeholder="Ej. Sucursal Centro"
               autocomplete="off"
           /></dg-field>
-          <dg-field label="Teléfono" [icon]="icons.phone"
-            ><input
+          <dg-field label="Teléfono" [hint]="phone.hint()" [messages]="phoneMessages"
+            ><dg-phone-country [phone]="phone" /><input
               dgControl
-              type="tel"
+              dgPhone
+              #phone="dgPhone"
               formControlName="telefono"
-              placeholder="Ej. 999 000 0000"
-              autocomplete="off"
           /></dg-field>
         </div>
       </section>
