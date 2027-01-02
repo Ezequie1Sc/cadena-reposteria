@@ -3,12 +3,14 @@
 import { createServer } from 'node:http';
 import { apiAnswer } from './branch-fixture.mjs';
 import { createCatalog } from './catalog-fixture.mjs';
+import { createInventory } from './inventory-fixture.mjs';
 import { createStaff, staffBranches } from './staff-fixture.mjs';
 import { frontendServer } from './server.mjs';
 
 const branches = staffBranches.map((branch) => ({ ...branch }));
 const staff = createStaff();
 const catalog = createCatalog();
+const inventory = createInventory(catalog.lists.productos);
 // Tiempo de respuesta simulado, para poder ver las cargas.
 const delay = Number(process.env.DELAY ?? 700);
 const blank = { codigo_postal: null, telefono: null, latitud: null, longitud: null };
@@ -25,6 +27,7 @@ const api = createServer(async (request, response) => {
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
   const reply =
     staff.handle(path, request.method, searchParams, body) ??
+    inventory.handle(path, request.method, searchParams, body) ??
     catalog.handle(path, request.method, searchParams, json ? body : raw);
   if (reply?.status === 204) return response.writeHead(204).end();
   if (reply) return send(reply.status, reply.json);
