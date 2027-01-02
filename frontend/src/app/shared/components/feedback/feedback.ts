@@ -1,118 +1,13 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { NavIcon } from '../icon/icon';
-
-@Component({
-  selector: 'dg-skeleton',
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  template: ` <div
-    class="skeleton"
-    [attr.data-shape]="shape()"
-    role="status"
-    aria-label="Cargando información"
-    aria-busy="true"
-  >
-    @for (row of lines; track row) {
-      <div aria-hidden="true"><i></i><i></i><i></i></div>
-    }
-  </div>`,
-  styles: [
-    `
-      :host {
-        display: block;
-      }
-      .skeleton {
-        display: grid;
-        gap: 12px;
-        padding: 16px;
-      }
-      .skeleton div {
-        display: flex;
-        gap: 6%;
-        align-items: center;
-        min-height: 42px;
-        border-bottom: 1px solid var(--border);
-      }
-      i {
-        border-radius: var(--radius-xs);
-        height: 0.78rem;
-        width: 30%;
-        background: linear-gradient(
-          100deg,
-          var(--surface-soft) 25%,
-          var(--surface-hover) 44%,
-          var(--surface-soft) 65%
-        );
-        background-size: 220% 100%;
-        animation: sweep 1.4s infinite;
-      }
-      i:first-child {
-        width: 43%;
-      }
-      i:last-child {
-        width: 14%;
-      }
-      [data-shape='cards'],
-      [data-shape='dashboard'] {
-        grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
-      }
-      [data-shape='cards'] div,
-      [data-shape='dashboard'] div,
-      [data-shape='detail'] div {
-        border: 1px solid var(--border);
-        border-radius: var(--radius-lg);
-        padding: 16px;
-        flex-flow: column;
-        align-items: start;
-        justify-content: center;
-        gap: 14px;
-      }
-      [data-shape='cards'] i:first-child {
-        width: 100%;
-        height: 88px;
-      }
-      [data-shape='dashboard'] div:last-child {
-        grid-column: 1/-1;
-        height: 145px;
-      }
-      [data-shape='detail'] {
-        grid-template-columns: 1fr 1fr;
-      }
-      [data-shape='filter'] {
-        width: 180px;
-        padding: 0;
-      }
-      [data-shape='filter'] div:not(:first-child),
-      [data-shape='chart'] div:not(:first-child) {
-        display: none;
-      }
-      [data-shape='chart'] div {
-        height: 175px;
-        align-items: end;
-      }
-      [data-shape='chart'] i {
-        height: 70%;
-        width: 25%;
-      }
-      [data-shape='chart'] i:nth-child(2) {
-        height: 95%;
-      }
-      @keyframes sweep {
-        to {
-          background-position: -220% 0;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        i {
-          animation: none;
-        }
-      }
-    `,
-  ],
-})
-export class Skeleton {
-  readonly shape = input<'table' | 'cards' | 'dashboard' | 'detail' | 'filter' | 'chart'>('table');
-  readonly lines = [0, 1, 2, 3];
-}
 
 @Component({
   selector: 'dg-empty',
@@ -163,4 +58,104 @@ export class EmptyState {
   readonly title = input.required<string>();
   readonly description = input.required<string>();
   readonly icon = input('search');
+}
+
+export type SkeletonShape =
+  | 'table'
+  | 'cards'
+  | 'dashboard'
+  | 'detail'
+  | 'filter'
+  | 'chart'
+  | 'form'
+  | 'image'
+  | 'select'
+  | 'map';
+
+@Component({
+  selector: 'dg-skeleton',
+  host: { '[style.min-height]': 'height()', '[attr.aria-hidden]': 'decorative()?true:null' },
+  imports: [EmptyState],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './skeleton.css',
+  template: `
+    @switch (display()) {
+      @case ('ready') {
+        <ng-content />
+      }
+      @case ('empty') {
+        <dg-empty [title]="emptyTitle()" [description]="emptyDescription()" />
+      }
+      @case ('error') {
+        <div class="dg-stalled" [style.--dg-reserve]="height()">
+          <p role="alert">
+            {{ stalled() ? 'La carga está tardando más de lo esperado.' : errorMessage() }}
+          </p>
+          @if (retryable()) {
+            <button type="button" class="btn" (click)="tryAgain()">Reintentar</button>
+          }
+        </div>
+      }
+      @case ('loading') {
+        <div
+          [class]="'dg-loading ' + shape()"
+          role="status"
+          [attr.aria-label]="label()"
+          aria-busy="true"
+          [style.--dg-reserve]="height()"
+          [style.--dg-phase]="phase()"
+          [style.--dg-shimmer]="period + 'ms'"
+        >
+          @for (row of lines(); track $index) {
+            <div class="dg-line" aria-hidden="true"><i></i><i></i><i></i></div>
+          }
+        </div>
+      }
+    }
+  `,
+})
+export class Skeleton {
+  readonly shape = input<SkeletonShape>('table');
+  readonly rows = input(4);
+  readonly height = input<string | null>(null);
+  readonly state = input<'loading' | 'ready' | 'empty' | 'error'>('loading');
+  readonly label = input('Cargando información');
+  readonly emptyTitle = input('Sin resultados');
+  readonly emptyDescription = input('No hay datos para mostrar.');
+  readonly errorMessage = input('No se pudo cargar la información.');
+  readonly timeoutMs = input(20000);
+  readonly retryable = input(false);
+  readonly retry = output<void>();
+  readonly decorative = input(false);
+  private readonly attempt = signal(0);
+  tryAgain() {
+    this.attempt.update((value) => value + 1);
+    this.retry.emit();
+  }
+  readonly stalled = signal(false);
+  readonly display = computed(() =>
+    this.state() === 'loading' && this.stalled() ? 'error' : this.state(),
+  );
+  readonly lines = computed(() =>
+    Array.from({
+      length: ['filter', 'chart', 'image', 'map', 'select'].includes(this.shape())
+        ? 1
+        : this.rows(),
+    }),
+  );
+  readonly period = 1320;
+  readonly phase = signal('0ms');
+  constructor() {
+    effect((cleanup) => {
+      this.attempt();
+      this.stalled.set(false);
+      if (this.state() !== 'loading') return;
+      this.phase.set(
+        -(Number(document.timeline.currentTime ?? performance.now()) % this.period) + 'ms',
+      );
+      if (this.decorative()) return;
+      const timer = setTimeout(() => this.stalled.set(true), this.timeoutMs());
+      cleanup(() => clearTimeout(timer));
+    });
+  }
 }

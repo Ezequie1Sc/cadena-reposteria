@@ -1,0 +1,104 @@
+<form
+  id="account-form"
+  class="account-form"
+  [formGroup]="form"
+  [dgForm]="send"
+  (failed)="fail($event)"
+  novalidate
+>
+  @if (notice()) {
+    <div class="account-notice" tabindex="-1" data-issue>
+      <dg-alert tone="negative">{{ notice() }}</dg-alert>
+    </div>
+  }
+  @for (group of groups(); track group.title; let last = $last) {
+    <section class="dg-section" [attr.aria-label]="group.title">
+      <h3><dg-icon [name]="group.icon" [size]="18" />{{ group.title }}</h3>
+      <div class="dg-grid">
+        @for (field of group.fields; track field.name) {
+          @let locked = field.name === 'username' && !!account();
+          <dg-field
+            [class.dg-wide]="last && !employee()"
+            [controlId]="'account-' + field.name"
+            [label]="field.label"
+            [icon]="field.icon"
+            [mark]="field.missing ? 'none' : 'optional'"
+            [readOnly]="locked"
+            [hint]="locked ? 'El nombre de usuario no se puede cambiar.' : ''"
+            [validHint]="field.name === 'username' ? 'Formato correcto' : ''"
+            [messages]="{ required: field.missing, issue: explain.issue }"
+            ><input
+              dgControl
+              [type]="field.type"
+              [formControlName]="field.name"
+              [placeholder]="locked ? 'Sin asignar' : field.placeholder"
+              [attr.maxlength]="field.max"
+              autocomplete="off"
+          /></dg-field>
+        }
+        @if (last && employee()) {
+          @if (branchState() === 'ready') {
+            <dg-field
+              class="dg-wide"
+              controlId="account-sucursal_id"
+              label="Sucursal"
+              icon="store"
+              mark="none"
+              [messages]="{ required: 'Selecciona una sucursal.' }"
+              ><select dgControl formControlName="sucursal_id">
+                <option [ngValue]="null">Selecciona una sucursal</option>
+                @for (branch of options(); track branch.id) {
+                  <option [ngValue]="branch.id">{{ branch.nombre }}</option>
+                }
+              </select></dg-field
+            >
+          } @else {
+            <div class="dg-wide account-branch-load">
+              <span class="account-caption">Sucursal</span>
+              <dg-skeleton
+                shape="select"
+                label="Cargando sucursales"
+                [state]="branchState()"
+                errorMessage="No se pudieron cargar las sucursales."
+                [retryable]="true"
+                (retry)="reloadBranches.emit()"
+              />
+            </div>
+          }
+        }
+      </div>
+    </section>
+  }
+  @if (employee()) {
+    <section
+      class="dg-section account-permissions"
+      role="group"
+      aria-labelledby="permissions-title"
+      formGroupName="permisos"
+    >
+      <h3 id="permissions-title">
+        <dg-icon name="shield" [size]="18" />Permisos operativos
+        <span class="account-count" aria-live="polite"
+          >{{ selected.length }} de {{ keys.length }}</span
+        >
+      </h3>
+      <p>Selecciona las actividades que podrá realizar.</p>
+      <div class="dg-grid">
+        @for (key of keys; track key) {
+          <dg-field
+            kind="card"
+            mark="none"
+            [controlId]="'permission-' + key"
+            [label]="permissions[key]"
+            [hint]="cards[key].description"
+            [icon]="cards[key].icon"
+            ><input dgControl type="checkbox" [formControlName]="key"
+          /></dg-field>
+        }
+      </div>
+      @if (form.controls.permisos.errors?.['server']; as message) {
+        <p class="account-issue" role="alert" tabindex="-1" data-issue>{{ message }}</p>
+      }
+    </section>
+  }
+</form>

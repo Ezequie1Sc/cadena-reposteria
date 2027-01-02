@@ -1,0 +1,194 @@
+:host {
+  display: block;
+}
+.portal-form {
+  --text: var(--ink);
+  --muted: var(--subtle);
+  --negative: #983723;
+  color: var(--ink);
+
+  h1 {
+    font-size: clamp(1.7rem, 3vw, 2.25rem);
+    line-height: 1.16;
+    font-weight: 620;
+    letter-spacing: -0.05em;
+    outline: none;
+  }
+  .intro {
+    margin: 8px 0 26px;
+    color: var(--subtle);
+    font-size: 0.9rem;
+  }
+  form,
+  .form-field,
+  .field {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+  }
+  form {
+    gap: 18px;
+  }
+  .form-stack {
+    gap: 13px;
+  }
+  label {
+    font-size: 0.875rem;
+    font-weight: 580;
+  }
+  .input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .input-icon {
+    position: absolute;
+    left: 14px;
+    color: var(--subtle);
+    pointer-events: none;
+  }
+  input,
+  .enter {
+    width: 100%;
+    min-height: 46px;
+    border-radius: 11px;
+    font-size: 0.9rem;
+  }
+  input {
+    border: 1px solid #bdaea1;
+    background: #fff;
+    padding: 10px 12px 10px 43px;
+    font-weight: 400;
+    color: var(--ink);
+  }
+  input:focus {
+    outline: 2px solid #885738;
+    outline-offset: 1px;
+    border-color: transparent;
+  }
+  input[aria-invalid='true'],
+  input.ng-invalid.ng-touched {
+    border-color: var(--negative);
+  }
+  .password-wrap input {
+    padding-right: 48px;
+  }
+  .eye {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: 3px;
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+    color: var(--subtle);
+  }
+  .eye:hover {
+    background: #f6eee6;
+  }
+  small,
+  .validation {
+    font-size: 0.76rem;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+  .validation:empty {
+    display: none;
+  }
+  .validation,
+  .login-error {
+    color: var(--negative);
+  }
+  .login-error {
+    display: flex;
+    gap: 8px;
+    font-size: 0.84rem;
+    padding: 10px;
+    border-radius: 10px;
+    background: #fff0ea;
+    overflow-wrap: anywhere;
+  }
+  .forgot-password {
+    text-align: right;
+    margin-top: -8px;
+  }
+  a {
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: #79492d;
+  }
+  a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  a:focus-visible,
+  button:focus-visible {
+    outline: 2px solid #885738;
+    outline-offset: 3px;
+  }
+  .enter,
+  .back,
+  .activate-account {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .enter {
+    position: relative;
+    font-weight: 600;
+    background: var(--coffee);
+    color: #fff8ef;
+    padding: 10px 40px;
+  }
+  .enter:hover:enabled {
+    background: #624331;
+  }
+  .enter dg-icon {
+    position: absolute;
+    right: 16px;
+  }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid #ffffff66;
+    border-top-color: white;
+  }
+  .access-divider {
+    height: 1px;
+    background: var(--line);
+    margin: 28px 0 22px;
+  }
+  .activate-account {
+    color: var(--subtle);
+    flex-wrap: wrap;
+    font-size: 0.86rem;
+  }
+  .back {
+    margin: 18px auto 0;
+    width: fit-content;
+  }
+  .back dg-icon {
+    transform: rotate(180deg);
+  }
+  @media (max-width: 740px) {
+    input {
+      font-size: 1rem;
+    }
+    .activate-account {
+      flex-direction: column;
+      gap: 4px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .spinner {
+      animation: spin 0.7s linear infinite;
+    }
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

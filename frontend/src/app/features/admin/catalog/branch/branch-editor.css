@@ -1,0 +1,11 @@
+.branch-general {
+  --columns: 3;
+}
+.branch-notice {
+  margin-bottom: var(--dg-gap);
+  outline: none;
+}
+.branch-loading {
+  display: grid;
+  gap: var(--dg-section);
+}

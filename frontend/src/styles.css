@@ -3,6 +3,8 @@
 @import './styles/tokens.css';
 @import './styles/layout.css';
 @import './styles/animations.css';
+/* Evita que Tailwind confunda el parámetro container de MapLibre con una clase. */
+@source not inline('container');
 
 *,
 *::before,

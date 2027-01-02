@@ -1,0 +1,535 @@
+/* Se importa una vez, después de styles.css, en las entradas que adopten estos controles. */
+:root {
+  --dg-paper: var(--surface);
+  --dg-input-bg: var(--surface);
+  --dg-ink: var(--text);
+  --dg-subtle: color-mix(in srgb, var(--muted) 85%, var(--text));
+  --dg-accent: var(--primary);
+  --dg-on-accent: var(--primary-foreground);
+  --dg-hover: var(--primary-hover);
+  --dg-selected: var(--soft-accent);
+  --dg-stroke: color-mix(in srgb, var(--border-strong) 68%, var(--text));
+  --dg-line: var(--border);
+  --dg-focus: var(--ring);
+  --dg-good: color-mix(in srgb, var(--positive) 86%, var(--text));
+  --dg-bad: color-mix(in srgb, var(--negative) 88%, var(--text));
+  --dg-control: 44px;
+  --dg-icon: 40px;
+  --dg-radius: var(--radius);
+  --dg-card-radius: 12px;
+  --dg-modal-radius: 20px;
+  --dg-shadow: var(--shadow-lg);
+  --dg-halo: 0 0 0 3px color-mix(in srgb, var(--dg-focus) 16%, transparent);
+  --dg-gap: 16px;
+  --dg-stack: 6px;
+  --dg-section: 22px;
+  --dg-pad: clamp(16px, 3vw, 32px);
+  --dg-label: 550 0.875rem/1.45 var(--font-sans);
+  --dg-help: 400 0.8125rem/1.45 var(--font-sans);
+  --dg-value: 400 0.9rem/1.5 var(--font-sans);
+  --dg-heading: 630 1.35rem/1.28 var(--font-sans);
+  --dg-speed: var(--dur-micro);
+  --dg-state: 160ms;
+  --dg-dialog: 220ms;
+}
+:root[data-theme='cocoa'] {
+  --dg-paper: #fffaf1;
+  --dg-input-bg: #fffdf8;
+  --dg-ink: #3f2a20;
+  --dg-subtle: #756153;
+  --dg-accent: #804d34;
+  --dg-on-accent: #fffaf4;
+  --dg-hover: #653923;
+  --dg-focus: #804d34;
+  --dg-line: #decfbd;
+  --dg-stroke: #b59c87;
+  --dg-selected: #f1e1cf;
+  --dg-good: #217043;
+  --dg-bad: #b32e25;
+}
+@media (max-width: 660px) {
+  :root {
+    --dg-control: 46px;
+    --dg-value: 400 1rem/1.45 var(--font-sans);
+    --dg-gap: 14px;
+    --dg-heading: 630 1.15rem/1.3 var(--font-sans);
+  }
+}
+.dg-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
+  gap: var(--dg-gap);
+  align-items: start;
+}
+.dg-grid > * {
+  min-width: 0;
+}
+.dg-wide {
+  grid-column: 1/-1;
+}
+.dg-section {
+  min-width: 0;
+  container-type: inline-size;
+}
+.dg-section + .dg-section {
+  margin-top: var(--dg-section);
+  padding-top: var(--dg-section);
+  border-top: 1px solid var(--dg-line);
+}
+.dg-section > :is(h2, h3, legend) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 var(--dg-gap);
+  font: 610 1rem/1.4 var(--font-sans);
+  color: var(--dg-ink);
+}
+.dg-section > :is(h2, h3, legend) dg-icon {
+  color: var(--dg-accent);
+}
+@container (max-width:490px) {
+  .dg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 620px) {
+  .dg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+dg-field {
+  display: grid;
+  gap: var(--dg-stack);
+  min-width: 0;
+  align-content: start;
+  --edge: var(--dg-stroke);
+  --fill: var(--dg-input-bg);
+  --signal: var(--dg-subtle);
+}
+.dg-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dg-label label {
+  font: var(--dg-label);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.dg-label .dg-optional {
+  font: 400 0.8rem/1.45 var(--font-sans);
+  color: var(--dg-subtle);
+}
+.dg-label dg-icon {
+  color: var(--dg-accent);
+}
+dg-field small {
+  display: block;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+  overflow-wrap: anywhere;
+}
+.dg-feedback:empty {
+  display: none;
+}
+.dg-feedback small {
+  color: var(--signal);
+  animation: dg-issue var(--dg-state) ease-out;
+}
+dg-field[data-state='valid'] {
+  --edge: var(--dg-good);
+  --fill: var(--positive-soft);
+  --signal: var(--dg-good);
+}
+dg-field[data-state='invalid'] {
+  --edge: var(--dg-bad);
+  --fill: var(--negative-soft);
+  --signal: var(--dg-bad);
+}
+dg-field[data-state='pending'] {
+  --edge: var(--info);
+  --signal: var(--info);
+}
+dg-field:is([data-state='disabled'], [data-state='readonly']) {
+  --fill: var(--surface-soft);
+  --edge: var(--dg-line);
+}
+dg-field[data-state='disabled'] .dg-input {
+  cursor: not-allowed;
+  color: var(--dg-subtle);
+}
+.dg-input {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--dg-control);
+  border-radius: var(--dg-radius);
+  border: 1px solid var(--edge);
+  color: var(--dg-subtle);
+  background: var(--fill);
+  padding-inline: 12px;
+  transition:
+    background-color var(--dg-state),
+    box-shadow var(--dg-state),
+    border-color var(--dg-state);
+  font: var(--dg-value);
+}
+.dg-input:focus-within {
+  box-shadow: var(--dg-halo);
+}
+dg-field[data-state='neutral'] .dg-input:focus-within {
+  border-color: var(--dg-focus);
+}
+.dg-input [dgControl]:not([type='checkbox']):not([type='radio']) {
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--dg-control) - 2px);
+  margin: 0;
+  padding: 7px 0;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--dg-ink);
+  font: var(--dg-value);
+}
+.dg-input [dgControl]:disabled {
+  opacity: 1;
+  color: var(--dg-subtle) !important;
+}
+.dg-input [dgControl]::placeholder {
+  color: var(--dg-subtle);
+}
+.dg-input textarea[dgControl] {
+  resize: vertical;
+  min-height: 90px !important;
+}
+.dg-input:has(textarea) {
+  align-items: flex-start;
+}
+.dg-input:has(textarea) dg-icon {
+  margin-top: 11px;
+}
+.dg-input select option {
+  background: var(--dg-paper);
+  color: var(--dg-ink);
+}
+.dg-indicator {
+  color: var(--signal);
+}
+.dg-reveal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--dg-icon);
+  height: var(--dg-icon);
+  border-radius: var(--dg-radius);
+  color: var(--dg-subtle);
+}
+.dg-input .dg-reveal {
+  margin-right: -10px;
+}
+.dg-reveal:hover:enabled {
+  background: var(--dg-selected);
+  color: var(--dg-ink);
+}
+.dg-spin {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dg-turn 0.8s linear infinite;
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  position: relative;
+  padding: 10px 13px;
+  border-radius: var(--dg-card-radius);
+  border: 1px solid var(--edge);
+  background: var(--fill);
+  transition:
+    border-color var(--dg-speed),
+    background-color var(--dg-speed);
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']) .dg-input {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']) label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']):focus-within {
+  outline: 2px solid var(--dg-focus);
+  outline-offset: 2px;
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']) .dg-feedback {
+  grid-column: 1/-1;
+}
+dg-field:is([data-kind='check'], [data-kind='switch'], [data-kind='card']) input {
+  position: relative;
+  accent-color: var(--dg-accent);
+  width: 19px;
+  height: 19px;
+  cursor: pointer;
+}
+dg-field[data-kind='card'].dg-selected:not(
+    [data-state='invalid'],
+    [data-state='disabled'],
+    [data-state='readonly']
+  ) {
+  background: var(--dg-selected);
+  border-color: var(--dg-accent);
+}
+dg-field[data-kind='switch'] input[type='checkbox'] {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 40px;
+  height: 23px;
+  background: var(--dg-subtle);
+  border-radius: 20px;
+  transition: background var(--dg-speed);
+}
+dg-field[data-kind='switch'] input:checked {
+  background: var(--dg-accent);
+}
+dg-field[data-kind='switch'] input::before {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: var(--dg-paper);
+  border-radius: 100%;
+  transform: translateX(3px);
+  transition: transform var(--dg-speed);
+}
+dg-field[data-kind='switch'] input:checked::before {
+  transform: translateX(20px);
+}
+dg-field[data-kind='file'] .dg-input {
+  border-style: dashed;
+  padding: 10px 14px;
+}
+.dg-input input[type='file']::file-selector-button {
+  color: var(--dg-accent);
+  background: var(--dg-selected);
+  font: var(--dg-label);
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+.dg-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--dg-control);
+  padding: 9px 17px;
+  border-radius: var(--dg-radius);
+  border: 1px solid transparent;
+  font: 610 0.875rem/1.35 var(--font-sans);
+  color: var(--dg-on-accent);
+  background: var(--dg-accent);
+  transition:
+    background-color var(--dg-speed),
+    border-color var(--dg-speed);
+}
+.dg-button:hover:enabled {
+  background: var(--dg-hover);
+}
+.dg-button[data-tone='secondary'] {
+  background: transparent;
+  color: var(--dg-accent);
+  border-color: var(--dg-stroke);
+}
+.dg-button[data-tone='secondary']:hover:enabled {
+  background: var(--dg-selected);
+}
+.dg-button[data-tone='danger'] {
+  background: var(--dg-bad);
+  color: var(--surface);
+}
+.dg-button[data-tone='danger']:hover:enabled {
+  background: color-mix(in srgb, var(--dg-bad) 83%, var(--text));
+}
+:is(.dg-button, .dg-reveal):focus-visible {
+  outline: 2px solid var(--dg-focus);
+  outline-offset: 3px;
+}
+.dg-button[aria-busy='true'] {
+  cursor: progress;
+  opacity: 0.85;
+}
+.dg-modal {
+  margin: auto;
+  padding: 0;
+  background: var(--dg-paper);
+  color: var(--dg-ink);
+  overflow: hidden;
+  border: 1px solid var(--dg-line);
+  border-radius: var(--dg-modal-radius);
+  box-shadow: var(--dg-shadow);
+  width: min(var(--dg-width), calc(100vw - 24px));
+  max-width: 100%;
+  max-height: calc(100dvh - 24px);
+}
+.dg-modal::backdrop {
+  background: #22160e88;
+  backdrop-filter: blur(3px);
+}
+.dg-frame {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 28px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.dg-frame > header,
+.dg-frame [dgActions] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px var(--dg-pad);
+}
+.dg-frame > header {
+  border-bottom: 1px solid var(--dg-line);
+}
+.dg-mark {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  color: var(--dg-accent);
+  border-radius: 14px;
+  background: var(--dg-selected);
+}
+.dg-frame h2 {
+  font: var(--dg-heading);
+  letter-spacing: -0.035em;
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.dg-frame > header p {
+  font: var(--dg-help);
+  margin-top: 4px;
+  color: var(--dg-subtle);
+}
+.dg-frame .dg-reveal {
+  margin-left: auto;
+}
+.dg-body {
+  padding: var(--dg-section) var(--dg-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 18px;
+}
+.dg-body:focus-visible {
+  outline-offset: -3px;
+}
+.dg-frame [dgActions] {
+  border-top: 1px solid var(--dg-line);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dg-modal[open] {
+    animation: dg-open var(--dg-dialog) var(--ease-out);
+  }
+  .dg-modal[open].dg-leave {
+    animation: dg-close var(--dg-dialog) ease-in both;
+    pointer-events: none;
+  }
+}
+@media (max-width: 450px), (max-height: 470px) {
+  .dg-mark {
+    display: none;
+  }
+  .dg-frame > header,
+  .dg-frame [dgActions] {
+    padding: 10px 14px;
+    gap: 7px;
+  }
+  .dg-frame .dg-button {
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 395px) {
+  .dg-frame > header p {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .dg-input:focus-within {
+    outline: 2px solid Highlight;
+  }
+  dg-field[data-kind='switch'] input[type='checkbox'] {
+    appearance: auto;
+  }
+  dg-field[data-kind='switch'] input::before {
+    display: none;
+  }
+}
+@keyframes dg-open {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes dg-close {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes dg-issue {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+@keyframes dg-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+html:has(dialog.dg-modal[open]) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dg-spin,
+  .dg-feedback small {
+    animation: none;
+  }
+  dg-field,
+  dg-field *,
+  .dg-button {
+    transition: none !important;
+  }
+}

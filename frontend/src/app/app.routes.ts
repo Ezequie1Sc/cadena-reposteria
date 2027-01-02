@@ -7,16 +7,19 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./features/payment-return/payment-return.routes').then((m) => m.PAYMENT_RETURN_ROUTES),
   },
-  ...['activar', 'restablecer'].map((path) => ({
-    path,
+  {
+    path: 'restablecer',
     canMatch: [guestOnly],
     loadComponent: () => import('./features/auth/access').then((m) => m.AccessPage),
-  })),
+  },
   { path: '', pathMatch: 'full', redirectTo: 'login' },
   {
-    path: 'login',
-    canMatch: [guestOnly],
-    loadComponent: () => import('./features/auth/login/login').then((m) => m.LoginPage),
+    path: '',
+    loadComponent: () => import('./features/auth/portal').then((m) => m.AuthPortal),
+    children: [
+      { path: 'login', canMatch: [guestOnly], children: [] },
+      { path: 'activar', canMatch: [guestOnly], children: [] },
+    ],
   },
   {
     path: 'admin',

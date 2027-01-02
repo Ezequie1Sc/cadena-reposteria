@@ -30,7 +30,7 @@ export const ADMIN_ROUTES: Routes = [
         path: 'branches',
         title: 'Sucursales · DulceGestión',
         data: { resource: 'sucursales' },
-        loadComponent: catalog,
+        loadChildren: () => import('./catalog/branch/branch.routes').then((m) => m.BRANCH_ROUTES),
       },
       {
         path: 'customers',

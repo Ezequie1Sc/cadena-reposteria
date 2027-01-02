@@ -1,0 +1,276 @@
+/* Empleados y administradores. Todos los colores provienen del tema activo. */
+.staff-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.staff-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.staff-filters.staff-with-branch {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+/* Un filtro con valor no es un dato validado: conserva el aspecto neutro. */
+.staff-filters dg-field[data-state='valid'] {
+  --edge: var(--dg-stroke);
+  --fill: var(--dg-input-bg);
+}
+.staff-filters .dg-indicator,
+.staff-filters .dg-feedback {
+  display: none;
+}
+.staff-filters dg-field[data-state='valid'] .dg-input:focus-within {
+  border-color: var(--dg-focus);
+}
+.staff-search {
+  display: flex;
+  gap: 8px;
+}
+.staff-search .dg-button {
+  flex: 1;
+}
+.staff-branch-load {
+  display: grid;
+  gap: var(--dg-stack);
+}
+.staff-branch-load > span {
+  font: var(--dg-label);
+  color: var(--dg-ink);
+}
+.staff-table table {
+  font-size: 0.875rem;
+}
+.staff-table td {
+  padding-block: 10px;
+}
+/* Un fondo más suave conserva el contraste del texto secundario en los cuatro temas. */
+.staff-table tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-soft) 45%, var(--surface));
+}
+.staff-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.staff-person strong,
+.staff-person small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.staff-person strong {
+  font-weight: 600;
+  color: var(--dg-ink);
+}
+.staff-person small {
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.staff-initials {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  font-size: 0.78rem;
+  font-weight: 620;
+  color: var(--dg-ink);
+  background: var(--dg-selected);
+  border-radius: 50%;
+}
+.staff-table .staff-end {
+  text-align: right;
+}
+.staff-table .dg-button {
+  min-height: 38px;
+  padding-block: 7px;
+  white-space: nowrap;
+}
+
+.account-stack {
+  display: grid;
+  gap: 14px;
+}
+.account-stack p {
+  margin: 0;
+  font: var(--dg-value);
+  color: var(--dg-ink);
+}
+.account-stack .account-note,
+.account-note {
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.account-closed {
+  margin: var(--dg-section) 0 0;
+}
+.account-done {
+  margin-bottom: 18px;
+}
+.account-code {
+  display: block;
+  padding: 18px 16px;
+  font:
+    600 1.08rem/1.6 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  letter-spacing: 0.03em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--dg-ink);
+  background: var(--dg-selected);
+  border: 1px dashed var(--dg-accent);
+  border-radius: var(--dg-card-radius);
+  user-select: all;
+}
+.account-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.account-person .staff-initials {
+  width: 44px;
+  height: 44px;
+  font-size: 0.9rem;
+}
+.account-person h3 {
+  flex: 1 1 160px;
+  margin: 0;
+  font: 620 1.1rem/1.35 var(--font-sans);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.account-person + .dg-section {
+  margin-top: var(--dg-section);
+  padding-top: var(--dg-section);
+  border-top: 1px solid var(--dg-line);
+}
+.account-data {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 0;
+}
+.account-data dt {
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.account-data dd {
+  margin: 2px 0 0;
+  font: var(--dg-value);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.account-data .account-grants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.account-operations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.dg-button.account-danger {
+  color: var(--dg-bad);
+  border-color: color-mix(in srgb, var(--dg-bad) 55%, var(--dg-line));
+}
+.dg-button.account-danger:hover:enabled {
+  background: var(--negative-soft);
+}
+.dg-frame h2:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-view {
+    display: block;
+    animation: account-in 200ms var(--ease-out);
+  }
+  .account-view.account-stack {
+    display: grid;
+  }
+  .dg-modal {
+    transition: width var(--dg-dialog) var(--ease-out);
+  }
+  @keyframes account-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+@media (max-width: 1000px) {
+  .staff-filters,
+  .staff-filters.staff-with-branch {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .staff-filters > dg-field:first-child {
+    grid-column: 1/-1;
+  }
+}
+/* En pantallas pequeñas cada cuenta se presenta como tarjeta. */
+@media (max-width: 680px) {
+  .staff-filters,
+  .staff-filters.staff-with-branch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .staff-page .page-header .dg-button {
+    width: 100%;
+  }
+  .staff-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .staff-table :is(table, tbody) {
+    display: grid;
+    gap: 12px;
+  }
+  .staff-table tr {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--dg-line);
+    border-radius: var(--dg-card-radius);
+  }
+  .staff-table td {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .staff-table .staff-person {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+  }
+  .staff-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    font: var(--dg-help);
+    color: var(--dg-subtle);
+  }
+  .staff-table .dg-button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .account-operations .dg-button {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 450px) {
+  .account-data {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

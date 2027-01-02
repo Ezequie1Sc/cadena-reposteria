@@ -1,0 +1,97 @@
+<div class="portal-form">
+  <h1 tabindex="-1" id="access-heading">{{ title }}</h1>
+  @if (done()) {
+    <p class="notice" role="status">Cuenta activada. Ya puedes iniciar sesión.</p>
+  } @else {
+    <p class="intro">Utiliza el código que te entregó tu administrador.</p>
+    <form [formGroup]="form" (ngSubmit)="submit()" class="form-stack" novalidate>
+      <label class="field">
+        <span>Nombre de usuario</span>
+        <div class="input-wrap">
+          <dg-icon class="input-icon" name="user" />
+          <input
+            formControlName="identifier"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+            maxlength="254"
+          />
+        </div>
+      </label>
+      <label class="field">
+        <span>Código de activación</span>
+        <div class="input-wrap">
+          <dg-icon class="input-icon" name="ticket" />
+          <input
+            formControlName="codigo"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            maxlength="39"
+            aria-describedby="format"
+          />
+        </div>
+        <small id="format">Ocho grupos de cuatro caracteres, separados por guiones.</small>
+      </label>
+      <label class="field">
+        <span>Nueva contraseña</span>
+        <div class="input-wrap password-wrap">
+          <dg-icon class="input-icon" name="shield" />
+          <input
+            formControlName="password"
+            [type]="showPassword() ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            aria-describedby="password-rules"
+            minlength="15"
+            maxlength="128"
+          />
+          <button
+            type="button"
+            class="eye"
+            [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+            [attr.aria-pressed]="showPassword()"
+            (click)="showPassword.set(!showPassword())"
+          >
+            <dg-icon [name]="showPassword() ? 'eye-off' : 'eye'" />
+          </button>
+        </div>
+        <small id="password-rules"
+          >Usa entre 15 y 128 caracteres y evita contraseñas comunes.</small
+        >
+      </label>
+      <label class="field">
+        <span>Confirmar contraseña</span>
+        <div class="input-wrap">
+          <dg-icon class="input-icon" name="shield" />
+          <input
+            formControlName="confirm"
+            [type]="showPassword() ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+          />
+        </div>
+      </label>
+      @if (error()) {
+        <p class="login-error" role="alert">
+          <dg-icon name="error" />
+          {{ error() }}
+        </p>
+      }
+      <button type="submit" class="enter" [disabled]="busy()" [attr.aria-busy]="busy()">
+        @if (busy()) {
+          <span class="spinner" aria-hidden="true"></span>
+        }
+        {{ busy() ? 'Guardando…' : title }}
+        @if (!busy()) {
+          <dg-icon name="next" />
+        }
+      </button>
+    </form>
+  }
+  <a class="back" routerLink="/login">
+    <dg-icon name="next" />
+    Volver a iniciar sesión</a
+  >
+</div>

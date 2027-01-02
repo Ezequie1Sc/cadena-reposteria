@@ -1,0 +1,35 @@
+BÚSQUEDA DE DIRECCIONES: CONFIGURACIÓN PENDIENTE PARA PRODUCCIÓN
+
+Estado
+  Desarrollo   Photon, ya configurado en config/local/config.json. No usa clave.
+  Producción   Pendiente. public/config.json no declara proveedor, así que el buscador de
+               direcciones no aparece. El mapa, el marcador y la captura manual sí funcionan.
+               No hace falta resolverlo para publicar el resto de la aplicación.
+
+Por qué dos proveedores
+  Photon (photon.komoot.io) es un servidor público de demostración: pide un uso moderado y no
+  garantiza disponibilidad. Sirve para desarrollar, no para operar.
+  Geoapify permite uso comercial, también en su plan gratuito, con un límite diario de
+  solicitudes y con atribución visible a Geoapify y OpenStreetMap. El formulario ya muestra la
+  atribución del proveedor activo. Revisa los términos y límites vigentes al crear la cuenta.
+
+Pasos para activar Geoapify
+  1. Crea un proyecto en https://myprojects.geoapify.com y genera una clave para este uso.
+  2. Restringe la clave a los dominios de producción (orígenes permitidos). Es indispensable:
+     la clave viaja en el navegador y cualquier visitante puede verla.
+  3. Agrega el bloque "geocoding" al config.json que sirve el despliegue. El formato está en
+     config/geocodificacion.ejemplo.json. Hazlo en el paso de publicación, a partir de una
+     variable secreta del proveedor de hospedaje.
+  4. No escribas la clave en public/config.json ni en otro archivo del repositorio.
+  5. Comprueba en producción: buscar una dirección, elegirla, mover el marcador y guardar.
+     El adaptador de Geoapify se escribió con su documentación y aún no se ha probado con una
+     clave real.
+
+Opciones del bloque "geocoding"
+  provider   "photon" o "geoapify".
+  key        Obligatoria con Geoapify. Photon la ignora.
+  url        Obligatoria con Photon. Opcional con Geoapify. Solo admite https.
+
+La aplicación lee config.json al abrirse, así que cambiar de proveedor no requiere compilar.
+Si el bloque falta, es inválido o no tiene clave, el buscador se oculta sin producir errores.
+Si se agota el límite o falla el servicio, el formulario avisa y permite la captura manual.

@@ -1,0 +1,312 @@
+:host {
+  display: block;
+  margin-top: var(--dg-section);
+  padding-top: var(--dg-section);
+  border-top: 1px solid var(--dg-line);
+  --map-height: clamp(270px, 36dvh, 350px);
+}
+.optional {
+  margin-left: auto;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.map {
+  position: relative;
+  isolation: isolate;
+  height: var(--map-height);
+  border-radius: var(--dg-card-radius);
+  border: 1px solid var(--dg-stroke);
+  background: var(--surface-soft);
+}
+.canvas,
+.cover {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px;
+  overflow: hidden;
+}
+.cover {
+  z-index: 1;
+  background: var(--dg-paper);
+}
+.search {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  max-width: 460px;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: var(--dg-control);
+  padding-left: 13px;
+  border: 1px solid var(--dg-stroke);
+  border-radius: var(--dg-radius);
+  background: var(--dg-paper);
+  color: var(--dg-subtle);
+  box-shadow: var(--shadow-md);
+}
+.search-box:focus-within {
+  border-color: var(--dg-focus);
+  box-shadow: var(--dg-halo), var(--shadow-md);
+}
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--dg-control) - 2px);
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--dg-ink);
+  font: var(--dg-value);
+}
+.search-box input::placeholder {
+  color: var(--dg-subtle);
+  opacity: 1;
+}
+.search-box button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--dg-radius);
+  color: inherit;
+}
+.search-box .dg-spin:last-child {
+  margin-right: 13px;
+}
+.results {
+  margin-top: 6px;
+  max-height: calc(var(--map-height) - 84px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--dg-line);
+  border-radius: var(--dg-card-radius);
+  background: var(--dg-paper);
+  box-shadow: var(--shadow-md);
+}
+.results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.results li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 13px;
+  cursor: pointer;
+  font: var(--dg-label);
+  color: var(--dg-ink);
+}
+.results li dg-icon {
+  color: var(--dg-accent);
+}
+.results li[aria-selected='true'] {
+  background: var(--dg-selected);
+}
+.results small {
+  display: block;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.search-note {
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.search-note:has(button),
+.results ul:empty + .search-note {
+  padding: 12px 13px;
+}
+.locate {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--dg-control);
+  padding: 0 15px;
+  border: 1px solid var(--dg-stroke);
+  border-radius: 999px;
+  background: var(--dg-paper);
+  color: var(--dg-accent);
+  box-shadow: var(--shadow-md);
+  font: 610 0.875rem/1.35 var(--font-sans);
+}
+.locate:hover:enabled {
+  background: var(--dg-selected);
+}
+.status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--dg-line);
+  border-radius: var(--dg-card-radius);
+  background: var(--surface-soft);
+  color: var(--dg-ink);
+}
+.status > dg-icon {
+  color: var(--dg-accent);
+}
+.status > p {
+  flex: 1 1 240px;
+  font: var(--dg-help);
+  color: var(--dg-ink);
+}
+.status strong {
+  display: block;
+  font: 610 0.875rem/1.4 var(--font-sans);
+}
+.status.chosen {
+  border-color: var(--dg-good);
+  background: var(--positive-soft);
+}
+.status.chosen > dg-icon {
+  color: var(--dg-good);
+}
+.status.info {
+  border-color: var(--info);
+  background: var(--info-soft);
+}
+.status.info > dg-icon {
+  color: var(--info);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.text {
+  min-height: 36px;
+  padding: 0 6px;
+  color: var(--dg-accent);
+  font: 610 0.8125rem/1.4 var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:is(.text, .locate, .search-box button):focus-visible {
+  outline: 2px solid var(--dg-focus);
+  outline-offset: 2px;
+}
+.notes p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 10px;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.notes p.bad {
+  color: var(--dg-bad);
+}
+.suggestion {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px dashed var(--dg-stroke);
+  border-radius: var(--dg-card-radius);
+}
+.suggestion p {
+  display: block;
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--dg-ink);
+}
+.address {
+  --columns: 3;
+}
+.address,
+.coordinates {
+  margin-top: 18px;
+}
+.credit {
+  margin-top: 12px;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.credit a {
+  text-decoration: underline;
+}
+/* MapLibre crea estos elementos fuera de la plantilla. */
+.canvas ::ng-deep .branch-pin {
+  cursor: grab;
+  border-radius: 10px;
+}
+.canvas ::ng-deep .branch-pin:active {
+  cursor: grabbing;
+}
+.canvas ::ng-deep .branch-pin:focus-visible {
+  outline: 3px solid var(--dg-focus);
+  outline-offset: 2px;
+}
+.canvas ::ng-deep .branch-pin svg {
+  display: block;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 35%));
+}
+.canvas ::ng-deep .branch-pin path {
+  fill: var(--dg-accent);
+  stroke: var(--dg-paper);
+  stroke-width: 2.5;
+}
+.canvas ::ng-deep .branch-pin circle {
+  fill: var(--dg-paper);
+}
+.canvas ::ng-deep .maplibregl-map {
+  font: 400 0.75rem/1.5 var(--font-sans);
+}
+.canvas ::ng-deep .maplibregl-canvas:focus-visible {
+  outline: 3px solid var(--dg-focus);
+  outline-offset: -3px;
+}
+.canvas ::ng-deep .maplibregl-ctrl-group {
+  background: var(--dg-paper);
+  border: 1px solid var(--dg-stroke);
+  border-radius: var(--dg-radius);
+  box-shadow: var(--shadow-md);
+}
+.canvas ::ng-deep .maplibregl-ctrl-group button {
+  width: 40px;
+  height: 40px;
+}
+.canvas ::ng-deep .maplibregl-ctrl-group button + button {
+  border-top-color: var(--dg-line);
+}
+.canvas ::ng-deep .maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--dg-paper) 88%, transparent);
+  color: var(--dg-ink);
+}
+.canvas ::ng-deep .maplibregl-ctrl-attrib a {
+  color: var(--dg-ink);
+}
+:host-context([data-theme='dark']) .canvas ::ng-deep .maplibregl-ctrl-icon,
+:host-context([data-theme='dark']) .canvas ::ng-deep .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+@media (max-width: 620px) {
+  .locate {
+    bottom: 58px;
+  }
+  .canvas ::ng-deep .maplibregl-ctrl-attrib {
+    font-size: 0.6875rem;
+  }
+  .status .actions:has(.dg-button) {
+    width: 100%;
+  }
+  .status .actions .dg-button:last-child {
+    flex: 1;
+  }
+}

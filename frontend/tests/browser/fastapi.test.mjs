@@ -114,11 +114,11 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await page.getByText('user1@example.com', { exact: true }).waitFor();
   await capture('08-administradores');
   await page.getByRole('button', { name: 'Registrar administrador' }).click();
-  const adminForm = page.getByRole('dialog', { name: 'Registrar cuenta' });
+  const adminForm = page.getByRole('dialog', { name: 'Registrar administrador' });
   await adminForm.getByLabel('Nombre', { exact: true }).fill('Administración');
   await adminForm.getByLabel('Apellido', { exact: true }).fill('Local');
   await adminForm.getByLabel('Nombre de usuario').fill('admin.local');
-  await adminForm.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await adminForm.getByRole('button', { name: 'Registrar administrador' }).click();
   const receipt = page.getByRole('dialog', { name: 'Código de entrega personal' });
   await receipt.locator('code').waitFor();
   await page
@@ -136,7 +136,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await nav('Empleados');
   await page.locator('tbody').getByText('E2', { exact: true }).waitFor();
   await capture('09-empleados');
-  const dialog = page.locator('dialog.account-dialog[open]');
+  const dialog = page.locator('dialog.dg-modal[open]');
   const worker = 'operador.local';
   await page.getByRole('button', { name: 'Registrar empleado' }).click();
   await dialog.getByLabel('Nombre', { exact: true }).fill('Operador');
@@ -146,7 +146,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await dialog.getByLabel('Sucursal').selectOption({ label: 'Sucursal 1' });
   for (const label of ['Vender', 'Operar caja', 'Gestionar pedidos', 'Repartir'])
     await dialog.getByLabel(label, { exact: true }).check();
-  await dialog.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await dialog.getByRole('button', { name: 'Registrar empleado' }).click();
   await dialog.locator('code').waitFor();
   const activation = await dialog.locator('code').innerText();
   assert.match(activation, /^(?:[A-F0-9]{4}-){7}[A-F0-9]{4}$/);
