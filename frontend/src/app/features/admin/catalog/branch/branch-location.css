@@ -115,6 +115,12 @@
   border-radius: var(--dg-radius);
   color: inherit;
 }
+.search-box .go {
+  width: auto;
+  padding: 0 10px;
+  color: var(--dg-accent);
+  font: 610 0.875rem/1.35 var(--font-sans);
+}
 .search-box .dg-spin:last-child {
   margin-right: 13px;
 }
