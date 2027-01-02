@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ViewEncapsulation,
   computed,
   effect,
   inject,
@@ -10,7 +11,14 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { posIcons } from '../../../../shared/components/icon/pos-icons';
 import { EmptyState, Skeleton } from '../../../../shared/components/feedback/feedback';
+import { NavIcon } from '../../../../shared/components/icon/icon';
+import { DgAlert } from '../../../../shared/ui/alert';
+import { DgButton } from '../../../../shared/ui/button';
+import { DgControl, DgField } from '../../../../shared/ui/forms/field';
+import { DgForm } from '../../../../shared/ui/forms/form';
+import { DgPagination } from '../../../../shared/ui/pagination';
 import { DataTable } from '../../../../shared/components/data-table/data-table';
 import { HorizontalBarChart, type BarDatum } from '../../../../shared/charts/bar-chart';
 import { DonutChart, type DonutSlice } from '../../../../shared/charts/donut-chart';
@@ -19,6 +27,7 @@ import {
   CatalogEntry,
   ReportName,
   cents,
+  readable,
   columnTitles,
   currentDay,
   formatMoney,
@@ -60,9 +69,30 @@ const initial = (): Filter => ({
 @Component({
   selector: 'app-admin-reports',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState, Skeleton, DataTable, HorizontalBarChart, DonutChart, FormsModule, RouterLink],
+  imports: [
+    EmptyState,
+    Skeleton,
+    NavIcon,
+    DgAlert,
+    DgButton,
+    DgControl,
+    DgField,
+    DgForm,
+    DgPagination,
+    DataTable,
+    HorizontalBarChart,
+    DonutChart,
+    FormsModule,
+    RouterLink,
+  ],
   templateUrl: './reports.html',
-  styleUrl: './reports.css',
+  styleUrls: [
+    '../../../../../styles/design-system.css',
+    '../../catalog/catalog.css',
+    '../../../commerce/commerce.css',
+    './reports.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class ReportsPage {
   private readonly api = inject(Api);
@@ -71,6 +101,57 @@ export class ReportsPage {
   readonly types = Object.keys(reportTitles) as ReportName[];
   readonly columns = reportColumns;
   readonly labels = columnTitles;
+  readonly downloadIcon = posIcons.download;
+  readonly icons: Record<ReportName, string> = {
+    canales: 'store',
+    ventas: 'sales',
+    productos: 'cake',
+    pagos: 'payment',
+    inventarios: 'stock',
+    movimientos: 'orders',
+  };
+  readonly ranges = [
+    { label: 'Hoy', days: 1 },
+    { label: '7 días', days: 7 },
+    { label: '30 días', days: 30 },
+    { label: '90 días', days: 90 },
+  ];
+  readonly send = () => this.apply();
+  setRange(days: number) {
+    this.draft.to = currentDay();
+    this.draft.from = shiftDay(this.draft.to, 1 - days);
+  }
+  isRange(days: number) {
+    return this.draft.to === currentDay() && this.draft.from === shiftDay(this.draft.to, 1 - days);
+  }
+  /** Presentación legible de los códigos. La exportación conserva los valores originales. */
+  readonly shown = computed(() => {
+    const keys = this.columns[this.applied().name];
+    return this.cells().map((row) =>
+      row.map((cell, i) =>
+        ['canal', 'metodo', 'estado', 'tipo', 'referencia_tipo'].includes(keys[i])
+          ? readable(cell)
+          : cell,
+      ),
+    );
+  });
+  readonly numeric = computed(() =>
+    this.columns[this.applied().name].flatMap((key, i) =>
+      [
+        'productos',
+        'envios',
+        'devoluciones',
+        'neto',
+        'ventas',
+        'total',
+        'cantidad',
+        'pagos',
+        'stock_minimo',
+      ].includes(key)
+        ? [i]
+        : [],
+    ),
+  );
   draft = initial();
   readonly applied = signal<Filter>(this.draft);
   readonly rows = signal<ReportRow[]>([]);
@@ -127,7 +208,7 @@ export class ReportsPage {
     const valueKey = filter.name === 'canales' ? 'neto' : 'total';
     const buckets = new Map<string, number>();
     for (const row of this.rows()) {
-      const label = this.format(labelKey, row[labelKey] ?? row['estado'] ?? 'Otro');
+      const label = readable(this.format(labelKey, row[labelKey] ?? row['estado'] ?? 'Otro'));
       const val = cents(row[valueKey] ?? 0) || 0;
       if (val > 0) buckets.set(label, (buckets.get(label) ?? 0) + val);
     }

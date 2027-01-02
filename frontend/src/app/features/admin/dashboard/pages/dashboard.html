@@ -8,23 +8,25 @@
 
     <div class="dash-controls">
       @if (branchBusy()) {
-        <dg-skeleton shape="filter" />
+        <div class="list-wait dash-branch">
+          <span>Sucursal</span>
+          <dg-skeleton shape="select" [decorative]="true" />
+        </div>
       } @else if (branchError()) {
-        <button type="button" class="btn" (click)="retry.set(retry() + 1)">
+        <button type="button" class="dg-button" data-tone="secondary" (click)="retry.set(retry() + 1)">
           Recargar sucursales
         </button>
       } @else {
-        <label class="field dash-branch">
-          <span>Sucursal</span>
-          <select [ngModel]="branch()" (ngModelChange)="branch.set($event)">
+        <dg-field class="dash-branch" label="Sucursal" icon="store">
+          <select dgControl [ngModel]="branch()" (ngModelChange)="branch.set($event)">
             <option value="">Todas las sucursales</option>
             @for (b of branches(); track b.id) {
               <option [value]="b.id">{{ b.nombre }}</option>
             }
           </select>
-        </label>
+        </dg-field>
       }
-      <a class="btn btn-primary" routerLink="/admin/reports">
+      <a class="dg-button" routerLink="/admin/reports">
         <dg-icon name="chart" [size]="16" />
         Reportes
       </a>
@@ -32,12 +34,20 @@
   </header>
 
   @if (loading()) {
-    <dg-skeleton shape="dashboard" />
+    <dg-skeleton shape="dashboard" [rows]="5" label="Cargando indicadores" />
+    <div class="analytics-bento">
+      <div class="panel"><dg-skeleton shape="chart" height="260px" [decorative]="true" /></div>
+      <div class="panel"><dg-skeleton shape="table" [decorative]="true" /></div>
+    </div>
   } @else if (error()) {
-    <div class="panel state" role="alert">
-      <h2>Indicadores no disponibles</h2>
-      <p>{{ error() }}</p>
-      <button type="button" class="btn" (click)="retry.set(retry() + 1)">Reintentar</button>
+    <div class="panel">
+      <dg-skeleton
+        state="error"
+        height="260px"
+        [errorMessage]="'Indicadores no disponibles. ' + error()"
+        [retryable]="true"
+        (retry)="retry.set(retry() + 1)"
+      />
     </div>
   } @else if (summary(); as s) {
     <!-- FILA KPI ANIMADA (BENTO SUPERIOR) -->
@@ -125,7 +135,7 @@
     <!-- ANALÍTICA PRINCIPAL (AREA CHART + TOP PRODUCTOS) -->
     <div class="analytics-bento">
       <article class="panel chart-card">
-        <div class="card-head">
+        <div class="dash-head">
           <div>
             <p class="eyebrow">Ventas confirmadas</p>
             <h2>Evolución de ventas</h2>
@@ -147,20 +157,21 @@
         </div>
 
         @if (chartBusy()) {
-          <dg-skeleton shape="chart" />
+          <dg-skeleton shape="chart" height="320px" label="Cargando ventas" />
         } @else if (chartError()) {
-          <div class="state" role="alert">
-            <p>{{ chartError() }}</p>
-            <button type="button" class="btn" (click)="chartRetry.set(chartRetry() + 1)">
-              Reintentar
-            </button>
-          </div>
+          <dg-skeleton
+            state="error"
+            height="320px"
+            [errorMessage]="chartError()"
+            [retryable]="true"
+            (retry)="chartRetry.set(chartRetry() + 1)"
+          />
         } @else if (!sales().length) {
-          <div class="empty">
-            <dg-icon name="chart" [size]="24" />
-            <h3>Sin ventas en este periodo</h3>
-            <p>Las ventas confirmadas aparecerán en la gráfica.</p>
-          </div>
+          <dg-empty
+            title="Sin ventas en este periodo"
+            description="Las ventas confirmadas aparecerán en la gráfica."
+            icon="chart"
+          />
         } @else {
           <div class="chart-summary-strip">
             <div>
@@ -188,7 +199,7 @@
             }
           </div>
 
-          <div class="plot">
+          <div class="dash-plot">
             <dg-area-line-chart
               [points]="areaPoints()"
               [ariaLabel]="'Ventas diarias entre ' + firstDay() + ' y ' + lastDay()"
@@ -197,7 +208,7 @@
 
           <details class="daily-details">
             <summary>Ver importes diarios ({{ series().length }} días)</summary>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Importes diarios">
               <table>
                 <thead>
                   <tr>
@@ -222,7 +233,7 @@
       </article>
 
       <article class="panel ranking-card">
-        <div class="card-head">
+        <div class="dash-head">
           <div>
             <p class="eyebrow">Este mes</p>
             <h2>Productos más vendidos</h2>
@@ -231,11 +242,11 @@
         </div>
 
         @if (!topProductsBars().length) {
-          <div class="empty">
-            <dg-icon name="cake" [size]="24" />
-            <h3>Aún no hay productos vendidos</h3>
-            <p>El ranking se calcula con ventas confirmadas.</p>
-          </div>
+          <dg-empty
+            title="Aún no hay productos vendidos"
+            description="El ranking se calcula con ventas confirmadas."
+            icon="cake"
+          />
         } @else {
           <dg-bar-chart
             [items]="topProductsBars()"
@@ -249,54 +260,67 @@
     <!-- FILA INFERIOR: VENTAS RECIENTES + DISTRIBUCIÓN Y COBERTURA -->
     <div class="bottom-bento">
       <section class="panel recent-card">
-        <div class="card-head">
+        <div class="dash-head">
           <div>
             <p class="eyebrow">Actividad</p>
             <h2>Ventas recientes</h2>
           </div>
-          <a class="btn" routerLink="/admin/sales">Ver todas</a>
+          <a class="dg-button" data-tone="secondary" routerLink="/admin/sales">Ver todas</a>
         </div>
 
-        @if (recentError()) {
-          <p class="alert-error" role="alert">{{ recentError() }}</p>
+        @if (recentBusy() || recentError()) {
+          <dg-skeleton
+            shape="table"
+            [rows]="5"
+            label="Cargando ventas recientes"
+            [state]="recentBusy() ? 'loading' : 'error'"
+            [errorMessage]="recentError()"
+            [retryable]="true"
+            (retry)="retry.set(retry() + 1)"
+          />
         } @else if (recent().length) {
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Folio</th>
-                  <th>Sucursal</th>
-                  <th>Canal</th>
-                  <th>Total</th>
-                  <th>Estado</th>
+          <div class="list-table">
+            <table role="table">
+              <caption class="list-caption">Ventas recientes</caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Folio</th>
+                  <th role="columnheader" scope="col">Sucursal</th>
+                  <th role="columnheader" scope="col">Canal</th>
+                  <th role="columnheader" scope="col" class="list-end">Total</th>
+                  <th role="columnheader" scope="col">Estado</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 @for (v of recent(); track v.id) {
-                  <tr>
-                    <td class="folio-cell">{{ v.numero_venta }}</td>
-                    <td>#{{ v.sucursal_id }}</td>
-                    <td><dg-badge tone="neutral">{{ v.tipo }}</dg-badge></td>
-                    <td class="money-cell">{{ money(v.total!) }}</td>
-                    <td><dg-badge [tone]="saleTone(v.estado)">{{ v.estado }}</dg-badge></td>
+                  <tr role="row">
+                    <td role="cell" class="money-cell">{{ v.numero_venta }}</td>
+                    <td role="cell" data-label="Sucursal">{{ branchName(v.sucursal_id) }}</td>
+                    <td role="cell" data-label="Canal">{{ readable(v.tipo) }}</td>
+                    <td role="cell" data-label="Total" class="list-end money-cell">
+                      {{ money(v.total!) }}
+                    </td>
+                    <td role="cell" data-label="Estado">
+                      <dg-badge [tone]="saleTone(v.estado)">{{ readable(v.estado) }}</dg-badge>
+                    </td>
                   </tr>
                 }
               </tbody>
             </table>
           </div>
         } @else {
-          <div class="empty">
-            <dg-icon name="sales" [size]="22" />
-            <h3>Sin ventas registradas</h3>
-            <p>Las ventas recientes aparecerán aquí.</p>
-          </div>
+          <dg-empty
+            title="Sin ventas registradas"
+            description="Las ventas recientes aparecerán aquí."
+            icon="sales"
+          />
         }
       </section>
 
       <div class="side-stack">
         @if (channelSlices().length) {
           <article class="panel">
-            <div class="card-head">
+            <div class="dash-head">
               <div>
                 <p class="eyebrow">Últimos {{ days() }} días</p>
                 <h2>Distribución por canal</h2>
@@ -312,7 +336,7 @@
         }
 
         <section class="panel operations-card">
-          <div class="card-head">
+          <div class="dash-head">
             <div>
               <p class="eyebrow">Estructura</p>
               <h2>Catálogo y cobertura</h2>

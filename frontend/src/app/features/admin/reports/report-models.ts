@@ -33,6 +33,19 @@ export function cents(amount: string | number) {
   const [units, fraction = ''] = String(amount).split('.');
   return Number(units + fraction.padEnd(2, '0').slice(0, 2));
 }
+/** Convierte un código como EN_LINEA en un texto legible. */
+export function readable(code: string | null | undefined) {
+  if (!code || !/^[A-ZÁÉÍÓÚÑ_]+$/.test(code)) return code ?? '—';
+  const known: Record<string, string> = {
+    EN_LINEA: 'En línea',
+    FISICA: 'Mostrador',
+    SPEI: 'SPEI',
+    DEVOLUCION: 'Devolución',
+    RECOLECCION: 'Recolección',
+  };
+  const text = code.replaceAll('_', ' ').toLowerCase();
+  return known[code] ?? text[0].toUpperCase() + text.slice(1);
+}
 export const formatMoney = (value: string | number) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(value));
 

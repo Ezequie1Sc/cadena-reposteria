@@ -1,125 +1,157 @@
-<section class="page">
+<section class="page trade-page reports-page">
   <header class="page-header">
-    <div aria-hidden="true"></div>
-    <a class="btn" routerLink="/admin/dashboard">Ver resumen general</a>
+    <p class="trade-quiet">Consulta ingresos, productos, pagos y existencias por periodo.</p>
+    <div class="trade-actions">
+      <a class="dg-button" data-tone="secondary" routerLink="/admin/dashboard">
+        Ver resumen general
+      </a>
+    </div>
   </header>
 
-  <nav class="report-tabs" aria-label="Tipo de reporte">
+  <nav class="report-tabs" aria-label="Tipo de reporte" tabindex="0">
     @for (name of types; track name) {
       <button
         type="button"
-        class="btn"
-        [class.current]="applied().name === name"
         [attr.aria-pressed]="applied().name === name"
         (click)="select(name)"
       >
+        <dg-icon [name]="icons[name]" [size]="18" />
         {{ titles[name] }}
       </button>
     }
   </nav>
 
-  <form class="panel filters" (ngSubmit)="apply()">
-    @if (loading() && !branches().length) {
-      <dg-skeleton shape="filter" />
-    } @else {
-      <label class="field">
-        Sucursal
-        <select [(ngModel)]="draft.branch" name="branch">
-          <option value="">Todas las sucursales</option>
-          @for (b of branches(); track b.id) {
-            <option [value]="b.id">{{ b.nombre }}</option>
-          }
-        </select>
-      </label>
-    }
-
-    @if (draft.name !== 'inventarios') {
-      <label class="field">
-        Mes completo
-        <input type="month" name="month" [ngModel]="selectedMonth" (ngModelChange)="setMonth($event)" />
-      </label>
-      <label class="field">Desde<input type="date" name="from" [(ngModel)]="draft.from" /></label>
-      <label class="field">
-        Hasta (inclusive)<input type="date" name="to" [(ngModel)]="draft.to" />
-      </label>
-    }
-
-    @if (draft.name === 'ventas') {
-      <label class="field">
-        Agrupar por
-        <select [(ngModel)]="draft.group" name="group">
-          <option value="dia">Día</option>
-          <option value="semana">Semana</option>
-          <option value="mes">Mes</option>
-          <option value="anio">Año</option>
-          <option value="sucursal">Sucursal</option>
-          <option value="empleado">Empleado</option>
-        </select>
-      </label>
-      <label class="field">
-        Orden
-        <select name="order" [(ngModel)]="draft.order">
-          <option value="grupo">Por grupo</option>
-          <option value="total_desc">Mayor importe</option>
-          <option value="total_asc">Menor importe</option>
-        </select>
-      </label>
-    }
-
-    @if (draft.name === 'productos') {
-      <label class="check">
-        <input type="checkbox" name="least" [(ngModel)]="draft.least" />Menos vendidos primero
-      </label>
-    }
-    @if (draft.name === 'pagos') {
-      <label class="check">
-        <input type="checkbox" name="paid" [(ngModel)]="draft.paid" />Solo confirmados
-      </label>
-    }
-    @if (draft.name === 'inventarios') {
-      <label class="check">
-        <input type="checkbox" name="low" [(ngModel)]="draft.low" />Solo con stock bajo
-      </label>
-    }
-    @if (draft.name === 'movimientos') {
-      <label class="field">
-        Tipo
-        <select name="movement" [(ngModel)]="draft.movement">
-          <option value="">Todos</option>
-          @for (type of ['ENTRADA', 'SALIDA', 'VENTA', 'AJUSTE', 'TRASPASO']; track type) {
-            <option [value]="type">{{ type }}</option>
-          }
-        </select>
-      </label>
-    }
-
-    <button class="btn btn-primary" type="submit" [disabled]="loading()">Aplicar filtros</button>
-    @if (draft.name !== 'inventarios') {
-      <small class="zone">Fechas en la zona horaria {{ zone }}.</small>
-    }
-    @if (formError()) {
-      <p role="alert" class="alert-error">{{ formError() }}</p>
-    }
-  </form>
-
-  <div class="panel result">
-    <header>
-      <h2>{{ titles[applied().name] }}</h2>
-      @if (!loading() && !error() && rows().length) {
-        <div class="actions">
-          <span>Página {{ page() }}</span>
-          <button type="button" class="btn" (click)="exportPage()">Exportar página CSV</button>
+  <article class="panel trade-panel">
+    <form class="trade-filters" novalidate [dgForm]="send">
+      @if (loading() && !branches().length) {
+        <div class="list-wait">
+          <span>Sucursal</span>
+          <dg-skeleton shape="select" [decorative]="true" />
+        </div>
+      } @else {
+        <dg-field label="Sucursal" icon="store">
+          <select dgControl [(ngModel)]="draft.branch" name="branch">
+            <option value="">Todas las sucursales</option>
+            @for (b of branches(); track b.id) {
+              <option [value]="b.id">{{ b.nombre }}</option>
+            }
+          </select>
+        </dg-field>
+      }
+      @if (draft.name !== 'inventarios') {
+        <dg-field label="Mes completo">
+          <input
+            dgControl
+            type="month"
+            name="month"
+            [ngModel]="selectedMonth"
+            (ngModelChange)="setMonth($event)"
+          />
+        </dg-field>
+        <dg-field label="Desde">
+          <input dgControl type="date" name="from" [(ngModel)]="draft.from" />
+        </dg-field>
+        <dg-field label="Hasta (inclusive)">
+          <input dgControl type="date" name="to" [(ngModel)]="draft.to" />
+        </dg-field>
+      }
+      @if (draft.name === 'ventas') {
+        <dg-field label="Agrupar por">
+          <select dgControl [(ngModel)]="draft.group" name="group">
+            <option value="dia">Día</option>
+            <option value="semana">Semana</option>
+            <option value="mes">Mes</option>
+            <option value="anio">Año</option>
+            <option value="sucursal">Sucursal</option>
+            <option value="empleado">Empleado</option>
+          </select>
+        </dg-field>
+        <dg-field label="Orden">
+          <select dgControl name="order" [(ngModel)]="draft.order">
+            <option value="grupo">Por grupo</option>
+            <option value="total_desc">Mayor importe</option>
+            <option value="total_asc">Menor importe</option>
+          </select>
+        </dg-field>
+      }
+      @if (draft.name === 'movimientos') {
+        <dg-field label="Tipo">
+          <select dgControl name="movement" [(ngModel)]="draft.movement">
+            <option value="">Todos</option>
+            <option value="ENTRADA">Entrada</option>
+            <option value="SALIDA">Salida</option>
+            <option value="VENTA">Venta</option>
+            <option value="AJUSTE">Ajuste</option>
+            <option value="TRASPASO">Traspaso</option>
+          </select>
+        </dg-field>
+      }
+      @if (draft.name === 'productos') {
+        <dg-field class="report-check" kind="check" label="Menos vendidos primero">
+          <input dgControl type="checkbox" name="least" [(ngModel)]="draft.least" />
+        </dg-field>
+      }
+      @if (draft.name === 'pagos') {
+        <dg-field class="report-check" kind="check" label="Solo confirmados">
+          <input dgControl type="checkbox" name="paid" [(ngModel)]="draft.paid" />
+        </dg-field>
+      }
+      @if (draft.name === 'inventarios') {
+        <dg-field class="report-check" kind="check" label="Solo con stock bajo">
+          <input dgControl type="checkbox" name="low" [(ngModel)]="draft.low" />
+        </dg-field>
+      }
+      @if (draft.name !== 'inventarios') {
+        <div class="trade-period">
+          <span id="report-range">Periodo rápido</span>
+          <div role="group" aria-labelledby="report-range">
+            @for (range of ranges; track range.days) {
+              <button
+                type="button"
+                [attr.aria-pressed]="isRange(range.days)"
+                (click)="setRange(range.days)"
+              >
+                {{ range.label }}
+              </button>
+            }
+          </div>
         </div>
       }
-    </header>
-
-    @if (loading()) {
-      <dg-skeleton shape="table" />
-    } @else if (error()) {
-      <div class="state" role="alert">
-        <p>{{ error() }}</p>
-        <button type="button" class="btn" (click)="load()">Reintentar</button>
+      <div class="trade-apply trade-issue">
+        @if (formError()) {
+          <dg-alert tone="negative">{{ formError() }}</dg-alert>
+        }
+        <div class="trade-actions">
+          <button dgButton [busy]="loading()">Aplicar filtros</button>
+          @if (draft.name !== 'inventarios') {
+            <small class="trade-quiet">Fechas en la zona horaria {{ zone }}.</small>
+          }
+        </div>
       </div>
+    </form>
+
+    <div class="trade-head">
+      <h2 class="trade-title">{{ titles[applied().name] }}</h2>
+      @if (!loading() && !error() && rows().length) {
+        <button type="button" dgButton="secondary" (click)="exportPage()">
+          <dg-icon [name]="downloadIcon" [size]="18" />Exportar página CSV
+        </button>
+      }
+    </div>
+
+    @if (loading() || error()) {
+      @if (loading() && applied().name !== 'inventarios' && applied().name !== 'movimientos') {
+        <dg-skeleton shape="chart" [decorative]="true" />
+      }
+      <dg-skeleton
+        shape="table"
+        label="Cargando reporte"
+        [rows]="6"
+        [state]="loading() ? 'loading' : 'error'"
+        [errorMessage]="error()"
+        [retryable]="true"
+        (retry)="load()"
+      />
     } @else if (!rows().length) {
       <dg-empty
         title="Sin registros en este periodo"
@@ -130,29 +162,45 @@
       @if (periodTotal(); as total) {
         <div class="report-visual">
           @if (applied().name === 'productos') {
-            <strong>Productos del periodo · {{ total }} MXN</strong>
+            <p class="report-total">
+              <span>Productos del periodo</span> <strong>{{ total }} MXN</strong>
+            </p>
             <small>Unidades netas de devoluciones. El importe excluye envíos.</small>
           } @else {
-            <strong>Ingreso neto del periodo · {{ total }} MXN</strong>
-            <small>Cobros confirmados menos devoluciones, por fecha de cobro. Las semanas inician el lunes.</small>
+            <p class="report-total">
+              <span>Ingreso neto del periodo</span> <strong>{{ total }} MXN</strong>
+            </p>
+            <small>
+              Cobros confirmados menos devoluciones, por fecha de cobro. Las semanas inician el
+              lunes.
+            </small>
           }
         </div>
       }
       @if (applied().name === 'pagos' && !applied().paid) {
-        <p class="report-visual">Intentos por fecha de registro e importe original. No representan ingresos.</p>
+        <dg-alert>
+          Intentos por fecha de registro e importe original. No representan ingresos.
+        </dg-alert>
       }
       @if (barItems().length) {
         <div class="report-visual">
-          <p class="eyebrow">{{ applied().name === 'productos' ? 'Unidades vendidas' : 'Ingreso neto' }} · primeros {{ barItems().length }} grupos de esta página</p>
+          <h3>
+            {{ applied().name === 'productos' ? 'Unidades vendidas' : 'Ingreso neto' }} · primeros
+            {{ barItems().length }} grupos de esta página
+          </h3>
           <dg-bar-chart
             [items]="barItems()"
-            [ranked]="page() === 1 && (applied().name === 'productos' || (applied().group === 'sucursal' && applied().order !== 'grupo'))"
+            [ranked]="
+              page() === 1 &&
+              (applied().name === 'productos' ||
+                (applied().group === 'sucursal' && applied().order !== 'grupo'))
+            "
             [ariaLabel]="'Gráfica de barras de ' + titles[applied().name]"
           />
         </div>
       } @else if (donutSlices().length) {
         <div class="report-visual">
-          <p class="eyebrow">Distribución porcentual</p>
+          <h3>Distribución porcentual</h3>
           <dg-donut-chart
             [slices]="donutSlices()"
             totalLabel="Total página"
@@ -161,18 +209,21 @@
           />
         </div>
       }
-      <dg-data-table [caption]="titles[applied().name]" [headers]="headers()" [rows]="cells()" />
+      <dg-data-table
+        [caption]="titles[applied().name]"
+        [headers]="headers()"
+        [rows]="shown()"
+        [numeric]="numeric()"
+      />
+      @if (hasNext() || page() > 1) {
+        <dg-pagination
+          [summary]="'Página ' + page()"
+          [hasPrev]="page() > 1"
+          [hasNext]="hasNext()"
+          (prev)="page.set(page() - 1)"
+          (next)="page.set(page() + 1)"
+        />
+      }
     }
-
-    @if (!loading() && !error() && (hasNext() || page() > 1)) {
-      <nav class="pages" aria-label="Páginas del reporte">
-        <button type="button" class="btn" [disabled]="page() === 1" (click)="page.set(page() - 1)">
-          Anterior
-        </button>
-        <button type="button" class="btn" [disabled]="!hasNext()" (click)="page.set(page() + 1)">
-          Siguiente
-        </button>
-      </nav>
-    }
-  </div>
+  </article>
 </section>

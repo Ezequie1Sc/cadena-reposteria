@@ -4,29 +4,37 @@ import { Component, input } from '@angular/core';
   selector: 'dg-data-table',
   template: `
     <div
-      class="table-wrap overflow-x-auto"
+      class="list-table"
       tabindex="0"
       role="region"
       [attr.aria-label]="caption()"
     >
-      <table class="w-full text-left">
-        <caption class="sr-only">
+      <table role="table">
+        <caption class="list-caption">
           {{
             caption()
           }}
         </caption>
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             @for (column of headers(); track $index) {
-              <th scope="col">{{ column }}</th>
+              <th role="columnheader" scope="col" [class.list-end]="numeric().includes($index)">
+                {{ column }}
+              </th>
             }
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           @for (row of rows(); track $index) {
-            <tr>
+            <tr role="row">
               @for (cell of row; track $index) {
-                <td>{{ cell }}</td>
+                <td
+                  role="cell"
+                  [attr.data-label]="headers()[$index]"
+                  [class.list-end]="numeric().includes($index)"
+                >
+                  {{ cell }}
+                </td>
               }
             </tr>
           }
@@ -38,5 +46,7 @@ import { Component, input } from '@angular/core';
 export class DataTable {
   readonly caption = input.required<string>();
   readonly headers = input.required<readonly string[]>();
+  /** Índices de las columnas con importes o cantidades. */
+  readonly numeric = input<readonly number[]>([]);
   readonly rows = input.required<readonly (readonly string[])[]>();
 }
