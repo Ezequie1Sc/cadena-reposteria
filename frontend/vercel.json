@@ -10,7 +10,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api(?:/|$)|\\.well-known(?:/|$)).*)",
+      "source": "/((?!api(?:/|$)|\\.well-known(?:/|$)|.*\\.(?:js|mjs|css|map|json|svg|ico|png|jpe?g|webp|avif|gif|woff2?|ttf|txt|xml|webmanifest)$).*)",
       "destination": "/index.html"
     }
   ]
