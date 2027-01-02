@@ -29,7 +29,8 @@ import { applyBranchError } from './branch-errors';
 import { BranchRegistry } from './branch-code';
 import { BranchLocation } from './branch-location';
 import type { Point } from './geocoder';
-import { phoneIcon } from './icons';
+import { PhoneCountry } from './phone-country';
+import { PhoneInput } from './phone-input';
 
 // El sistema asigna el código al registrar y nadie lo edita después.
 const fields = catalogDefinitions.sucursales.fields.filter((field) => field.key !== 'codigo');
@@ -47,6 +48,8 @@ const fields = catalogDefinitions.sucursales.fields.filter((field) => field.key 
     DgForm,
     DgModal,
     BranchLocation,
+    PhoneCountry,
+    PhoneInput,
   ],
   templateUrl: './branch-editor.html',
   // La biblioteca visual se carga con este módulo diferido y no pesa en el arranque.
@@ -60,7 +63,7 @@ export class BranchEditor {
   readonly modal = viewChild.required(DgModal);
   readonly alert = viewChild<ElementRef<HTMLElement>>('alert');
   readonly location = viewChild(BranchLocation);
-  readonly icons = { phone: phoneIcon };
+  readonly phoneMessages = { phone: (reason: unknown) => String(reason) };
   readonly form = new FormRecord<FormControl<string>>({});
   readonly loadState = signal<'loading' | 'ready' | 'error'>('loading');
   readonly loadError = signal('');
@@ -82,7 +85,11 @@ export class BranchEditor {
     for (const field of fields)
       this.form.addControl(
         field.key,
-        new FormControl('', { nonNullable: true, validators: fieldChecks(field, this.editing()) }),
+        new FormControl('', {
+          nonNullable: true,
+          // El campo de teléfono valida con el plan de numeración de cada país.
+          validators: field.key === 'telefono' ? [] : fieldChecks(field, this.editing()),
+        }),
       );
     if (this.editing()) void this.load();
     else this.loadState.set('ready');

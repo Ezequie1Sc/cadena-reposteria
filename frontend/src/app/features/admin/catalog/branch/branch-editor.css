@@ -9,3 +9,7 @@
   display: grid;
   gap: var(--dg-section);
 }
+/* La lista de países se despliega con el ancho del campo. */
+.dg-input:has(dg-phone-country) {
+  position: relative;
+}
