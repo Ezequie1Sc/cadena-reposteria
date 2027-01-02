@@ -129,6 +129,9 @@
 }
 
 .kpi-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-size: 0.76rem;
   font-weight: 580;
   color: var(--accent);
