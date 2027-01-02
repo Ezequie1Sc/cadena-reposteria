@@ -428,13 +428,21 @@ describe('Empleados y administradores', { concurrency: 4 }, () => {
   test('Animación de entrada y salida, y foco devuelto al botón de origen', async (t) => {
     const { page, dialog } = await start(t, { context: { reducedMotion: 'no-preference' } });
     const open = page.getByRole('button', { name: 'Registrar empleado' });
+    // Se registran desde antes de abrir: leerlas después depende de la carga del equipo.
+    await page.evaluate(() => {
+      window.played = [];
+      document.addEventListener(
+        'animationstart',
+        (e) => e.target.matches('dialog') && window.played.push(e.animationName),
+        true,
+      );
+    });
+    const played = (name) => page.waitForFunction((n) => window.played.includes(n), name);
     await open.click();
-    const names = () =>
-      dialog.evaluate((e) => e.getAnimations().map((a) => a.animationName ?? a.transitionProperty));
-    assert.ok((await names()).includes('dg-open'));
+    await played('dg-open');
     await page.locator('#account-nombre:focus').waitFor();
     await dialog.getByRole('button', { name: 'Cancelar' }).click();
-    assert.ok((await names()).includes('dg-close'));
+    await played('dg-close');
     await dialog.waitFor({ state: 'hidden' });
     assert.ok(await open.evaluate((e) => e === document.activeElement));
   });

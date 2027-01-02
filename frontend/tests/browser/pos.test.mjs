@@ -337,7 +337,11 @@ describe('Punto de venta, caja y reportes', { concurrency: 4 }, () => {
           : null,
     });
     await page.locator('dg-data-table').waitFor();
-    await press(page, 'Siguiente →');
+    // El número de página cambia antes de que salga la consulta.
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/reportes/ventas')),
+      press(page, 'Siguiente →'),
+    ]);
     await see(page, 'Página 2');
     const last = () => calls.filter((c) => c.path === '/reportes/ventas').at(-1).query;
     assert.equal(last().get('offset'), '25');

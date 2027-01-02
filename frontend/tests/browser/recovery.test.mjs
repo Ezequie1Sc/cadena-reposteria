@@ -131,25 +131,33 @@ describe('Recuperación tras un despliegue', { concurrency: 3 }, () => {
     page.setDefaultTimeout(9000);
     const api = [];
     let pending = 0;
+    // La precarga queda retenida hasta que el acceso responda: no depende de la velocidad.
+    let release;
+    const held = new Promise((ready) => (release = ready));
+    t.after(() => release());
     await page.route('**/api/**', (route) => {
       api.push(new URL(route.request().url()).pathname);
       return route.fulfill({ status: 401, json: { detail: 'Credenciales incorrectas' } });
     });
     await page.route('**/chunk-*.js', async (route) => {
-      pending++;
-      await new Promise((ready) => setTimeout(ready, 700));
-      pending--;
+      // Los archivos de la propia pantalla de acceso llegan antes de mostrarla.
+      if (await page.locator('#email').count()) {
+        pending++;
+        await held;
+        pending--;
+      }
       await route.continue().catch(() => {});
     });
     await page.goto(server.url + '/login');
     await page.locator('#email').fill('qa@example.org');
-    await page.waitForRequest('**/chunk-*.js');
     await page.locator('#password').fill('password-de-prueba');
+    for (let i = 0; !pending && i < 90; i++) await page.waitForTimeout(100);
     assert.ok(pending > 0, 'el panel todavía se está descargando');
     assert.deepEqual(api, [], 'sin sesión solo se descargan archivos públicos');
     await page.getByRole('button', { name: 'Iniciar sesión' }).click();
     await page.getByText('Credenciales incorrectas').first().waitFor();
     assert.ok(pending > 0, 'el acceso respondió antes de terminar la precarga');
+    release();
     await page.waitForLoadState('networkidle');
     assert.deepEqual(api, ['/api/auth/login']);
     assert.equal(new URL(page.url()).pathname, '/login');

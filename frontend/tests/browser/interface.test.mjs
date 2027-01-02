@@ -750,6 +750,40 @@ test('Administración guarda cobertura, horarios y tarifas por sucursal', async 
   assert.equal(saved.gratis_desde, null);
 });
 
+test('Asignación y auditoría validan antes de enviar y muestran datos legibles', async (t) => {
+  const { page, calls } = await setup(t, 1, ({ path, req }) => {
+    if (path === '/productos') return { json: { productos: [{ id: 7, nombre: 'Pastel' }], total: 1 } };
+    if (path === '/pos/sucursales/1/productos/7' && req.method() === 'PUT') return { json: {} };
+    if (path === '/ventas/41/historial')
+      return { json: [{
+        id: 1, estado: 'CONFIRMADA', motivo: 'Cobro registrado', usuario_id: null,
+        created_at: '2026-11-28T18:00:00Z',
+      }] };
+  });
+  const sent = (path) => calls.filter((call) => call.path === path).length;
+  await login(page);
+  await nav(page, 'Asignación de catálogo');
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await visible(page.getByText('Selecciona un producto.'));
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.locator('select[name=product]').selectOption({ label: 'Pastel' });
+  await page.locator('select[name=branch]').selectOption({ label: 'Centro' });
+  await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirmar', exact: true }).click();
+  await visible(page.getByText('Asignación actualizada.'));
+  assert.equal(sent('/pos/sucursales/1/productos/7'), 1);
+
+  await nav(page, 'Auditoría');
+  await page.getByRole('button', { name: 'Consultar historial' }).click();
+  await visible(page.getByText('Ingresa el ID del registro.'));
+  await page.getByLabel('ID del registro').fill('41');
+  await page.getByRole('button', { name: 'Consultar historial' }).click();
+  await visible(page.getByRole('heading', { name: 'Ventas #41' }));
+  await visible(page.getByText('Confirmada', { exact: true }));
+  await visible(page.getByText('Cobro registrado', { exact: true }));
+  assert.equal(sent('/ventas/41/historial'), 1);
+});
+
 test('Recuperar POS conserva importe y reenvía el mismo cuerpo y clave hasta confirmar ticket', async (t) => {
   const key = 'dg.sale.v32.2.1';
   let attempts = 0;
