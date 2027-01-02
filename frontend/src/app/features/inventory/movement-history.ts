@@ -5,18 +5,29 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { errorMessage } from '../../core/http/api';
 import { InventoryApi } from './inventory-api';
 import { Movement, movementLabel } from './inventory.models';
+import { DgPagination } from '../../shared/ui/pagination';
+
+const sources: Record<string, string> = {
+  INVENTARIO_ORIGEN: 'Inventario de origen',
+  INVENTARIO_DESTINO: 'Inventario de destino',
+};
 
 @Component({
   selector: 'app-movement-history',
-  imports: [EmptyState, Skeleton, DatePipe],
+  imports: [EmptyState, Skeleton, DatePipe, DgPagination],
   templateUrl: './movement-history.html',
-  styleUrl: './inventory.css',
 })
 export class MovementHistory {
   readonly inventoryId = input.required<number>();
   readonly revision = input(0);
   private readonly api = inject(InventoryApi);
   readonly label = movementLabel;
+  reference(m: Movement) {
+    if (!m.referencia_tipo) return '—';
+    const text = m.referencia_tipo.replaceAll('_', ' ').toLowerCase();
+    const name = sources[m.referencia_tipo] ?? text[0].toUpperCase() + text.slice(1);
+    return m.referencia_id ? `${name} #${m.referencia_id}` : name;
+  }
   readonly pageSize = 20;
   readonly page = signal(0);
   readonly retry = signal(0);

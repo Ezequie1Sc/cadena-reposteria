@@ -1,64 +1,66 @@
-<div class="page inv-page">
-  @if (detailId() || action() === 'alta') {
-    <button type="button" class="inv-back" (click)="list()">← Volver a inventario</button>
-  }
-  <header class="page-header"><div>@if (detailId()) { <h1>Detalle de inventario</h1> }</div>
-    @if (!detailId() && !action() && auth.isAdmin() && !loading() && !error()) {
-      <button class="inv-button primary" (click)="action.set('alta')">Crear inventario</button>
-    }
-  </header>
-
-  @if (error()) {
-    <div class="inv-message bad" role="alert">
-      {{ error() }} <button class="inv-button" (click)="load()">Reintentar consulta</button>
-    </div>
+<section class="page catalog-page inv-page">
+  @if (detailId()) {
+    <header class="inv-head">
+      <button type="button" class="inv-back" (click)="list()">← Volver a inventario</button>
+      <h1>Detalle de inventario</h1>
+    </header>
+  } @else if (auth.isAdmin()) {
+    <header class="page-header">
+      <div aria-hidden="true"></div>
+      <button
+        type="button"
+        dgButton
+        [disabled]="loading() || !!error()"
+        (click)="action.set('alta')"
+      >
+        <dg-icon name="plus" />Crear inventario
+      </button>
+    </header>
   }
 
   @if (detailId()) {
-    @if (detailLoading()) {
-      <dg-skeleton shape="detail" />
-    } @else if (detailError()) {
-      <div class="inv-message bad" role="alert">
-        {{ detailError() }}
-        <button class="inv-button" (click)="open(detailId()!)">Reintentar</button>
+    @if (error()) {
+      <div class="inv-retry">
+        <dg-alert tone="negative">{{ error() }}</dg-alert>
+        <button type="button" dgButton="secondary" (click)="load()">Reintentar consulta</button>
       </div>
-    } @else if (selected(); as row) {
-      <section class="inv-panel" aria-label="Existencias del producto">
-        <div class="inv-section-heading">
+    }
+    @if (selected(); as row) {
+      <section class="panel inv-detail" aria-label="Existencias del producto">
+        <div class="inv-title">
+          <span class="list-thumb" aria-hidden="true"><dg-icon name="cake" [size]="20" /></span>
           <div>
-            <p class="inv-kicker">
-              {{ branches().get(row.sucursal_id)?.nombre || 'Sucursal #' + row.sucursal_id }}
+            <h2>{{ productName(row) }}</h2>
+            <p>
+              {{ branchName(row) }}
+              @if (products().get(row.producto_id); as product) {
+                · {{ product.sku }}
+              }
             </p>
-            <h2>{{ products().get(row.producto_id)?.nombre || 'Producto #' + row.producto_id }}</h2>
-            @if (products().get(row.producto_id); as product) {
-              <p>{{ product.sku }}</p>
-            }
           </div>
-          <span class="inv-badge" [class.low]="row.cantidad <= row.stock_minimo">{{
-            label(row)
-          }}</span>
+          <dg-badge [tone]="badge(row).tone">{{ badge(row).text }}</dg-badge>
         </div>
-        <dl class="inv-details">
+        <dl class="inv-stats">
           <div>
             <dt>Existencias</dt>
             <dd>{{ row.cantidad }} <small>unidades</small></dd>
           </div>
           <div>
             <dt>Stock mínimo</dt>
-            <dd>{{ row.stock_minimo }}</dd>
+            <dd>{{ row.stock_minimo }} <small>unidades</small></dd>
           </div>
           <div>
             <dt>Última actualización</dt>
             <dd class="small">{{ row.updated_at | date: 'dd/MM/yyyy HH:mm' }}</dd>
           </div>
         </dl>
-        @if (!action() && !error()) {
+        @if (!error() && actions().length) {
           <div class="inv-actions">
             @for (op of actions(); track op) {
               <button
                 type="button"
-                class="inv-button"
-                [class.primary]="op === 'entradas'"
+                [dgButton]="op === 'entradas' ? 'primary' : 'secondary'"
+                [disabled]="loading()"
                 (click)="action.set(op)"
               >
                 {{ labels[op] }}
@@ -67,142 +69,172 @@
           </div>
         }
       </section>
+      <app-movement-history [inventoryId]="detailId()!" [revision]="revision()" />
+    } @else {
+      <div class="panel">
+        <dg-skeleton
+          shape="detail"
+          [rows]="4"
+          label="Cargando inventario"
+          [state]="detailError() ? 'error' : 'loading'"
+          [errorMessage]="detailError()"
+          [height]="detailError() ? '220px' : null"
+          [retryable]="true"
+          (retry)="open(detailId()!)"
+        />
+      </div>
     }
-  }
-
-  @if (action(); as op) {
-    <app-inventory-editor
-      [action]="op"
-      [item]="selected()"
-      [inventories]="inventories()"
-      [branches]="branchList()"
-      [products]="productList()"
-      (saved)="saved($event)"
-      (close)="cancelEdit()"
-    />
-  }
-
-  @if (detailId() && selected()) {
-    <app-movement-history [inventoryId]="detailId()!" [revision]="revision()" />
-  } @else if (!action() && !detailId()) {
-    <section class="inv-panel" aria-label="Listado de existencias">
-      <div class="inv-filters">
-        <label class="inv-search"
-          >Buscar en esta página<input
+  } @else {
+    <section class="panel list-panel" aria-label="Listado de existencias">
+      <div class="list-filters" role="search" aria-label="Filtrar existencias">
+        <dg-field label="Buscar en esta página" icon="search"
+          ><input
+            dgControl
             type="search"
+            maxlength="100"
+            autocomplete="off"
             placeholder="Nombre, SKU o ID"
             [ngModel]="search()"
             (ngModelChange)="search.set($event)"
-        /></label>
+        /></dg-field>
         @if (auth.isAdmin()) {
-          <label
-            >Sucursal<select [ngModel]="branch()" (ngModelChange)="branch.set($event); paginate(0)">
+          <dg-field label="Sucursal"
+            ><select
+              dgControl
+              [ngModel]="branch()"
+              (ngModelChange)="branch.set($event); paginate(0)"
+            >
               <option [ngValue]="null">Todas las sucursales</option>
               @for (b of branchList(); track b.id) {
                 <option [ngValue]="b.id">{{ b.nombre }}</option>
               }
-            </select></label
+            </select></dg-field
           >
         }
-        <label class="switch"
-          ><input
-            type="checkbox"
-            [ngModel]="low()"
-            (ngModelChange)="low.set($event); paginate(0)"
-          />Solo stock bajo</label
+        <dg-field label="Disponibilidad"
+          ><select dgControl [ngModel]="low()" (ngModelChange)="low.set($event); paginate(0)">
+            <option [ngValue]="false">Todas las existencias</option>
+            <option [ngValue]="true">Solo stock bajo</option>
+          </select></dg-field
         >
-        <button class="inv-button" [disabled]="loading()" (click)="load()">Actualizar</button>
-      </div>
-      @if (loading()) {
-        <dg-skeleton shape="table" />
-      } @else if (!error() && (visible().length || pageCount() > 1)) {
-        <div class="inv-table" tabindex="0" aria-label="Existencias por producto">
-          <table>
-            <thead>
-              <tr>
-                <th>Producto</th>
-                @if (auth.isAdmin()) {
-                  <th>Sucursal</th>
-                }
-                <th>Existencias</th>
-                <th>Mínimo</th>
-                <th>Disponibilidad</th>
-                <th><span class="inv-sr">Detalle</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of visible(); track row.id) {
-                <tr>
-                  <td>
-                    <strong>{{
-                      products().get(row.producto_id)?.nombre || 'Producto #' + row.producto_id
-                    }}</strong>
-                    @if (products().get(row.producto_id); as product) {
-                      <small>{{ product.sku }}</small>
-                    }
-                  </td>
-                  @if (auth.isAdmin()) {
-                    <td>
-                      {{
-                        branches().get(row.sucursal_id)?.nombre || 'Sucursal #' + row.sucursal_id
-                      }}
-                    </td>
-                  }
-                  <td class="stock">{{ row.cantidad }}</td>
-                  <td>{{ row.stock_minimo }}</td>
-                  <td>
-                    <span class="inv-badge" [class.low]="row.cantidad <= row.stock_minimo">{{
-                      label(row)
-                    }}</span>
-                  </td>
-                  <td>
-                    <button
-                      class="inv-button"
-                      (click)="open(row.id)"
-                      [attr.aria-label]="
-                        'Ver inventario de ' +
-                        (products().get(row.producto_id)?.nombre || 'producto ' + row.producto_id) +
-                        ', ' +
-                        (branches().get(row.sucursal_id)?.nombre || 'sucursal ' + row.sucursal_id)
-                      "
-                    >
-                      Ver detalle
-                    </button>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-        <div class="inv-pager">
-          <span>{{ total() }} {{ total() === 1 ? 'registro' : 'registros' }}</span>
-          @if (pageCount() > 1) {
-            <nav aria-label="Páginas de inventario">
-              <button class="inv-button" [disabled]="page() === 0" (click)="paginate(page() - 1)">
-                Anterior
-              </button>
-              <span>{{ page() + 1 }} / {{ pageCount() }}</span
-              ><button
-                class="inv-button"
-                [disabled]="page() + 1 >= pageCount()"
-                (click)="paginate(page() + 1)"
-              >
-                Siguiente
-              </button>
-            </nav>
+        <div class="inv-tools">
+          <button type="button" dgButton="secondary" [disabled]="loading()" (click)="load()">
+            Actualizar
+          </button>
+          @if (narrowed()) {
+            <button type="button" dgButton="secondary" (click)="clearFilters()">Limpiar</button>
           }
         </div>
-      } @else if (!error()) {
-        <dg-empty
-          icon="stock"
-          [title]="inventories().length ? 'Sin coincidencias' : 'Sin existencias registradas'"
-          [description]="
-            inventories().length
-              ? 'Prueba con otro producto o cambia los filtros.'
-              : 'Los productos asignados al inventario aparecerán aquí.'
-          "
+      </div>
+      @if (loading() || error()) {
+        <dg-skeleton
+          shape="table"
+          [rows]="inventories().length || 6"
+          label="Cargando existencias"
+          [state]="error() ? 'error' : 'loading'"
+          [errorMessage]="error()"
+          [height]="error() ? '220px' : null"
+          [retryable]="true"
+          (retry)="load()"
         />
+      } @else {
+        @if (visible().length) {
+          <div class="table-wrap list-table">
+            <table role="table">
+              <caption class="list-caption">
+                Existencias por producto
+              </caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Producto</th>
+                  @if (auth.isAdmin()) {
+                    <th scope="col" role="columnheader">Sucursal</th>
+                  }
+                  <th scope="col" role="columnheader">Existencias</th>
+                  <th scope="col" role="columnheader">Mínimo</th>
+                  <th scope="col" role="columnheader">Disponibilidad</th>
+                  <th scope="col" role="columnheader" class="list-end">Acciones</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                @for (row of visible(); track row.id) {
+                  <tr role="row">
+                    <td role="cell">
+                      <div class="list-main">
+                        <span class="list-thumb" aria-hidden="true"
+                          ><dg-icon name="cake" [size]="20"
+                        /></span>
+                        <span class="inv-name">
+                          <strong>{{ productName(row) }}</strong>
+                          @if (products().get(row.producto_id); as product) {
+                            <small>{{ product.sku }}</small>
+                          }
+                        </span>
+                      </div>
+                    </td>
+                    @if (auth.isAdmin()) {
+                      <td role="cell" data-label="Sucursal">{{ branchName(row) }}</td>
+                    }
+                    <td role="cell" data-label="Existencias">
+                      <strong class="inv-number">{{ row.cantidad }}</strong>
+                    </td>
+                    <td role="cell" data-label="Mínimo">
+                      <span class="inv-number">{{ row.stock_minimo }}</span>
+                    </td>
+                    <td role="cell" data-label="Disponibilidad">
+                      <dg-badge [tone]="badge(row).tone">{{ badge(row).text }}</dg-badge>
+                    </td>
+                    <td role="cell">
+                      <div class="list-actions">
+                        <button
+                          type="button"
+                          dgButton="secondary"
+                          (click)="open(row.id)"
+                          [attr.aria-label]="
+                            'Ver inventario de ' + productName(row) + ', ' + branchName(row)
+                          "
+                        >
+                          Ver detalle
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <dg-empty
+            icon="stock"
+            [title]="narrowed() ? 'Sin coincidencias' : 'Sin existencias registradas'"
+            [description]="
+              narrowed()
+                ? 'Prueba con otro producto o cambia los filtros.'
+                : 'Los productos asignados al inventario aparecerán aquí.'
+            "
+          />
+        }
+        @if (total()) {
+          <dg-pagination
+            [hasPrev]="page() > 0"
+            [hasNext]="page() + 1 < pageCount()"
+            [summary]="range()"
+            (prev)="paginate(page() - 1)"
+            (next)="paginate(page() + 1)"
+          />
+        }
       }
     </section>
   }
-</div>
+</section>
+@if (action(); as op) {
+  <app-inventory-editor
+    [action]="op"
+    [item]="selected()"
+    [inventories]="inventories()"
+    [branches]="branchList()"
+    [products]="productList()"
+    (saved)="saved($event)"
+    (close)="cancelEdit($event)"
+  />
+}
