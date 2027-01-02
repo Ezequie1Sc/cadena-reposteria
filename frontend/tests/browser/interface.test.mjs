@@ -710,7 +710,7 @@ test('Un repartidor solo consulta entregas asignadas y el guard protege el POS',
   await page.getByLabel('Siguiente estado').selectOption('EN_CAMINO');
   await page.getByRole('button', { name: 'Actualizar estado' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmar', exact: true }).click();
-  await visible(page.getByRole('button', { name: /PED-12.*EN_CAMINO/ }));
+  await visible(page.getByRole('button', { name: /PED-12.*En camino/ }));
 });
 test('Administración guarda cobertura, horarios y tarifas por sucursal', async (t) => {
   let saved;
