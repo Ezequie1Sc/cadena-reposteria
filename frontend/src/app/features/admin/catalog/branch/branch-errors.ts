@@ -5,7 +5,6 @@ import { applyFieldIssues, ServerMessages } from '../../../../shared/ui/forms/va
 
 const limits = {
   nombre: 100,
-  codigo: 30,
   direccion: 255,
   ciudad: 100,
   estado: 100,
@@ -14,7 +13,6 @@ const limits = {
 };
 const labels: Record<keyof typeof limits, string> = {
   nombre: 'el nombre',
-  codigo: 'el código',
   direccion: 'la dirección',
   ciudad: 'la ciudad',
   estado: 'el estado',
@@ -32,7 +30,7 @@ for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
     value_error: 'Revisa ' + labels[key] + '.',
   };
 }
-const location = 'El servidor rechazó la ubicación. Vuelve a colocar el marcador.';
+const location = 'El servidor rechazó la ubicación. Vuelve a confirmarla en el mapa.';
 for (const key of ['latitud', 'longitud']) {
   messages[key] = Object.fromEntries(
     [
@@ -52,11 +50,5 @@ export function applyBranchError(form: AbstractControl, error: unknown): string 
   const detail = error.error?.detail;
   if (error.status === 422 && Array.isArray(detail))
     return applyFieldIssues(form, detail, messages);
-  if (error.status === 409 && typeof detail === 'string' && /c[oó]digo/i.test(detail)) {
-    const code = form.get('codigo')!;
-    code.setErrors({ ...code.errors, server: 'Ya existe una sucursal con este código.' });
-    code.markAsTouched();
-    return '';
-  }
   return errorMessage(error);
 }

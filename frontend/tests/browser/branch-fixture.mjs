@@ -63,7 +63,12 @@ export async function openBranches(page, url, { theme = 'light', geocoding = tru
         apiBaseUrl: '/api',
         reportTimeZone: 'UTC',
         ...(geocoding
-          ? { geocoding: { provider: 'photon', url: 'https://photon.komoot.io/' } }
+          ? {
+              geocoding:
+                geocoding === true
+                  ? { provider: 'photon', url: 'https://photon.komoot.io/' }
+                  : geocoding,
+            }
           : {}),
       },
     }),

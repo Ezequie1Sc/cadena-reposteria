@@ -26,11 +26,13 @@ import { DgModal } from '../../../../shared/ui/modal';
 import { catalogBody, fieldChecks } from '../catalog-form';
 import { CatalogRecord, catalogDefinitions } from '../definitions';
 import { applyBranchError } from './branch-errors';
+import { BranchRegistry } from './branch-code';
 import { BranchLocation } from './branch-location';
 import type { Point } from './geocoder';
-import { hashIcon, phoneIcon } from './icons';
+import { phoneIcon } from './icons';
 
-const fields = catalogDefinitions.sucursales.fields;
+// El sistema asigna el código al registrar y nadie lo edita después.
+const fields = catalogDefinitions.sucursales.fields.filter((field) => field.key !== 'codigo');
 
 @Component({
   selector: 'dg-branch-editor',
@@ -57,7 +59,8 @@ export class BranchEditor {
   readonly editing = computed(() => this.branchId() !== null);
   readonly modal = viewChild.required(DgModal);
   readonly alert = viewChild<ElementRef<HTMLElement>>('alert');
-  readonly icons = { hash: hashIcon, phone: phoneIcon };
+  readonly location = viewChild(BranchLocation);
+  readonly icons = { phone: phoneIcon };
   readonly form = new FormRecord<FormControl<string>>({});
   readonly loadState = signal<'loading' | 'ready' | 'error'>('loading');
   readonly loadError = signal('');
@@ -66,6 +69,7 @@ export class BranchEditor {
   private record: CatalogRecord | null = null;
   private attempt = 0;
   private readonly api = inject(Api);
+  private readonly registry = new BranchRegistry(this.api);
   private readonly dialogs = inject(DialogService);
   private readonly toast = inject(ToastService);
   private readonly injector = inject(Injector);
@@ -110,6 +114,7 @@ export class BranchEditor {
   readonly save = async () => {
     const row = this.record;
     this.notice.set('');
+    if (this.location()?.askConfirmation()) return;
     const body = catalogBody(fields, this.form, row);
     if (!Object.keys(body).length) {
       this.fail(new Error('Modifica al menos un campo para guardar.'));
@@ -132,10 +137,10 @@ export class BranchEditor {
       );
       if (failure) throw failure.error;
       if (!confirmed) return;
-    } else await this.api.post<CatalogRecord>('/sucursales', body);
+    } else await this.registry.create(body);
     this.toast.show(
       'success',
-      row ? 'Cambios guardados' : 'Registro creado',
+      row ? 'Cambios guardados' : 'Sucursal registrada',
       'El servidor confirmó la operación.',
     );
     // DgForm libera el envío al terminar esta función y entonces el modal puede cerrarse.

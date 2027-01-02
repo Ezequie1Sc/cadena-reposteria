@@ -1,6 +1,5 @@
 import {
   Map as MapLibre,
-  Marker,
   NavigationControl,
   getVersion,
   setWorkerUrl,
@@ -12,8 +11,8 @@ import type { ThemeId } from '../../../../core/theme/theme.service';
 import type { Point } from './geocoder';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
-/** Desde este acercamiento se distinguen las calles y un toque identifica un punto útil. */
-const STREET_ZOOM = 14;
+/** Desde este acercamiento se distinguen las calles y el centro identifica un punto útil. */
+const STREET_ZOOM = 15;
 const mexico = { center: [-101.5, 23.6] as [number, number], zoom: 3.7 };
 
 interface Palette {
@@ -78,9 +77,9 @@ export interface BranchMapEvents {
   ready(): void;
   failed(): void;
   incomplete(): void;
-  placed(point: Point): void;
-  /** El mapa estaba demasiado alejado para elegir un punto. */
-  closer(): void;
+  moving(): void;
+  /** Centro del mapa en reposo, o null si está demasiado alejado para elegir un punto. */
+  settled(center: Point | null): void;
 }
 
 let stylesheet: Promise<void> | undefined;
@@ -101,7 +100,6 @@ function loadStylesheet() {
 
 export class BranchMap {
   private readonly map: MapLibre;
-  private marker?: Marker;
   private device?: { point: Point; accuracy: number };
   private locked = false;
   private ready = false;
@@ -137,23 +135,21 @@ export class BranchMap {
     this.map = new MapLibre({
       container,
       style: this.style(),
-      ...(start ? { center: [start.lng, start.lat] as [number, number], zoom: 16 } : mexico),
+      ...(start ? { center: [start.lng, start.lat] as [number, number], zoom: 17 } : mexico),
       maxZoom: 19,
       minZoom: 2,
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
-      // En pantallas táctiles un dedo desplaza el formulario y dos mueven el mapa.
-      cooperativeGestures: matchMedia('(pointer: coarse)').matches,
+      // El marcador está fijo en el centro: acercar no debe cambiar el punto elegido.
+      scrollZoom: { around: 'center' },
+      touchZoomRotate: { around: 'center' },
+      doubleClickZoom: false,
       locale: {
-        'Map.Title': 'Mapa de la sucursal',
-        'Marker.Title': 'Marcador de la sucursal',
+        'Map.Title': 'Mapa de la sucursal. Usa las flechas para moverlo',
         'NavigationControl.ZoomIn': 'Acercar',
         'NavigationControl.ZoomOut': 'Alejar',
         'AttributionControl.ToggleAttribution': 'Mostrar créditos del mapa',
-        'CooperativeGesturesHandler.WindowsHelpText': 'Usa Ctrl y la rueda para acercar el mapa',
-        'CooperativeGesturesHandler.MacHelpText': 'Usa ⌘ y la rueda para acercar el mapa',
-        'CooperativeGesturesHandler.MobileHelpText': 'Usa dos dedos para mover el mapa',
       },
     });
     this.map.touchZoomRotate.disableRotation();
@@ -169,91 +165,23 @@ export class BranchMap {
       else events.failed();
     });
     this.map.on('click', (event) => {
-      if (this.marker?.getElement().contains(event.originalEvent.target as Node)) return;
-      this.choose(event.lngLat.wrap());
+      if (this.locked) return;
+      const { lat, lng } = event.lngLat.wrap();
+      this.fly({ lat, lng }, Math.max(this.map.getZoom(), STREET_ZOOM + 1));
     });
+    this.map.on('movestart', () => events.moving());
+    this.map.on('moveend', () => events.settled(this.center));
   }
 
-  placeAtCenter() {
-    this.choose(this.map.getCenter().wrap());
-  }
-  get center(): Point {
+  get center(): Point | null {
+    if (this.map.getZoom() < STREET_ZOOM) return null;
     const { lat, lng } = this.map.getCenter().wrap();
     return { lat, lng };
-  }
-
-  private choose(point: Point) {
-    if (this.locked) return;
-    if (this.map.getZoom() < STREET_ZOOM) {
-      this.map.flyTo({
-        center: [point.lng, point.lat],
-        zoom: Math.min(this.map.getZoom() + 4, STREET_ZOOM + 1),
-      });
-      this.events.closer();
-    } else this.events.placed({ lat: point.lat, lng: point.lng });
-  }
-
-  setMarker(point: Point | null) {
-    if (!point) {
-      this.marker?.remove();
-      this.marker = undefined;
-      return;
-    }
-    if (!this.marker) {
-      this.marker = this.createMarker().setLngLat([point.lng, point.lat]).addTo(this.map);
-      const element = this.marker.getElement();
-      element.setAttribute('role', 'button');
-      element.setAttribute(
-        'aria-label',
-        'Marcador de la sucursal. Usa las flechas para ajustar su posición.',
-      );
-      element.tabIndex = 0;
-    } else this.marker.setLngLat([point.lng, point.lat]);
-    this.marker.setDraggable(!this.locked);
-  }
-
-  focusMarker() {
-    this.marker?.getElement().focus({ preventScroll: true });
-  }
-
-  private createMarker() {
-    const element = document.createElement('div');
-    element.className = 'branch-pin';
-    element.innerHTML =
-      '<svg viewBox="0 0 40 50" width="40" height="50" aria-hidden="true"><path d="M20 2C10 2 3 9.3 3 19c0 12 17 29 17 29s17-17 17-29C37 9.3 30 2 20 2z"/><circle cx="20" cy="19" r="6.5"/></svg>';
-    const marker = new Marker({ element, anchor: 'bottom', draggable: true });
-    const moved = () => {
-      const { lat, lng } = marker.getLngLat().wrap();
-      this.events.placed({ lat, lng });
-    };
-    marker.on('dragend', moved);
-    element.addEventListener('keydown', (event) => {
-      const step = event.shiftKey ? 40 : 6;
-      const shift = {
-        ArrowUp: [0, -step],
-        ArrowDown: [0, step],
-        ArrowLeft: [-step, 0],
-        ArrowRight: [step, 0],
-      }[event.key];
-      if (!shift || this.locked) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const pixel = this.map.project(marker.getLngLat());
-      marker.setLngLat(this.map.unproject([pixel.x + shift[0], pixel.y + shift[1]]));
-      moved();
-    });
-    return marker;
   }
 
   setDevice(point: Point | null, accuracy = 0) {
     this.device = point ? { point, accuracy } : undefined;
     this.map.setStyle(this.style());
-    if (!point) return;
-    // El círculo de precisión debe caber en el mapa.
-    const span = Math.max(accuracy, 40) * 2.6;
-    const pixels = Math.min(this.map.getContainer().clientHeight, 360);
-    const zoom = Math.log2((156543 * Math.cos((point.lat * Math.PI) / 180) * pixels) / span) - 1;
-    this.fly(point, Math.min(17, zoom));
   }
 
   setTheme(theme: ThemeId) {
@@ -263,13 +191,23 @@ export class BranchMap {
   }
   setLocked(locked: boolean) {
     this.locked = locked;
-    this.marker?.setDraggable(!locked);
+    const { dragPan, keyboard, scrollZoom, touchZoomRotate } = this.map;
+    if (locked)
+      for (const gesture of [dragPan, keyboard, scrollZoom, touchZoomRotate]) gesture.disable();
+    else {
+      dragPan.enable();
+      keyboard.enable();
+      scrollZoom.enable({ around: 'center' });
+      touchZoomRotate.enable({ around: 'center' });
+    }
   }
-  fly(point: Point, zoom = Math.max(this.map.getZoom(), 16)) {
+  fly(point: Point, zoom = 17) {
     this.map.flyTo({ center: [point.lng, point.lat], zoom, duration: 1100 });
   }
+  closer() {
+    this.map.flyTo({ zoom: Math.min(17, this.map.getZoom() + 4) });
+  }
   destroy() {
-    this.marker?.remove();
     this.map.remove();
   }
 
