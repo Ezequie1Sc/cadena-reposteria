@@ -1,172 +1,347 @@
-<section class="work orders-page">
+<section class="page catalog-page trade-page">
   @if (error()) {
-    <p class="alert-error" role="alert">{{ error() }}</p>
-  }
-  @if (busy()) {
-    <p class="orders-status" role="status">Consultando pedido…</p>
+    <div class="trade-issue">
+      <dg-alert tone="negative">{{ error() }}</dg-alert>
+    </div>
   }
   @if (notice()) {
-    <p class="notice" role="status">{{ notice() }}</p>
+    <dg-alert tone="positive">{{ notice() }}</dg-alert>
   }
 
-  @if (selected(); as r) {
-    <article class="panel order-detail">
-      <header class="order-detail-head">
-        <div>
-          <p class="eyebrow">{{ r.modalidad }}</p>
-          <h2>{{ r.folio }}</h2>
+  @if (loading() === 'detail') {
+    <div class="panel">
+      <dg-skeleton shape="detail" [rows]="6" label="Consultando pedido" />
+    </div>
+  } @else if (selected(); as r) {
+    <article class="panel trade-detail catalog-view" aria-label="Detalle del pedido">
+      <div class="trade-head trade-panel-head">
+        <h2 class="trade-title">{{ r.folio }}</h2>
+        <button type="button" dgButton="secondary" [disabled]="busy()" (click)="refresh()">
+          ← Volver a la lista
+        </button>
+      </div>
+      <div class="trade-summary">
+        <div class="trade-state">
+          <dg-badge [tone]="tone(r.estado)">{{ human(r.estado) }}</dg-badge>
+          <span>{{ human(r.modalidad) }}</span>
+          <span>{{ human(r.metodo) }}</span>
+          <dg-badge [tone]="tone(r.estado_pago)"
+            >Pago {{ human(r.estado_pago).toLowerCase() }}</dg-badge
+          >
         </div>
-        <div class="actions">
-          <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
-          <dg-badge [tone]="statusTone(r.estado_pago)">{{ r.metodo }} · {{ r.estado_pago }}</dg-badge>
-          <button type="button" class="btn" [disabled]="busy()" (click)="refresh()">
-            ← Volver a la lista
-          </button>
-        </div>
-      </header>
-
-      <div class="order-grid">
-        <div class="order-card">
-          <h3>Artículos del pedido</h3>
-          <div class="order-items">
-            @for (l of r.productos; track l.producto_id) {
-              <div class="order-item-row">
-                <span>{{ l.nombre }}</span>
-                <dg-badge tone="neutral">× {{ l.cantidad }}</dg-badge>
-              </div>
-            }
+        <dl class="trade-totals" aria-label="Resumen de importes">
+          <div>
+            <dt>Envío</dt>
+            <dd>{{ peso(r.envio) }}</dd>
           </div>
-          <div class="order-totals">
-            <span>Envío: {{ peso(r.envio) }}</span>
-            <strong>Total: {{ peso(r.total) }}</strong>
+          <div class="trade-total">
+            <dt>Total</dt>
+            <dd>{{ peso(r.total) }} <small>MXN</small></dd>
           </div>
-        </div>
-
-        @if (r.domicilio; as d) {
-          <div class="order-card">
-            <h3>Datos de entrega</h3>
-            <p class="delivery-name">{{ d['destinatario'] }} · {{ d['telefono'] }}</p>
-            <p class="muted">
-              {{ d['calle'] }} {{ d['exterior'] }} {{ d['interior'] }}, {{ d['colonia'] }},
-              {{ d['municipio'] }} {{ d['codigo_postal'] }}
-            </p>
-            @if (d['referencias']) {
-              <p class="delivery-ref">{{ d['referencias'] }}</p>
-            }
-          </div>
-        }
+        </dl>
       </div>
 
       @if (states(r).length) {
-        <form class="order-action-bar" (ngSubmit)="act('state')" ngNativeValidate>
-          <label class="field">
-            Siguiente estado
-            <select [disabled]="busy()" required name="state" [(ngModel)]="state">
-              <option value="">Selecciona</option>
-              @for (s of states(r); track s) {
-                <option>{{ s }}</option>
+        <section class="dg-section" aria-label="Actualizar el pedido">
+          <h3><dg-icon name="next" [size]="18" />Actualizar el pedido</h3>
+          <form class="trade-task-form" #stateForm="ngForm" [dgForm]="saveState" novalidate>
+            <div class="dg-grid">
+              <dg-field
+                label="Siguiente estado"
+                [messages]="{ required: 'Selecciona el siguiente estado.' }"
+                ><select dgControl required name="estado" [(ngModel)]="state">
+                  <option value="">Selecciona</option>
+                  @for (s of states(r); track s) {
+                    <option [value]="s">{{ human(s) }}</option>
+                  }
+                </select></dg-field
+              >
+              @if (state === 'CANCELADO' || state === 'ENTREGA_FALLIDA') {
+                <dg-field
+                  label="Motivo"
+                  [messages]="{
+                    required:
+                      state === 'CANCELADO'
+                        ? 'Explica por qué se cancela el pedido.'
+                        : 'Explica qué ocurrió con la entrega.',
+                  }"
+                  ><input
+                    dgControl
+                    required
+                    name="motivo"
+                    minlength="3"
+                    maxlength="250"
+                    autocomplete="off"
+                    [(ngModel)]="reason"
+                /></dg-field>
               }
-            </select>
-          </label>
-          @if (state === 'CANCELADO' || state === 'ENTREGA_FALLIDA') {
-            <label class="field">
-              Motivo
-              <input required name="reason" minlength="3" maxlength="250" [(ngModel)]="reason" />
-            </label>
-          }
-          @if (courier && state === 'ENTREGADO' && r.metodo === 'CONTRA_ENTREGA') {
-            <label class="field">
-              Efectivo recibido
-              <input name="cash" required pattern="[0-9]+([.][0-9]{1,2})?" [(ngModel)]="received" />
-            </label>
-          }
-          <button class="btn btn-primary" [disabled]="busy()">Actualizar estado</button>
-        </form>
+              @if (courier && state === 'ENTREGADO' && r.metodo === 'CONTRA_ENTREGA') {
+                <dg-field
+                  label="Efectivo recibido"
+                  prefix="$"
+                  [hint]="'Total del pedido: ' + peso(r.total)"
+                  [messages]="{
+                    required: 'Ingresa el efectivo que recibiste.',
+                    pattern: 'Usa solo números y hasta dos decimales, por ejemplo 150.50.',
+                  }"
+                  ><input
+                    dgControl
+                    name="efectivo_recibido"
+                    required
+                    inputmode="decimal"
+                    pattern="[0-9]+([.][0-9]{1,2})?"
+                    autocomplete="off"
+                    [(ngModel)]="received"
+                /></dg-field>
+              }
+            </div>
+            <button
+              type="submit"
+              [dgButton]="
+                state === 'CANCELADO' || state === 'ENTREGA_FALLIDA' ? 'danger' : 'primary'
+              "
+              [disabled]="busy()"
+              (click)="retry()"
+            >
+              Actualizar estado
+            </button>
+          </form>
+        </section>
       }
 
-      @if (!courier && r.modalidad === 'DOMICILIO' && r.estado !== 'ENTREGADO' && r.estado !== 'CANCELADO') {
-        <form class="order-action-bar" ngNativeValidate (ngSubmit)="act('assign')">
-          <label class="field">
-            ID del empleado repartidor
-            <input name="employee" required type="number" min="1" [(ngModel)]="employee" />
-          </label>
-          <button class="btn" [disabled]="busy()">Asignar repartidor</button>
-        </form>
+      @if (
+        !courier &&
+        r.modalidad === 'DOMICILIO' &&
+        r.estado !== 'ENTREGADO' &&
+        r.estado !== 'CANCELADO'
+      ) {
+        <section class="dg-section" aria-label="Reparto">
+          <h3><dg-icon name="user" [size]="18" />Reparto</h3>
+          <form class="trade-task-form" #assignForm="ngForm" [dgForm]="saveCourier" novalidate>
+            <div class="dg-grid">
+              <dg-field
+                label="ID del empleado repartidor"
+                hint="Debe tener permiso de reparto en esta sucursal."
+                [messages]="{
+                  required: 'Ingresa el ID del repartidor.',
+                  min: idMessages.min,
+                  pattern: idMessages.pattern,
+                }"
+                ><input
+                  dgControl
+                  name="empleado_id"
+                  required
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  pattern="[0-9]+"
+                  [(ngModel)]="employee"
+              /></dg-field>
+            </div>
+            <button type="submit" dgButton="secondary" [disabled]="busy()" (click)="retry()">
+              Asignar repartidor
+            </button>
+          </form>
+        </section>
       }
 
       @if (auth.isAdmin() && r.metodo === 'CONTRA_ENTREGA' && r.estado === 'ENTREGADO') {
-        <form class="order-action-bar" ngNativeValidate (ngSubmit)="act('settle')">
-          <label class="field">
-            Turno de caja abierto
-            <input name="shift" type="number" required min="1" [(ngModel)]="shift" />
-          </label>
-          <label class="field">
-            Referencia de recepción
-            <input name="reference" required [(ngModel)]="reference" />
-          </label>
-          <button class="btn" [disabled]="busy()">Conciliar efectivo</button>
-        </form>
+        <section class="dg-section" aria-label="Conciliación de efectivo">
+          <h3><dg-icon name="payment" [size]="18" />Conciliación de efectivo</h3>
+          <form class="trade-task-form" #settleForm="ngForm" [dgForm]="saveCash" novalidate>
+            <div class="dg-grid">
+              <dg-field
+                label="Turno de caja abierto"
+                hint="ID del turno, disponible en Cajas."
+                [messages]="{
+                  required: 'Ingresa el ID del turno abierto.',
+                  min: idMessages.min,
+                  pattern: idMessages.pattern,
+                }"
+                ><input
+                  dgControl
+                  name="sesion_id"
+                  type="number"
+                  inputmode="numeric"
+                  required
+                  min="1"
+                  pattern="[0-9]+"
+                  [(ngModel)]="shift"
+              /></dg-field>
+              <dg-field
+                label="Referencia de recepción"
+                [messages]="{ required: 'Ingresa la referencia de recepción.' }"
+                ><input
+                  dgControl
+                  name="referencia"
+                  required
+                  autocomplete="off"
+                  [(ngModel)]="reference"
+              /></dg-field>
+            </div>
+            <button type="submit" dgButton [disabled]="busy()" (click)="retry()">
+              Conciliar efectivo
+            </button>
+          </form>
+        </section>
       }
 
-      <div class="order-timeline">
-        <h3>Historial de estados</h3>
-        @for (e of r.historial; track $index) {
-          <div class="timeline-row">
-            <span class="timeline-dot" aria-hidden="true"></span>
-            <strong>{{ e.estado }}</strong>
-            <small>{{ e.created_at }}</small>
-          </div>
+      <section class="dg-section" aria-label="Artículos del pedido">
+        <h3><dg-icon name="cake" [size]="18" />Artículos del pedido</h3>
+        @if (r.productos.length) {
+          <ul class="trade-lines">
+            @for (l of r.productos; track l.producto_id) {
+              <li>
+                <span>{{ l.nombre }}</span>
+                <strong>× {{ l.cantidad }}</strong>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="trade-quiet">Sin artículos registrados.</p>
         }
-      </div>
+      </section>
+
+      @if (r.domicilio; as d) {
+        <section class="dg-section" aria-label="Datos de entrega">
+          <h3><dg-icon name="store" [size]="18" />Datos de entrega</h3>
+          <dl class="catalog-data">
+            <div>
+              <dt>Destinatario</dt>
+              <dd>{{ d['destinatario'] || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Teléfono</dt>
+              <dd>{{ d['telefono'] || '—' }}</dd>
+            </div>
+            <div class="dg-wide">
+              <dt>Dirección</dt>
+              <dd>{{ address(d) || '—' }}</dd>
+            </div>
+            @if (d['referencias']) {
+              <div class="dg-wide">
+                <dt>Referencias</dt>
+                <dd>{{ d['referencias'] }}</dd>
+              </div>
+            }
+          </dl>
+        </section>
+      }
+
+      <section class="dg-section" aria-label="Historial de estados">
+        <h3><dg-icon name="orders" [size]="18" />Historial de estados</h3>
+        @if (r.historial.length) {
+          <ol class="trade-timeline">
+            @for (e of r.historial; track $index) {
+              <li>
+                <strong>{{ human(e.estado) }}</strong>
+                <span>{{ dateLabel(e.created_at) }}</span>
+              </li>
+            }
+          </ol>
+        } @else {
+          <p class="trade-quiet">Sin eventos registrados.</p>
+        }
+      </section>
 
       @if (r.ticket_id && !courier) {
-        <div>
-          <button type="button" class="btn" (click)="print(r.ticket_id)">Imprimir ticket</button>
+        <div class="trade-actions trade-tools">
+          <button
+            type="button"
+            dgButton="secondary"
+            [disabled]="busy()"
+            (click)="print(r.ticket_id)"
+          >
+            Imprimir ticket
+          </button>
         </div>
       }
     </article>
   } @else {
-    <article class="panel orders-list-panel">
-      <header class="order-detail-head">
-        <div>
-          <p class="eyebrow">Operación</p>
-          <h2>{{ courier ? 'Entregas asignadas' : 'Pedidos disponibles' }}</h2>
+    <section class="panel list-panel" [attr.aria-label]="title">
+      <div class="trade-head">
+        <h2 class="trade-title">{{ title }}</h2>
+        <button type="button" dgButton="secondary" [disabled]="busy()" (click)="refresh()">
+          Actualizar
+        </button>
+      </div>
+      @if (loading() || listError()) {
+        <dg-skeleton
+          shape="table"
+          [rows]="rows().length || 6"
+          label="Cargando pedidos"
+          [state]="listError() ? 'error' : 'loading'"
+          [errorMessage]="listError()"
+          [height]="listError() ? '220px' : null"
+          [retryable]="true"
+          (retry)="refresh()"
+        />
+      } @else if (!rows().length) {
+        <dg-empty
+          icon="orders"
+          [title]="courier ? 'Sin entregas en esta página' : 'Sin pedidos en esta página'"
+          [description]="
+            courier
+              ? 'Las entregas que te asignen aparecerán aquí.'
+              : 'Los pedidos de la sucursal aparecerán aquí.'
+          "
+        />
+      } @else {
+        <div class="table-wrap list-table">
+          <table role="table">
+            <caption class="list-caption">
+              {{
+                title
+              }}
+            </caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Pedido</th>
+                <th scope="col" role="columnheader">Estado</th>
+                <th scope="col" role="columnheader" class="list-end">Total (MXN)</th>
+                <th scope="col" role="columnheader" class="list-end">Acciones</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              @for (r of rows(); track r.id) {
+                <tr role="row">
+                  <td role="cell">
+                    <strong class="trade-name">{{ r.folio }}</strong>
+                  </td>
+                  <td role="cell" data-label="Estado">
+                    <dg-badge [tone]="tone(r.estado)">{{ human(r.estado) }}</dg-badge>
+                  </td>
+                  <td role="cell" class="list-end trade-money" data-label="Total (MXN)">
+                    {{ peso(r.total) }}
+                  </td>
+                  <td role="cell">
+                    <div class="list-actions">
+                      <button
+                        type="button"
+                        dgButton="secondary"
+                        [disabled]="busy()"
+                        [attr.aria-label]="'Ver ' + r.folio + ', ' + human(r.estado)"
+                        (click)="r.tracking ? choose(r.tracking) : detail(r.id)"
+                      >
+                        {{ courier ? 'Ver entrega' : 'Ver pedido' }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
-        <button type="button" class="btn" [disabled]="busy()" (click)="refresh()">Actualizar</button>
-      </header>
-
-      <div class="order-list dg-stagger">
-        @if (courier) {
-          @for (r of assigned(); track r.pedido_id) {
-            <button type="button" class="order-row-btn" (click)="choose(r)">
-              <strong>{{ r.folio }}</strong>
-              <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
-              <strong class="order-row-total">{{ peso(r.total) }}</strong>
-            </button>
-          } @empty {
-            <p class="muted">Sin entregas en esta página.</p>
-          }
-        } @else {
-          @for (r of orders(); track r.id) {
-            <button type="button" class="order-row-btn" [disabled]="busy()" (click)="detail(r.id)">
-              <strong>{{ r.numero_pedido }}</strong>
-              <dg-badge [tone]="statusTone(r.estado)">{{ r.estado }}</dg-badge>
-              <strong class="order-row-total">{{ peso(r.total) }}</strong>
-            </button>
-          } @empty {
-            <p class="muted">Sin pedidos en esta página.</p>
-          }
-        }
-      </div>
-
-      <div class="actions">
-        <button type="button" class="btn" [disabled]="busy() || !offset" (click)="offset = offset - 20; refresh()">
-          Anterior
-        </button>
-        <button type="button" class="btn" [disabled]="busy() || !more" (click)="offset = offset + 20; refresh()">
-          Siguiente
-        </button>
-      </div>
-    </article>
+      }
+      @if (!loading() && !listError() && (offset || more)) {
+        <dg-pagination
+          [hasPrev]="offset > 0"
+          [hasNext]="more"
+          [disabled]="busy()"
+          (prev)="page(-1)"
+          (next)="page(1)"
+        />
+      }
+    </section>
   }
 </section>

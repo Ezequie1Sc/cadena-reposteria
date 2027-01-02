@@ -4,15 +4,17 @@ import { RefundPage } from '../store/refund';
 import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
 import {
   Component,
+  ViewEncapsulation,
   computed,
   DestroyRef,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { FormsModule, NgForm } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { combineLatest } from 'rxjs';
 import { AuthService } from '../../core/auth/auth';
@@ -30,7 +32,6 @@ import {
   Resource,
   amount,
   dateLabel,
-  facts,
   human,
   modules,
   nameOf,
@@ -38,6 +39,32 @@ import {
   stateOf,
 } from './models';
 import { printTicketHtml } from './print-ticket';
+import { NavIcon } from '../../shared/components/icon/icon';
+import { AlertTone, DgAlert } from '../../shared/ui/alert';
+import { DgBadge } from '../../shared/ui/badge';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgForm } from '../../shared/ui/forms/form';
+import { clearServerIssues } from '../../shared/ui/forms/server-issues';
+import { DgModal } from '../../shared/ui/modal';
+import { DgPagination } from '../../shared/ui/pagination';
+import {
+  choiceLabel,
+  factGroups,
+  paymentNotice,
+  stateTone,
+  totals,
+  wideFact,
+} from './commerce-view';
+
+/** Resultado de la última operación, para mostrarlo dentro del detalle que la originó. */
+const outcome = signal<{
+  resource: Resource;
+  id: number;
+  tone: AlertTone;
+  title: string;
+  text: string;
+} | null>(null);
 
 const routeNames: Record<Resource, string> = {
   ventas: 'sales',
@@ -56,9 +83,24 @@ const routeNames: Record<Resource, string> = {
     FormsModule,
     RouterLink,
     ActionDialog,
+    NavIcon,
+    DgAlert,
+    DgBadge,
+    DgButton,
+    DgControl,
+    DgField,
+    DgForm,
+    DgModal,
+    DgPagination,
   ],
   templateUrl: './commerce.html',
-  styleUrl: './commerce.css',
+  // La biblioteca visual se carga con este módulo diferido y no pesa en el arranque.
+  styleUrls: [
+    '../../../styles/design-system.css',
+    '../admin/catalog/catalog.css',
+    './commerce.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class CommercePage {
   private readonly dialogs = inject(DialogService);
@@ -100,7 +142,71 @@ export class CommercePage {
   readonly amount = amount;
   readonly dateLabel = dateLabel;
   readonly human = human;
-  readonly facts = facts;
+  readonly groups = factGroups;
+  readonly wideFact = wideFact;
+  readonly totals = totals;
+  readonly tone = stateTone;
+  readonly paymentNotice = paymentNotice;
+  readonly icons: Record<Resource, string> = {
+    ventas: 'sales',
+    pedidos: 'orders',
+    pagos: 'payment',
+    tickets: 'ticket',
+    facturas: 'invoice',
+  };
+  readonly idMessages = {
+    min: 'Usa un ID mayor que 0.',
+    pattern: 'Usa un número entero, sin decimales.',
+  };
+  readonly range = computed(() => {
+    const shown = this.rows().length;
+    const total = this.total();
+    return (
+      `Mostrando ${shown ? this.offset() + 1 : 0}–${this.offset() + shown}` +
+      (total === null ? '' : ` de ${total} registros`)
+    );
+  });
+  /** Las notificaciones quedan detrás del diálogo: el resultado se repite en el detalle. */
+  readonly notice = computed(() => {
+    const last = outcome();
+    return last && last.resource === this.resource() && last.id === this.selected()?.id
+      ? last
+      : null;
+  });
+  when(row: Entry) {
+    return row.fecha || row.fecha_pedido || row.created_at || row.fecha_emision;
+  }
+  choice(fact: { label: string; value: string | number }) {
+    if (fact.label === 'Tipo de persona') return choiceLabel(String(fact.value), String(fact.value));
+    return fact.label === 'Tipo' ? human(String(fact.value)) : fact.value;
+  }
+  refunded(row: Entry) {
+    this.announce(
+      row,
+      'success',
+      'Devolución confirmada',
+      'La compensación quedó registrada en caja.',
+    );
+  }
+  private announce(
+    row: Entry,
+    tone: 'success' | 'info' | 'error',
+    title: string,
+    text: string,
+    resource = this.resource(),
+  ) {
+    this.toast.show(tone, title, text);
+    outcome.set({
+      resource,
+      id: row.id,
+      tone: tone === 'success' ? 'positive' : tone === 'error' ? 'negative' : 'info',
+      title,
+      text,
+    });
+  }
+  private readonly detailModal = viewChild<DgModal>('detail');
+  private readonly filterForm = viewChild<NgForm>('filters');
+  private readonly lookupForm = viewChild<NgForm>('lookup');
   readonly tasks = tasks;
   readonly next = orderNext;
 
@@ -317,6 +423,9 @@ export class CommercePage {
         void this.reloadDetail();
       });
 
+    // El detalle depende de la dirección: se abre en cuanto aparece su diálogo.
+    effect(() => this.detailModal()?.open());
+
     let revision = this.service.api.changed();
 
     effect(() => {
@@ -353,7 +462,7 @@ export class CommercePage {
   async expireSales() {
     await this.dialogs.run(
       'Cancelar ventas vencidas',
-      'FastAPI revisará hasta 100 ventas pendientes vencidas de la cadena y liberará sus reservas elegibles.',
+      'Se revisarán hasta 100 ventas pendientes vencidas de la cadena y se liberarán sus reservas. Las ventas canceladas no se pueden reactivar.',
       async () => {
         const result = await this.service.api.post<{
           ventas_canceladas: number[];
@@ -370,7 +479,7 @@ export class CommercePage {
     );
   }
 
-  async findOrder() {
+  readonly findOrder = async () => {
     const number = this.orderNumber().trim();
 
     if (!number || this.findingOrder()) {
@@ -394,11 +503,18 @@ export class CommercePage {
         });
       }
     } catch (error) {
-      this.lookupError.set(errorMessage(error));
+      const text =
+        error instanceof HttpErrorResponse && error.status === 404
+          ? 'No existe un pedido con este número. Revísalo e inténtalo de nuevo.'
+          : errorMessage(error);
+      this.lookupError.set(text);
+      const control = this.lookupForm()?.form.get('numeroPedido');
+      control?.setErrors({ server: text });
+      control?.markAsTouched();
     } finally {
       this.findingOrder.set(false);
     }
-  }
+  };
 
   url(r: Resource) {
     return [
@@ -541,17 +657,25 @@ export class CommercePage {
     }
   }
 
+  /** Un aviso anterior no impide volver a consultar. */
+  retry() {
+    for (const form of [this.filterForm(), this.lookupForm()])
+      if (form) clearServerIssues(form.form);
+  }
+
+  readonly submitFilters = () => this.filter();
+
   filter() {
     if (
       this.draft.desde &&
       this.draft.hasta &&
       this.draft.desde > this.draft.hasta
     ) {
-      this.toast.show(
-        'warning',
-        'Revisa el período',
-        'La fecha inicial debe ser anterior o igual a la final.',
-      );
+      const control = this.filterForm()?.form.get('hasta');
+      control?.setErrors({
+        server: 'La fecha final debe ser igual o posterior a la inicial.',
+      });
+      control?.markAsTouched();
 
       return;
     }
@@ -577,8 +701,14 @@ export class CommercePage {
     void this.refresh();
   }
 
+  closeDetail() {
+    return this.detailModal()?.close();
+  }
+
+  /** El diálogo terminó de cerrarse. */
   close() {
     this.detailOpen.set(false);
+    outcome.set(null);
     this.task.set(null);
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -648,9 +778,9 @@ export class CommercePage {
     this.processing.set(true);
     try {
       await this.service.api.post<Entry>('/facturas/' + row.id + '/notificar', {});
-      this.toast.show('success', 'Aviso aceptado por Resend', 'Factura de la venta #' + row.venta_id);
+      this.announce(row, 'success', 'Aviso aceptado por Resend', 'Factura de la venta #' + row.venta_id);
     } catch (error) {
-      this.toast.show('error', 'Aviso pendiente', errorMessage(error));
+      this.announce(row, 'error', 'Aviso pendiente', errorMessage(error));
     } finally {
       this.processing.set(false);
     }
@@ -678,18 +808,23 @@ export class CommercePage {
   }) {
     this.task.set(null);
 
-    const title =
-      result.resource === 'pagos' &&
-      result.entry.estado === 'APROBADO'
-        ? 'Pago confirmado'
-        : 'Operación registrada';
+    // Solo el estado que devuelve el servidor permite anunciar un pago confirmado.
+    const payment = result.resource === 'pagos';
+    const approved = payment && result.entry.estado === 'APROBADO';
+    const title = approved
+      ? 'Pago confirmado'
+      : payment && result.entry.estado === 'PENDIENTE'
+        ? 'Pago pendiente de verificación'
+        : payment
+          ? 'Pago actualizado'
+          : 'Operación registrada';
 
-    this.toast.show(
-      'success',
+    this.announce(
+      result.entry,
+      payment && !approved ? 'info' : 'success',
       title,
-      nameOf(result.entry, result.resource) +
-        ' · ' +
-        human(stateOf(result.entry)),
+      nameOf(result.entry, result.resource) + ' · ' + human(stateOf(result.entry)),
+      result.resource,
     );
 
     await this.router.navigate(this.url(result.resource), {
@@ -723,7 +858,8 @@ export class CommercePage {
         );
       }
     } catch (e) {
-      this.toast.show(
+      this.announce(
+        row,
         'error',
         'Ticket no disponible',
         errorMessage(e),
@@ -747,7 +883,8 @@ export class CommercePage {
         ),
       );
     } catch (e) {
-      this.toast.show(
+      this.announce(
+        row,
         'error',
         'No se pudo imprimir',
         errorMessage(e),

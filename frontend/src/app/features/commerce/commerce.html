@@ -1,70 +1,53 @@
-<section class="page commerce" [class.payments-page]="resource() === 'pagos'">
-  <header class="page-header"><div aria-hidden="true"></div>
-
-    <div class="actions">
-      @switch (resource()) {
+@let kind = resource();
+<section class="page catalog-page trade-page">
+  <header class="page-header">
+    <div aria-hidden="true"></div>
+    <div class="trade-actions">
+      @switch (kind) {
         @case ('pedidos') {
-          <button
-            class="btn btn-primary"
-            (click)="task.set(tasks.order)"
-          >
-            Nuevo pedido
+          <button type="button" dgButton (click)="task.set(tasks.order)">
+            <dg-icon name="plus" />Nuevo pedido
           </button>
         }
-
         @case ('ventas') {
           @if (auth.isAdmin()) {
-            <button class="btn" (click)="expireSales()">
+            <button type="button" dgButton="secondary" (click)="expireSales()">
               Revisar ventas vencidas
             </button>
           } @else {
-            <a
-              routerLink="/empleado/pos"
-              class="btn btn-primary"
-            >
-              Abrir punto de venta
-            </a>
+            <a routerLink="/empleado/pos" class="dg-button">Abrir punto de venta</a>
           }
         }
-
         @case ('tickets') {
-          <a [routerLink]="url('ventas')" class="btn">
-            Generar desde una venta
-          </a>
+          <a [routerLink]="url('ventas')" class="dg-button" data-tone="secondary"
+            >Generar desde una venta</a
+          >
         }
-
         @case ('facturas') {
-          <a [routerLink]="url('ventas')" class="btn">
-            Solicitar desde una venta
-          </a>
+          <a [routerLink]="url('ventas')" class="dg-button" data-tone="secondary"
+            >Solicitar desde una venta</a
+          >
         }
-
         @case ('pagos') {
           @if (auth.isAdmin()) {
-            <button type="button" class="btn" [attr.aria-expanded]="mpOpen()" (click)="toggleMercadoPago()">
+            <button
+              type="button"
+              dgButton="secondary"
+              [attr.aria-expanded]="mpOpen()"
+              (click)="toggleMercadoPago()"
+            >
               Conciliación de Mercado Pago
             </button>
-            <a [routerLink]="url('ventas')" class="btn">
-              Cobrar una venta
-            </a>
-
-            <a [routerLink]="url('pedidos')" class="btn">
-              Cobrar un pedido
-            </a>
-          } @else if (auth.can('vender')) {
-            <a
-              routerLink="/empleado/pos"
-              class="btn btn-primary"
+            <a [routerLink]="url('ventas')" class="dg-button" data-tone="secondary"
+              >Cobrar una venta</a
             >
-              Ir al punto de venta
-            </a>
+            <a [routerLink]="url('pedidos')" class="dg-button" data-tone="secondary"
+              >Cobrar un pedido</a
+            >
+          } @else if (auth.can('vender')) {
+            <a routerLink="/empleado/pos" class="dg-button">Ir al punto de venta</a>
           }
-
-          <button
-            class="btn"
-            [disabled]="loading()"
-            (click)="refresh()"
-          >
+          <button type="button" dgButton="secondary" [disabled]="loading()" (click)="refresh()">
             Actualizar
           </button>
         }
@@ -72,741 +55,211 @@
     </div>
   </header>
 
-  <!-- Indicadores de pagos -->
-
-  @if (resource() === 'pagos') {
+  @if (kind === 'pagos') {
     @if (auth.isAdmin() && mpOpen()) {
-      <section class="panel" aria-labelledby="mp-events-title">
-        <h2 id="mp-events-title">Eventos de Mercado Pago</h2>
-        @if (mpLoading()) {
-          <p role="status">Consultando eventos…</p>
-        } @else if (mpError()) {
-          <p role="alert" class="alert-error">{{ mpError() }}</p>
-          <button type="button" class="btn" (click)="loadMercadoPagoEvents(mpOffset())">Reintentar</button>
+      <section class="panel trade-panel" aria-labelledby="mp-events-title">
+        <h2 id="mp-events-title" class="trade-title">Eventos de Mercado Pago</h2>
+        @if (mpLoading() || mpError()) {
+          <dg-skeleton
+            shape="table"
+            [rows]="3"
+            label="Consultando eventos"
+            [state]="mpError() ? 'error' : 'loading'"
+            [errorMessage]="mpError()"
+            [height]="mpError() ? '180px' : null"
+            [retryable]="true"
+            (retry)="loadMercadoPagoEvents(mpOffset())"
+          />
         } @else {
           @for (event of mpEvents(); track event.pago_externo + event.version) {
-            <details>
-              <summary>{{ event.pago_externo }} · {{ human(event.resultado) }} · {{ dateLabel(event.version) }}</summary>
-              <dl>
-                <dt>Estado del proveedor</dt><dd>{{ human(event.estado) }}</dd>
-                <dt>Pago local</dt><dd>{{ event.pago_id ?? 'Sin vincular' }}</dd>
-                <dt>Importe</dt><dd>{{ amount(event.monto) }} {{ event.moneda }}</dd>
-                <dt>Reembolsado</dt><dd>{{ amount(event.reembolsado) }} {{ event.moneda }}</dd>
-                <dt>Resolución registrada</dt><dd>{{ event.resolucion ? 'Registrada' : 'Sin resolución registrada' }}</dd>
+            <details class="trade-fold">
+              <summary>
+                <dg-icon name="arrow" [size]="17" />
+                <strong>{{ event.pago_externo }}</strong>
+                <span>{{ human(event.resultado) }} · {{ dateLabel(event.version) }}</span>
+              </summary>
+              <dl class="catalog-data">
+                <div>
+                  <dt>Estado del proveedor</dt>
+                  <dd>{{ human(event.estado) }}</dd>
+                </div>
+                <div>
+                  <dt>Pago local</dt>
+                  <dd>{{ event.pago_id ?? 'Sin vincular' }}</dd>
+                </div>
+                <div>
+                  <dt>Importe</dt>
+                  <dd>{{ amount(event.monto) }} {{ event.moneda }}</dd>
+                </div>
+                <div>
+                  <dt>Reembolsado</dt>
+                  <dd>{{ amount(event.reembolsado) }} {{ event.moneda }}</dd>
+                </div>
+                <div>
+                  <dt>Resolución registrada</dt>
+                  <dd>{{ event.resolucion ? 'Registrada' : 'Sin resolución registrada' }}</dd>
+                </div>
               </dl>
             </details>
           } @empty {
-            <p role="status">No hay eventos de Mercado Pago en esta página.</p>
+            <p class="trade-quiet" role="status">No hay eventos de Mercado Pago en esta página.</p>
           }
-          <div class="actions">
-            <button type="button" class="btn" [disabled]="mpOffset() === 0"
-              (click)="loadMercadoPagoEvents(mpOffset() - pageSize)">Anterior</button>
-            <button type="button" class="btn" [disabled]="mpEvents().length < pageSize"
-              (click)="loadMercadoPagoEvents(mpOffset() + pageSize)">Siguiente</button>
-          </div>
+          @if (mpOffset() || mpEvents().length === pageSize) {
+            <dg-pagination
+              [hasPrev]="mpOffset() > 0"
+              [hasNext]="mpEvents().length === pageSize"
+              (prev)="loadMercadoPagoEvents(mpOffset() - pageSize)"
+              (next)="loadMercadoPagoEvents(mpOffset() + pageSize)"
+            />
+          }
         }
       </section>
     }
-    <section
-      class="payment-overview"
-      aria-label="Resumen de pagos visibles"
-    >
-      <div class="payment-summary-heading">
-        <h2>Resumen de esta página</h2>
-
-        <p class="muted">
-          Importes y cantidades de los registros visibles,
-          no del total de la sucursal.
+    <section class="panel trade-panel" aria-label="Resumen de pagos visibles">
+      <div>
+        <h2 class="trade-title">Resumen de esta página</h2>
+        <p class="trade-quiet">
+          Importes y cantidades de los registros visibles, no del total de la sucursal.
         </p>
       </div>
-
-      @if (!loading() && !listError()) {
-        <div class="payment-metrics">
-          <article>
-            <span>Importe aprobado</span>
-            <strong>{{ approvedAmount() }}</strong>
-            <small>MXN · página actual</small>
-          </article>
-
-          <article>
-            <span>Aprobados</span>
-            <strong>{{ paymentCount('APROBADO') }}</strong>
-            <small>Cobros confirmados</small>
-          </article>
-
-          <article>
-            <span>Pendientes</span>
-            <strong>{{ paymentCount('PENDIENTE') }}</strong>
-            <small>Por revisar</small>
-          </article>
-
-          <article>
-            <span>En proceso</span>
-            <strong>{{ paymentCount('EN_PROCESO') }}</strong>
-            <small>Esperando resolución</small>
-          </article>
-        </div>
-      } @else if (loading()) {
-        <dg-skeleton shape="detail" />
+      @if (loading()) {
+        <dg-skeleton shape="cards" label="Cargando resumen" />
+      } @else if (!listError()) {
+        <dl class="trade-metrics">
+          <div>
+            <dt>Importe aprobado</dt>
+            <dd>{{ approvedAmount() }}</dd>
+            <dd>MXN · página actual</dd>
+          </div>
+          <div>
+            <dt>Aprobados</dt>
+            <dd>{{ paymentCount('APROBADO') }}</dd>
+            <dd>Cobros confirmados</dd>
+          </div>
+          <div>
+            <dt>Pendientes</dt>
+            <dd>{{ paymentCount('PENDIENTE') }}</dd>
+            <dd>Por revisar</dd>
+          </div>
+          <div>
+            <dt>En proceso</dt>
+            <dd>{{ paymentCount('EN_PROCESO') }}</dd>
+            <dd>Esperando resolución</dd>
+          </div>
+        </dl>
       }
     </section>
   }
 
-  <!-- Búsqueda de pedidos -->
-
-  @if (resource() === 'pedidos') {
+  @if (kind === 'pedidos') {
     <form
-      class="panel filters"
-      (ngSubmit)="findOrder()"
-      ngNativeValidate
+      class="panel trade-lookup"
+      #lookup="ngForm"
+      [dgForm]="findOrder"
+      aria-label="Buscar un pedido por número"
+      novalidate
     >
-      <label class="field">
-        Número de pedido
-
-        <input
+      <dg-field
+        label="Número de pedido"
+        icon="search"
+        mark="none"
+        [messages]="{ required: 'Ingresa el número del pedido.' }"
+        ><input
+          dgControl
           type="search"
           name="numeroPedido"
           required
+          autocomplete="off"
+          placeholder="Por ejemplo, PED-00012"
           [ngModel]="orderNumber()"
           (ngModelChange)="orderNumber.set($event)"
-          autocomplete="off"
-          placeholder="Número de pedido"
-        />
-      </label>
-
-      <button
-        type="submit"
-        class="btn"
-        [disabled]="findingOrder() || !orderNumber().trim()"
-      >
+      /></dg-field>
+      <button type="submit" dgButton="secondary" [busy]="findingOrder()" (click)="retry()">
         {{ findingOrder() ? 'Buscando…' : 'Buscar pedido' }}
       </button>
-
-      @if (lookupError()) {
-        <p class="alert-error" role="alert">
-          {{ lookupError() }}
-        </p>
-      }
     </form>
   }
 
-  <!-- Carga y errores del detalle -->
-
-  @if (detailOpen()) {
-    <div class="detail-overlay">
-      <button
-        type="button"
-        class="detail-backdrop"
-        aria-label="Cerrar detalle"
-        (click)="close()"
-      ></button>
-
-      <aside
-        class="detail-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Detalle de la operación"
-        (keydown.escape)="close()"
-      >
-        <header class="drawer-header">
-          <div>
-            <span class="drawer-eyebrow">Información de la operación</span>
-            <h2>Detalle del registro</h2>
-          </div>
-
-          <button
-            type="button"
-            class="drawer-close"
-            aria-label="Cerrar detalle"
-            (click)="close()"
-          >
-            ×
-          </button>
-        </header>
-
-        <div class="drawer-body">
-  @if (detailLoading()) {
-    <dg-skeleton shape="detail" />
-  }
-
-  @if (detailError()) {
-    <div class="panel">
-      <p class="alert-error" role="alert">
-        {{ detailError() }}
-      </p>
-
-      <div class="actions">
-        <button class="btn" (click)="close()">
-          Cerrar detalle
-        </button>
-
-        <button class="btn" (click)="reloadDetail()">
-          Reintentar
-        </button>
-      </div>
-    </div>
-  }
-
-  <!-- Detalle de la operación -->
-
-  @if (selected(); as row) {
-    <article
-      class="panel detail"
-      aria-label="Detalle del registro"
-    >
-      <div class="detail-heading">
-        <div>
-          <p class="eyebrow">
-            Detalle de
-            {{ modules[resource()].singular.toLowerCase() }}
-          </p>
-
-          <h2>{{ nameOf(row, resource()) }}</h2>
-
-          <span
-            class="badge"
-            [attr.data-state]="stateOf(row)"
-          >
-            {{ human(stateOf(row)) }}
-          </span>
-        </div>
-
-        <button class="btn" (click)="close()">
-          Cerrar detalle
-        </button>
-      </div>
-
-      @if (row.monto || row.total || row.venta?.total) {
-          <div class="drawer-amount">
-            <span>Importe de la operación</span>
-
-            <strong>
-              {{ amount(row.monto || row.total || row.venta?.total) }}
-            </strong>
-
-            <small>MXN</small>
-          </div>
-        }
-
-        <dl class="facts">
-        @for (f of facts(row, resource()); track f.label) {
-          <div>
-            <dt>{{ f.label }}</dt>
-            <dd>{{ f.value }}</dd>
-          </div>
-        }
-      </dl>
-
-      <!-- Productos de la operación -->
-
-      @if (row.detalles || row.venta?.detalles) {
-        <div class="table-wrap">
-          <table>
-            <caption>
-              Productos de la operación
-            </caption>
-
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th>Cantidad</th>
-                <th>Precio unitario</th>
-                <th>Importe</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              @for (
-                line of row.detalles || row.venta?.detalles;
-                track line.producto_id
-              ) {
-                <tr>
-                  <td>
-                    {{
-                      line.producto_nombre ||
-                        'Producto #' + line.producto_id
-                    }}
-                  </td>
-
-                  <td>{{ line.cantidad }}</td>
-
-                  <td>
-                    {{ amount(line.precio_unitario) }}
-                  </td>
-
-                  <td class="money">
-                    {{ amount(line.subtotal) }}
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-
-      <!-- Pagos asociados -->
-
-      @if (row.pagos?.length) {
-        <h3>Pagos asociados</h3>
-
-        <ul class="plain-list">
-          @for (p of row.pagos; track p.id) {
-            <li>
-              <a
-                [routerLink]="url('pagos')"
-                [queryParams]="{ id: p.id }"
-              >
-                Pago #{{ p.id }}
-              </a>
-
-              ·
-              {{
-                row.metodos?.[p.metodo_pago_id!] ||
-                  p.proveedor
-              }}
-              · {{ human(p.estado) }}
-              · {{ amount(p.monto) }}
-            </li>
-          }
-        </ul>
-      }
-
-      @if (row.aviso) {
-        <p class="muted">{{ row.aviso }}</p>
-      }
-
-      <!-- Acciones disponibles -->
-
-      <div class="actions record-actions">
-        @switch (resource()) {
-          @case ('ventas') {
-            @if (auth.isAdmin() && canPay(row)) {
-              <button
-                class="btn btn-primary"
-                (click)="task.set(tasks.payment)"
-              >
-                Registrar pago
-              </button>
-            }
-
-            @if (auth.isAdmin() && canInvoice(row)) {
-              <button
-                class="btn"
-                (click)="task.set(tasks.invoice)"
-              >
-                Solicitar factura
-              </button>
-            }
-
-            <button
-              class="btn"
-              [disabled]="processing()"
-              (click)="ticket(row)"
-            >
-              Obtener ticket
-            </button>
-
-            @if (
-              auth.isAdmin() &&
-              row.vence_at &&
-              (
-                row.estado === 'PENDIENTE' ||
-                row.estado === 'CONFIRMADA'
-              )
-            ) {
-              <button
-                class="btn btn-danger"
-                (click)="task.set(tasks.cancel)"
-              >
-                Cancelar venta
-              </button>
-            }
-
-            @if (row.pedido_id && auth.isAdmin()) {
-              <a
-                class="btn"
-                [routerLink]="url('pedidos')"
-                [queryParams]="{ id: row.pedido_id }"
-              >
-                Ver pedido
-              </a>
-            }
-          }
-
-          @case ('pedidos') {
-            @if (auth.isAdmin() && canPay(row)) {
-              <button
-                class="btn btn-primary"
-                (click)="task.set(tasks.payment)"
-              >
-                Registrar pago
-              </button>
-
-              <button
-                class="btn btn-danger"
-                (click)="orderState('CANCELADO')"
-              >
-                Cancelar pedido
-              </button>
-            }
-
-            @if (next[row.estado || '']; as nextState) {
-              <button
-                class="btn btn-primary"
-                (click)="orderState(nextState)"
-              >
-                Cambiar a
-                {{ human(nextState).toLowerCase() }}
-              </button>
-            }
-
-            @if (
-              auth.isAdmin() &&
-              next[row.estado || '']
-            ) {
-              <a
-                class="btn"
-                [routerLink]="url('ventas')"
-              >
-                Gestionar devolución desde ventas
-              </a>
-            }
-          }
-
-          @case ('pagos') {
-            @if (
-              row.estado === 'PENDIENTE' &&
-              row.proveedor === 'INTERNO'
-            ) {
-              <button
-                class="btn btn-primary"
-                (click)="paymentState('APROBADO')"
-              >
-                Verificar pago
-              </button>
-
-              <button
-                class="btn"
-                (click)="paymentState('RECHAZADO')"
-              >
-                Rechazar
-              </button>
-
-              <button
-                class="btn btn-danger"
-                (click)="paymentState('CANCELADO')"
-              >
-                Cancelar pago
-              </button>
-            }
-
-            @if (
-              row.venta_id &&
-              (auth.isAdmin() || auth.can('vender'))
-            ) {
-              <a
-                class="btn"
-                [routerLink]="url('ventas')"
-                [queryParams]="{ id: row.venta_id }"
-              >
-                Ver venta
-              </a>
-            }
-
-            @if (row.pedido_id) {
-              <a
-                class="btn"
-                [routerLink]="url('pedidos')"
-                [queryParams]="{ id: row.pedido_id }"
-              >
-                Ver pedido
-              </a>
-            }
-          }
-
-          @case ('tickets') {
-            <button
-              class="btn btn-primary"
-              [disabled]="processing()"
-              (click)="print(row)"
-            >
-              Imprimir ticket
-            </button>
-
-            <a
-              class="btn"
-              [routerLink]="url('ventas')"
-              [queryParams]="{ id: row.venta?.id }"
-            >
-              Ver venta
-            </a>
-          }
-
-          @case ('facturas') {
-            @if (auth.isAdmin() && row.estado === 'EMITIDA' && row.email_fiscal) {
-              @if (row.aviso_enviado === true) {
-                <p role="status">Aviso de disponibilidad aceptado por Resend.</p>
-              } @else if (row.aviso_enviado === false) {
-                <p role="status">Emisión registrada. Falta confirmar el aviso al correo fiscal.</p>
-                <button class="btn" [disabled]="processing()" (click)="retryInvoiceNotice(row)">
-                  {{ processing() ? 'Enviando aviso…' : 'Enviar aviso de factura' }}
-                </button>
-              }
-            }
-            @if (
-              auth.isAdmin() &&
-              row.estado === 'PENDIENTE'
-            ) {
-              <button
-                class="btn btn-primary"
-                (click)="invoiceState('EMITIDA')"
-              >
-                Registrar emisión externa
-              </button>
-            }
-
-            @if (
-              auth.isAdmin() &&
-              (
-                row.estado === 'EMITIDA' ||
-                row.estado === 'PENDIENTE'
-              )
-            ) {
-              <button
-                class="btn btn-danger"
-                (click)="invoiceState('CANCELADA')"
-              >
-                Cancelar solicitud
-              </button>
-            }
-
-            <a
-              class="btn"
-              [routerLink]="url('ventas')"
-              [queryParams]="{ id: row.venta_id }"
-            >
-              Ver venta
-            </a>
-          }
-        }
-      </div>
-
-      <!-- Devoluciones del punto de venta -->
-
-      @if (
-        auth.isAdmin() &&
-        resource() === 'ventas' &&
-        row.tipo === 'FISICA' &&
-        row.estado === 'CONFIRMADA'
-      ) {
-        <dg-pos-refund [sale]="row" />
-      }
-
-      <!-- Historial de actividad -->
-
-      @if (resource() !== 'tickets') {
-        <section
-          class="timeline"
-          aria-label="Historial del registro"
-        >
-          <h3>Historial de actividad</h3>
-
-          @for (event of history(); track event.id) {
-            <div class="timeline-item">
-              <i aria-hidden="true"></i>
-
-              <div>
-                <strong>
-                  {{ human(event.estado) }}
-                </strong>
-
-                <span class="muted">
-                  · {{ dateLabel(event.created_at) }}
-                  ·
-                  {{
-                    event.usuario_id === null
-                      ? 'Sistema'
-                      : 'Usuario #' + event.usuario_id
-                  }}
-                </span>
-
-                @if (event.motivo) {
-                  <p>{{ event.motivo }}</p>
-                }
-              </div>
-            </div>
-          }
-
-          @if (
-            !history().length &&
-            !historyLoading() &&
-            !historyError()
-          ) {
-            <p class="muted">
-              Sin eventos registrados.
-            </p>
-          }
-
-          @if (historyLoading()) {
-            <dg-skeleton shape="table" />
-          }
-
-          @if (historyError()) {
-            <p role="alert" class="alert-error">
-              {{ historyError() }}
-            </p>
-          }
-
-          @if (hasHistory() || historyError()) {
-            <button
-              class="btn"
-              [disabled]="historyLoading()"
-              (click)="loadHistory()"
-            >
-              Cargar historial
-            </button>
-          }
-        </section>
-      }
-    </article>
-  }
-
-        </div>
-      </aside>
-    </div>
-  }
-  <!-- Listado principal -->
-
-  <section
-    class="panel ledger"
-    aria-label="Listado de registros"
-  >
-    @if (resource() === 'pagos') {
-      <div class="payment-list-heading">
-        <h2>Actividad de pagos</h2>
-
-        <p class="muted">
-          Selecciona un estado o consulta el detalle
-          de una operación.
-        </p>
-      </div>
-
-
-    }
-
-    <!-- Filtros -->
-
-    @if (resource() !== 'tickets') {
+  <section class="panel list-panel" aria-label="Listado de registros">
+    @if (kind !== 'tickets') {
       <form
-        class="filters"
-        (ngSubmit)="filter()"
-        ngNativeValidate
+        class="trade-filters"
+        #filters="ngForm"
+        [dgForm]="submitFilters"
+        aria-label="Filtrar registros"
+        novalidate
       >
-        <label class="field">
-          Estado
-
-          <select
-            name="estado"
-            [(ngModel)]="draft.estado"
-          >
-            <option value="">
-              Todos los estados
-            </option>
-
-            @for (
-              state of modules[resource()].states;
-              track state
-            ) {
-              <option [value]="state">
-                {{ human(state) }}
-              </option>
+        <dg-field label="Estado"
+          ><select dgControl name="estado" [(ngModel)]="draft.estado">
+            <option value="">Todos los estados</option>
+            @for (state of modules[kind].states; track state) {
+              <option [value]="state">{{ human(state) }}</option>
             }
-          </select>
-        </label>
-
-        @if (
-          auth.isAdmin() &&
-          resource() !== 'facturas'
-        ) {
-          <label class="field">
-            ID de sucursal
-
-            <input
+          </select></dg-field
+        >
+        @if (auth.isAdmin() && kind !== 'facturas') {
+          <dg-field label="ID de sucursal" [messages]="idMessages"
+            ><input
+              dgControl
               type="number"
+              inputmode="numeric"
               name="sucursal"
               min="1"
-              [(ngModel)]="draft.sucursal"
+              pattern="[0-9]+"
               placeholder="Todas"
-            />
-          </label>
+              [(ngModel)]="draft.sucursal"
+          /></dg-field>
         }
-
-        @if (resource() === 'pedidos') {
-          <label class="field">
-            ID del cliente
-
-            <input
+        @if (kind === 'pedidos') {
+          <dg-field label="ID del cliente" [messages]="idMessages"
+            ><input
+              dgControl
               type="number"
+              inputmode="numeric"
               name="cliente"
               min="1"
-              [(ngModel)]="draft.cliente"
+              pattern="[0-9]+"
               placeholder="Todos"
-            />
-          </label>
+              [(ngModel)]="draft.cliente"
+          /></dg-field>
         }
-
-        @if (
-          resource() === 'ventas' &&
-          auth.isAdmin()
-        ) {
-          <label class="field">
-            ID del empleado
-
-            <input
+        @if (kind === 'ventas' && auth.isAdmin()) {
+          <dg-field label="ID del empleado" [messages]="idMessages"
+            ><input
+              dgControl
               type="number"
+              inputmode="numeric"
               name="empleado"
               min="1"
-              [(ngModel)]="draft.empleado"
+              pattern="[0-9]+"
               placeholder="Todos"
-            />
-          </label>
+              [(ngModel)]="draft.empleado"
+          /></dg-field>
         }
-
-        @if (
-          resource() === 'pagos' &&
-          methodsLoading()
-        ) {
-          <dg-skeleton shape="filter" />
-        } @else if (resource() === 'pagos') {
-          <label class="field">
-            Método de pago
-
-            <select
-              name="metodo"
-              [(ngModel)]="draft.metodo"
+        @if (kind === 'pagos') {
+          @if (methodsLoading()) {
+            <div class="list-wait">
+              <span>Método de pago</span>
+              <dg-skeleton shape="select" label="Cargando métodos de pago" />
+            </div>
+          } @else {
+            <dg-field label="Método de pago"
+              ><select dgControl name="metodo" [(ngModel)]="draft.metodo">
+                <option value="">Todos los métodos</option>
+                @for (m of methods(); track m.id) {
+                  <option [value]="m.codigo">{{ m.nombre }}</option>
+                }
+              </select></dg-field
             >
-              <option value="">
-                Todos los métodos
-              </option>
-
-              @for (m of methods(); track m.id) {
-                <option [value]="m.codigo">
-                  {{ m.nombre }}
-                </option>
-              }
-            </select>
-          </label>
+          }
         }
-
-        @if (resource() === 'pagos' || resource() === 'ventas') {
-          <div class="period-filter">
-            <span class="period-label">Periodo de consulta</span>
-
-            <div class="period-options" role="group" aria-label="Periodo">
+        @if (kind === 'pagos' || kind === 'ventas') {
+          <div class="trade-period">
+            <span>Periodo de consulta</span>
+            <div role="group" aria-label="Periodo">
               @for (period of datePeriods; track period.value) {
                 <button
                   type="button"
-                  [class.active]="datePeriod() === period.value"
                   [attr.aria-pressed]="datePeriod() === period.value"
                   (click)="setPeriod(period.value)"
                 >
@@ -814,200 +267,106 @@
                 </button>
               }
             </div>
-
-            @if (datePeriod() === 'custom') {
-              <div class="custom-dates">
-                <label class="field">
-                  Fecha inicial
-                  <input
-                    type="date"
-                    name="desde"
-                    [(ngModel)]="draft.desde"
-                  />
-                </label>
-
-                <label class="field">
-                  Fecha final
-                  <input
-                    type="date"
-                    name="hasta"
-                    [min]="draft.desde"
-                    [(ngModel)]="draft.hasta"
-                  />
-                </label>
-              </div>
-            }
           </div>
+          @if (datePeriod() === 'custom') {
+            <dg-field label="Fecha inicial"
+              ><input dgControl type="date" name="desde" [(ngModel)]="draft.desde"
+            /></dg-field>
+            <dg-field label="Fecha final"
+              ><input
+                dgControl
+                type="date"
+                name="hasta"
+                [attr.min]="draft.desde || null"
+                [(ngModel)]="draft.hasta"
+            /></dg-field>
+          }
         }
-
-        <div class="actions">
-          <button
-            type="submit"
-            class="btn btn-primary"
-          >
-            Aplicar filtros
-          </button>
-
-          <button
-            type="button"
-            class="btn"
-            (click)="clear()"
-          >
-            Limpiar
-          </button>
+        <div class="trade-actions trade-apply">
+          <button type="submit" dgButton (click)="retry()">Aplicar filtros</button>
+          <button type="button" dgButton="secondary" (click)="clear()">Limpiar</button>
         </div>
       </form>
     }
-
-    <!-- Error de métodos de pago -->
-
-    @if (
-      methodsError() &&
-      resource() === 'pagos'
-    ) {
-      <div class="alert-error" role="alert">
-        {{ methodsError() }}
-
-        <button
-          class="btn"
-          (click)="loadMethods()"
-        >
+    @if (methodsError() && kind === 'pagos') {
+      <div class="trade-issue">
+        <dg-alert tone="negative">{{ methodsError() }}</dg-alert>
+        <button type="button" dgButton="secondary" (click)="loadMethods()">
           Consultar métodos
         </button>
       </div>
     }
-
-    <!-- Estados de carga -->
-
-    @if (loading()) {
-      <dg-skeleton shape="table" />
-    } @else if (listError()) {
-      <div class="state">
-        <p role="alert" class="alert-error">
-          {{ listError() }}
-        </p>
-
-        <button
-          class="btn"
-          (click)="refresh()"
-        >
-          Volver a consultar
-        </button>
-      </div>
+    @if (loading() || listError()) {
+      <dg-skeleton
+        shape="table"
+        [rows]="rows().length || 6"
+        [label]="'Cargando ' + modules[kind].title.toLowerCase()"
+        [state]="listError() ? 'error' : 'loading'"
+        [errorMessage]="listError()"
+        [height]="listError() ? '220px' : null"
+        [retryable]="true"
+        (retry)="refresh()"
+      />
     } @else if (!rows().length) {
       <dg-empty
-        [title]="
-          'Sin resultados en ' +
-          modules[resource()].title.toLowerCase()
-        "
+        [title]="'Sin resultados en ' + modules[kind].title.toLowerCase()"
         description="Ajusta los filtros para consultar otros registros."
         icon="orders"
       >
-        <button
-          class="btn"
-          (click)="clear()"
-        >
-          Ver listado inicial
-        </button>
+        <button type="button" dgButton="secondary" (click)="clear()">Ver listado inicial</button>
       </dg-empty>
     } @else {
-      <!-- Tabla de operaciones -->
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>
-                {{ modules[resource()].singular }}
-              </th>
-
-              <th>Fecha</th>
-
-              <th>Estado</th>
-
-              @if (resource() !== 'facturas') {
-                <th>Importe (MXN)</th>
+      <div class="table-wrap list-table">
+        <table role="table">
+          <caption class="list-caption">
+            {{
+              modules[kind].title
+            }}
+          </caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{{ modules[kind].singular }}</th>
+              <th scope="col" role="columnheader">Fecha</th>
+              <th scope="col" role="columnheader">Estado</th>
+              @if (kind !== 'facturas') {
+                <th scope="col" role="columnheader" class="list-end">Importe (MXN)</th>
               }
-
-              <th>
-                <span class="sr-only">
-                  Detalle
-                </span>
-              </th>
+              <th scope="col" role="columnheader" class="list-end">Acciones</th>
             </tr>
           </thead>
-
-          <tbody>
+          <tbody role="rowgroup">
             @for (row of rows(); track row.id) {
-              <tr
-                [class.is-selected]="
-                  selected()?.id === row.id
-                "
-              >
-                <td>
-                  <strong>
-                    {{ nameOf(row, resource()) }}
-                  </strong>
-
-                  <small>
-                    {{ subtitle(row) }}
-                  </small>
+              @let review =
+                kind === 'pagos' && row.estado === 'PENDIENTE' && row.proveedor === 'INTERNO';
+              <tr role="row">
+                <td role="cell">
+                  <div class="list-main">
+                    <span
+                      ><strong class="trade-name">{{ nameOf(row, kind) }}</strong
+                      ><small>{{ subtitle(row) }}</small></span
+                    >
+                  </div>
                 </td>
-
-                <td>
-                  {{
-                    dateLabel(
-                      row.fecha ||
-                        row.fecha_pedido ||
-                        row.created_at ||
-                        row.fecha_emision
-                    )
-                  }}
+                <td role="cell" data-label="Fecha">{{ dateLabel(when(row)) }}</td>
+                <td role="cell" data-label="Estado">
+                  <dg-badge [tone]="tone(stateOf(row))">{{ human(stateOf(row)) }}</dg-badge>
                 </td>
-
-                <td>
-                  <span
-                    class="badge"
-                    [attr.data-state]="stateOf(row)"
-                  >
-                    {{ human(stateOf(row)) }}
-                  </span>
-                </td>
-
-                @if (resource() !== 'facturas') {
-                  <td class="money">
-                    {{
-                      amount(
-                        row.total ||
-                          row.monto ||
-                          row.venta?.total
-                      )
-                    }}
+                @if (kind !== 'facturas') {
+                  <td role="cell" class="list-end trade-money" data-label="Importe (MXN)">
+                    {{ amount(row.total || row.monto || row.venta?.total) }}
                   </td>
                 }
-
-                <td>
-                  <button type="button"
-                    class="btn"
-                    [class.btn-primary]="
-                      resource() === 'pagos' &&
-                      row.estado === 'PENDIENTE' &&
-                      row.proveedor === 'INTERNO'
-                    "
-                    (click)="openDetail(row)"
-                    [attr.aria-label]="
-                      'Ver detalle de ' +
-                      nameOf(row, resource())
-                    "
-                  >
-                    {{
-                      resource() === 'pagos' &&
-                      row.estado === 'PENDIENTE' &&
-                      row.proveedor === 'INTERNO'
-                        ? 'Revisar pago'
-                        : 'Ver detalle'
-                    }}
-                  </button>
+                <td role="cell">
+                  <div class="list-actions">
+                    <button
+                      type="button"
+                      [dgButton]="review ? 'primary' : 'secondary'"
+                      (click)="openDetail(row)"
+                      [attr.aria-label]="'Ver detalle de ' + nameOf(row, kind)"
+                    >
+                      {{ review ? 'Revisar pago' : 'Ver detalle' }}
+                    </button>
+                  </div>
                 </td>
               </tr>
             }
@@ -1015,59 +374,393 @@
         </table>
       </div>
     }
-
-    <!-- Paginación -->
-
-    @if (
-      !loading() &&
-      !listError() &&
-      (rows().length || offset())
-    ) {
-      <footer class="pager">
-        <span>
-          Mostrando
-          {{ rows().length ? offset() + 1 : 0 }}
-          –
-          {{ offset() + rows().length }}
-
-          @if (total() !== null) {
-            de {{ total() }} registros
-          }
-        </span>
-
-        <div class="actions">
-          <button
-            class="btn"
-            [disabled]="offset() === 0"
-            (click)="page(-1)"
-          >
-            Anterior
-          </button>
-
-          <button
-            class="btn"
-            [disabled]="!more()"
-            (click)="page(1)"
-          >
-            Siguiente
-          </button>
-        </div>
-      </footer>
+    @if (!loading() && !listError() && (rows().length || offset())) {
+      <dg-pagination
+        [hasPrev]="offset() > 0"
+        [hasNext]="more()"
+        [summary]="range()"
+        (prev)="page(-1)"
+        (next)="page(1)"
+      />
     }
   </section>
 </section>
 
-<!-- Diálogo de operaciones comerciales -->
+@if (detailOpen()) {
+  <dg-modal
+    #detail
+    size="wide"
+    [heading]="selected() ? nameOf(selected()!, kind) : 'Detalle del registro'"
+    [description]="'Detalle de ' + modules[kind].singular.toLowerCase()"
+    [icon]="icons[kind]"
+    (closed)="close()"
+  >
+    @if (selected(); as row) {
+      <article class="catalog-view trade-detail" aria-label="Detalle del registro">
+        @if (notice(); as done) {
+          <div class="catalog-notice">
+            <dg-alert [tone]="done.tone" [title]="done.title">{{ done.text }}</dg-alert>
+          </div>
+        }
+        <div class="trade-summary">
+          <div class="trade-state">
+            <dg-badge [tone]="tone(stateOf(row))">{{ human(stateOf(row)) }}</dg-badge>
+            <span>{{ dateLabel(when(row)) }}</span>
+            @if (kind === 'pagos') {
+              @if (paymentNotice(row); as status) {
+                <p>{{ status.text }}</p>
+              }
+            }
+          </div>
+          @if (totals(row); as money) {
+            <dl class="trade-totals" aria-label="Resumen de importes">
+              @for (line of money.lines; track line.label) {
+                <div>
+                  <dt>{{ line.label }}</dt>
+                  <dd>{{ line.value }}</dd>
+                </div>
+              }
+              <div class="trade-total">
+                <dt>{{ money.label }}</dt>
+                <dd>
+                  {{ money.total }} <small>{{ money.currency }}</small>
+                </dd>
+              </div>
+            </dl>
+          }
+        </div>
+        @if (row.aviso) {
+          <p class="trade-quiet">{{ row.aviso }}</p>
+        }
+        <div class="trade-actions trade-tools">
+          @switch (kind) {
+            @case ('ventas') {
+              @if (auth.isAdmin() && canPay(row)) {
+                <button type="button" dgButton (click)="task.set(tasks.payment)">
+                  Registrar pago
+                </button>
+              }
+              @if (auth.isAdmin() && canInvoice(row)) {
+                <button type="button" dgButton="secondary" (click)="task.set(tasks.invoice)">
+                  Solicitar factura
+                </button>
+              }
+              <button
+                type="button"
+                dgButton="secondary"
+                [busy]="processing()"
+                (click)="ticket(row)"
+              >
+                Obtener ticket
+              </button>
+              @if (row.pedido_id && auth.isAdmin()) {
+                <a
+                  class="dg-button"
+                  data-tone="secondary"
+                  [routerLink]="url('pedidos')"
+                  [queryParams]="{ id: row.pedido_id }"
+                  >Ver pedido</a
+                >
+              }
+              @if (
+                auth.isAdmin() &&
+                row.vence_at &&
+                (row.estado === 'PENDIENTE' || row.estado === 'CONFIRMADA')
+              ) {
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  class="list-danger"
+                  (click)="task.set(tasks.cancel)"
+                >
+                  Cancelar venta
+                </button>
+              }
+            }
+            @case ('pedidos') {
+              @if (auth.isAdmin() && canPay(row)) {
+                <button type="button" dgButton (click)="task.set(tasks.payment)">
+                  Registrar pago
+                </button>
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  class="list-danger"
+                  (click)="orderState('CANCELADO')"
+                >
+                  Cancelar pedido
+                </button>
+              }
+              @if (next[row.estado || '']; as nextState) {
+                <button type="button" dgButton (click)="orderState(nextState)">
+                  Cambiar a {{ human(nextState).toLowerCase() }}
+                </button>
+                @if (auth.isAdmin()) {
+                  <a class="dg-button" data-tone="secondary" [routerLink]="url('ventas')"
+                    >Gestionar devolución desde ventas</a
+                  >
+                }
+              }
+            }
+            @case ('pagos') {
+              @if (row.estado === 'PENDIENTE' && row.proveedor === 'INTERNO') {
+                <button type="button" dgButton (click)="paymentState('APROBADO')">
+                  Verificar pago
+                </button>
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  class="list-danger"
+                  (click)="paymentState('RECHAZADO')"
+                >
+                  Rechazar
+                </button>
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  class="list-danger"
+                  (click)="paymentState('CANCELADO')"
+                >
+                  Cancelar pago
+                </button>
+              }
+              @if (row.venta_id && (auth.isAdmin() || auth.can('vender'))) {
+                <a
+                  class="dg-button"
+                  data-tone="secondary"
+                  [routerLink]="url('ventas')"
+                  [queryParams]="{ id: row.venta_id }"
+                  >Ver venta</a
+                >
+              }
+              @if (row.pedido_id) {
+                <a
+                  class="dg-button"
+                  data-tone="secondary"
+                  [routerLink]="url('pedidos')"
+                  [queryParams]="{ id: row.pedido_id }"
+                  >Ver pedido</a
+                >
+              }
+            }
+            @case ('tickets') {
+              <button type="button" dgButton [busy]="processing()" (click)="print(row)">
+                Imprimir ticket
+              </button>
+              <a
+                class="dg-button"
+                data-tone="secondary"
+                [routerLink]="url('ventas')"
+                [queryParams]="{ id: row.venta?.id }"
+                >Ver venta</a
+              >
+            }
+            @case ('facturas') {
+              @if (auth.isAdmin() && row.estado === 'EMITIDA' && row.email_fiscal) {
+                @if (row.aviso_enviado === true) {
+                  <p class="trade-quiet" role="status">
+                    Aviso de disponibilidad aceptado por Resend.
+                  </p>
+                } @else if (row.aviso_enviado === false) {
+                  <p class="trade-quiet" role="status">
+                    Emisión registrada. Falta confirmar el aviso al correo fiscal.
+                  </p>
+                  <button
+                    type="button"
+                    dgButton
+                    [busy]="processing()"
+                    (click)="retryInvoiceNotice(row)"
+                  >
+                    {{ processing() ? 'Enviando aviso…' : 'Enviar aviso de factura' }}
+                  </button>
+                }
+              }
+              @if (auth.isAdmin() && row.estado === 'PENDIENTE') {
+                <button type="button" dgButton (click)="invoiceState('EMITIDA')">
+                  Registrar emisión externa
+                </button>
+              }
+              <a
+                class="dg-button"
+                data-tone="secondary"
+                [routerLink]="url('ventas')"
+                [queryParams]="{ id: row.venta_id }"
+                >Ver venta</a
+              >
+              @if (auth.isAdmin() && (row.estado === 'EMITIDA' || row.estado === 'PENDIENTE')) {
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  class="list-danger"
+                  (click)="invoiceState('CANCELADA')"
+                >
+                  Cancelar solicitud
+                </button>
+              }
+            }
+          }
+        </div>
+
+        @if (row.detalles || row.venta?.detalles; as lines) {
+          <section class="dg-section" aria-label="Productos de la operación">
+            <h3><dg-icon name="cake" [size]="18" />Productos</h3>
+            <div class="trade-items">
+              <div class="table-wrap list-table">
+                <table role="table">
+                  <caption class="list-caption">
+                    Productos de la operación
+                  </caption>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th scope="col" role="columnheader">Producto</th>
+                      <th scope="col" role="columnheader" class="list-end">Cantidad</th>
+                      <th scope="col" role="columnheader" class="list-end">Precio unitario</th>
+                      <th scope="col" role="columnheader" class="list-end">Descuento</th>
+                      <th scope="col" role="columnheader" class="list-end">Importe</th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    @for (line of lines; track line.producto_id) {
+                      <tr role="row">
+                        <td role="cell">
+                          <div class="list-main">
+                            <span
+                              ><strong class="trade-name">{{
+                                line.producto_nombre || 'Producto #' + line.producto_id
+                              }}</strong>
+                              @if (line.producto_sku) {
+                                <small>{{ line.producto_sku }}</small>
+                              }
+                            </span>
+                          </div>
+                        </td>
+                        <td role="cell" class="list-end" data-label="Cantidad">
+                          {{ line.cantidad }}
+                        </td>
+                        <td role="cell" class="list-end" data-label="Precio unitario">
+                          {{ amount(line.precio_unitario) }}
+                        </td>
+                        <td role="cell" class="list-end" data-label="Descuento">
+                          {{ amount(line.descuento) }}
+                        </td>
+                        <td role="cell" class="list-end trade-money" data-label="Importe">
+                          {{ amount(line.subtotal) }}
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        }
+
+        @if (row.pagos?.length) {
+          <section class="dg-section" aria-label="Pagos asociados">
+            <h3><dg-icon name="payment" [size]="18" />Pagos asociados</h3>
+            <ul class="trade-lines">
+              @for (p of row.pagos; track p.id) {
+                <li>
+                  <span
+                    ><a [routerLink]="url('pagos')" [queryParams]="{ id: p.id }">Pago #{{ p.id }}</a
+                    ><small>{{ row.metodos?.[p.metodo_pago_id!] || p.proveedor }}</small></span
+                  >
+                  <dg-badge [tone]="tone(p.estado)">{{ human(p.estado) }}</dg-badge>
+                  <strong>{{ amount(p.monto) }}</strong>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @for (group of groups(row, kind); track group.title) {
+          <section class="dg-section" [attr.aria-label]="group.title">
+            <h3><dg-icon [name]="group.icon" [size]="18" />{{ group.title }}</h3>
+            <dl class="catalog-data">
+              @for (fact of group.facts; track fact.label) {
+                <div [class.dg-wide]="wideFact(fact.label)">
+                  <dt>{{ fact.label }}</dt>
+                  <dd>{{ choice(fact) }}</dd>
+                </div>
+              }
+            </dl>
+          </section>
+        }
+
+        @if (
+          auth.isAdmin() &&
+          kind === 'ventas' &&
+          row.tipo === 'FISICA' &&
+          row.estado === 'CONFIRMADA'
+        ) {
+          <dg-pos-refund class="dg-section" [sale]="row" (saved)="refunded(row)" />
+        }
+
+        @if (kind !== 'tickets') {
+          <section class="dg-section" aria-label="Historial del registro">
+            <h3><dg-icon name="orders" [size]="18" />Historial de actividad</h3>
+            @if (history().length) {
+              <ol class="trade-timeline">
+                @for (event of history(); track event.id) {
+                  <li>
+                    <strong>{{ human(event.estado) }}</strong>
+                    <span
+                      >{{ dateLabel(event.created_at) }} ·
+                      {{
+                        event.usuario_id === null ? 'Sistema' : 'Usuario #' + event.usuario_id
+                      }}</span
+                    >
+                    @if (event.motivo) {
+                      <p>{{ event.motivo }}</p>
+                    }
+                  </li>
+                }
+              </ol>
+            } @else if (!historyLoading() && !historyError()) {
+              <p class="trade-quiet">Sin eventos registrados.</p>
+            }
+            @if (historyLoading() || historyError()) {
+              <dg-skeleton
+                shape="table"
+                [rows]="3"
+                label="Cargando historial"
+                [state]="historyError() ? 'error' : 'loading'"
+                [errorMessage]="historyError()"
+                [height]="historyError() ? '140px' : null"
+                [retryable]="true"
+                (retry)="loadHistory()"
+              />
+            } @else if (hasHistory()) {
+              <button type="button" dgButton="secondary" (click)="loadHistory()">
+                Cargar historial
+              </button>
+            }
+          </section>
+        }
+      </article>
+    } @else {
+      <dg-skeleton
+        shape="detail"
+        [rows]="6"
+        [label]="'Cargando ' + modules[kind].singular.toLowerCase()"
+        [state]="detailError() ? 'error' : 'loading'"
+        [errorMessage]="detailError()"
+        [height]="detailError() ? '220px' : null"
+        [retryable]="true"
+        (retry)="reloadDetail()"
+      />
+    }
+    <div dgActions>
+      <button type="button" dgButton="secondary" (click)="closeDetail()">Cerrar detalle</button>
+    </div>
+  </dg-modal>
+}
 
 @if (task(); as current) {
   <commerce-action-dialog
     [task]="current"
-    [resource]="resource()"
-    [row]="
-      current.action === 'crear-pedido'
-        ? null
-        : selected()
-    "
+    [resource]="kind"
+    [row]="current.action === 'crear-pedido' ? null : selected()"
     (saved)="saved($event)"
     (dismissed)="task.set(null)"
   />
