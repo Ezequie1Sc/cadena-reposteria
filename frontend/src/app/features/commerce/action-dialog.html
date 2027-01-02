@@ -1,178 +1,222 @@
-<dialog
-  #dialog
-  class="commerce-dialog"
-  aria-labelledby="commerce-dialog-title"
-  (cancel)="cancel($event)"
+<dg-modal
+  size="md"
+  [heading]="task().title"
+  [description]="subject()"
+  [icon]="task().danger ? 'warning' : 'orders'"
+  [busy]="busy()"
+  (closed)="finish()"
 >
-  <header>
-    <p class="eyebrow">{{ row() ? nameOf(row()!, resource()) : 'Pedidos de sucursal' }}</p>
-    <h2 id="commerce-dialog-title">{{ task().title }}</h2>
-  </header>
-  <p class="muted">{{ task().consequence }}</p>
-  @if (row()?.total || row()?.monto) {
-    <div class="summary-total">
-      <span>Importe de la operación</span
-      ><strong>{{ amount(row()?.total || row()?.monto) }} MXN</strong>
-    </div>
-  }
-  @if (error()) {
-    <p role="alert" class="alert-error">{{ error() }}</p>
-  }
   @if (!ready()) {
-    @if (!error()) {
-      <dg-skeleton shape="detail" />
-    }
-    <div class="actions">
-      <button class="btn" (click)="cancel()">Cerrar</button>
+    <dg-skeleton
+      shape="form"
+      [rows]="3"
+      label="Preparando la operación"
+      [state]="error() ? 'error' : 'loading'"
+      [errorMessage]="error()"
+      [height]="error() ? '200px' : null"
+      [retryable]="true"
+      (retry)="prepare()"
+    />
+  } @else {
+    <div class="catalog-view trade-task">
       @if (error()) {
-        <button class="btn btn-primary" (click)="prepare()">Reintentar</button>
+        <div id="commerce-notice" class="catalog-notice" tabindex="-1">
+          <dg-alert tone="negative">{{ error() }}</dg-alert>
+        </div>
+      }
+      @if (summary(); as money) {
+        <dl class="trade-strip">
+          <dt>{{ money.label }}</dt>
+          <dd>{{ money.total }} {{ money.currency }}</dd>
+        </dl>
+      }
+      @if (!confirm()) {
+        <p class="trade-lead">{{ task().consequence }}</p>
+        <form id="commerce-form" [formGroup]="form" [dgForm]="review" novalidate>
+          <div class="dg-section">
+            <div class="dg-grid">
+              @for (field of fields(); track field.name) {
+                @let view = look(field);
+                @if (field.type === 'checkbox') {
+                  <dg-field
+                    class="dg-wide"
+                    kind="check"
+                    [label]="field.label"
+                    [messages]="messages[field.name]"
+                    ><input dgControl type="checkbox" [formControlName]="field.name"
+                  /></dg-field>
+                } @else {
+                  <dg-field
+                    [class.dg-wide]="view.wide || fields().length === 1"
+                    [label]="field.label"
+                    [icon]="view.icon"
+                    [hint]="view.hint"
+                    [messages]="messages[field.name]"
+                    [mark]="field.optional ? 'optional' : 'required'"
+                  >
+                    @if (field.name === 'sucursal_id') {
+                      <select dgControl [formControlName]="field.name">
+                        <option value="">Seleccionar sucursal</option>
+                        @for (option of branches(); track option.id) {
+                          <option [value]="option.id">{{ option.nombre }}</option>
+                        }
+                      </select>
+                    } @else if (field.type === 'select') {
+                      <select dgControl [formControlName]="field.name">
+                        <option value="">Seleccionar</option>
+                        @for (option of field.choices; track option.value) {
+                          <option [value]="option.value">
+                            {{ choiceLabel(option.value, option.label) }}
+                          </option>
+                        }
+                      </select>
+                    } @else if (field.type === 'textarea') {
+                      <textarea
+                        dgControl
+                        rows="3"
+                        [attr.maxlength]="field.max"
+                        [formControlName]="field.name"
+                      ></textarea>
+                    } @else if (field.type === 'number') {
+                      <input
+                        dgControl
+                        type="number"
+                        inputmode="numeric"
+                        min="1"
+                        autocomplete="off"
+                        [formControlName]="field.name"
+                      />
+                    } @else {
+                      <input
+                        dgControl
+                        [type]="field.type || 'text'"
+                        [attr.maxlength]="field.max"
+                        autocomplete="off"
+                        [formControlName]="field.name"
+                      />
+                    }
+                  </dg-field>
+                }
+              }
+            </div>
+          </div>
+          @if (task().action === 'crear-pedido') {
+            <section class="dg-section" aria-label="Productos del pedido">
+              <h3><dg-icon name="cake" [size]="18" />Productos del pedido</h3>
+              <div class="trade-adder">
+                <dg-field
+                  label="Producto"
+                  controlId="order-product"
+                  icon="cake"
+                  [messages]="productMessages"
+                  ><select dgControl [formControl]="product">
+                    <option value="">Seleccionar producto</option>
+                    @for (p of products(); track p.id) {
+                      <option [value]="p.id">{{ p.nombre }} · {{ p.sku }}</option>
+                    }
+                  </select></dg-field
+                >
+                <dg-field label="Cantidad" controlId="order-quantity" [messages]="productMessages"
+                  ><input
+                    dgControl
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max="2147483647"
+                    [formControl]="quantity"
+                    (keydown.enter)="$event.preventDefault(); addLine()"
+                /></dg-field>
+                <button type="button" dgButton="secondary" (click)="addLine()">
+                  <dg-icon name="plus" [size]="18" />Agregar
+                </button>
+              </div>
+              <ul class="trade-lines" aria-label="Productos agregados">
+                @for (l of lines(); track l.product.id) {
+                  <li>
+                    <span
+                      >{{ l.product.nombre }}<small>{{ l.product.sku }}</small></span
+                    >
+                    <strong>× {{ l.quantity }}</strong>
+                    <button
+                      type="button"
+                      class="dg-reveal"
+                      (click)="removeLine(l.product.id)"
+                      [attr.aria-label]="'Quitar ' + l.product.nombre"
+                    >
+                      <dg-icon name="trash" [size]="18" />
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+        </form>
+      } @else {
+        <div class="trade-review" tabindex="-1">
+          <dg-alert [tone]="task().danger ? 'warning' : 'info'" title="Revisa antes de confirmar">{{
+            task().consequence
+          }}</dg-alert>
+          <dl class="catalog-data">
+            @if (task().target) {
+              <div>
+                <dt>Estado actual</dt>
+                <dd>{{ human(record()?.estado) }}</dd>
+              </div>
+              <div>
+                <dt>Nuevo estado</dt>
+                <dd>
+                  <strong>{{ human(task().target) }}</strong>
+                </dd>
+              </div>
+            }
+            @for (f of fields(); track f.name) {
+              @if (values[f.name]) {
+                <div [class.dg-wide]="f.type === 'checkbox' || look(f).wide">
+                  <dt>{{ f.label }}</dt>
+                  <dd>{{ shown(f) }}</dd>
+                </div>
+              }
+            }
+          </dl>
+          @if (lines().length) {
+            <ul class="trade-lines" aria-label="Productos del pedido">
+              @for (l of lines(); track l.product.id) {
+                <li>
+                  <span
+                    >{{ l.product.nombre }}<small>{{ l.product.sku }}</small></span
+                  >
+                  <strong>× {{ l.quantity }}</strong>
+                </li>
+              }
+            </ul>
+          }
+        </div>
       }
     </div>
-  } @else if (!confirm()) {
-    <form #form (submit)="$event.preventDefault(); review(form)" ngNativeValidate>
-      <div class="form-grid">
-        @for (field of fields(); track field.name) {
-          @if (field.type === 'checkbox') {
-            <label class="check-field"
-              ><input
-                type="checkbox"
-                required
-                [name]="field.name"
-                [attr.name]="field.name"
-                [(ngModel)]="values[field.name]"
-              />{{ field.label }}</label
-            >
-          } @else {
-            <label class="field"
-              >{{ field.label }}
-              @if (field.name === 'sucursal_id') {
-                <select
-                  [name]="field.name"
-                  [attr.name]="field.name"
-                  required
-                  [(ngModel)]="values[field.name]"
-                >
-                  <option value="">Seleccionar sucursal</option>
-                  @for (option of branches(); track option.id) {
-                    <option [value]="option.id">{{ option.nombre }}</option>
-                  }
-                </select>
-              } @else if (field.type === 'select') {
-                <select
-                  [name]="field.name"
-                  [attr.name]="field.name"
-                  required
-                  [(ngModel)]="values[field.name]"
-                >
-                  <option value="">Seleccionar</option>
-                  @for (option of field.choices; track option.value) {
-                    <option [value]="option.value">{{ option.label }}</option>
-                  }
-                </select>
-              } @else if (field.type === 'textarea') {
-                <textarea
-                  [name]="field.name"
-                  [attr.name]="field.name"
-                  rows="3"
-                  [required]="!field.optional"
-                  [attr.minlength]="field.min"
-                  [attr.maxlength]="field.max"
-                  [(ngModel)]="values[field.name]"
-                ></textarea>
-              } @else {
-                <input
-                  [name]="field.name"
-                  [attr.name]="field.name"
-                  [type]="field.type || 'text'"
-                  [required]="!field.optional"
-                  [attr.minlength]="field.type !== 'number' ? field.min : null"
-                  [attr.min]="field.type === 'number' ? field.min : null"
-                  [attr.maxlength]="field.max"
-                  [attr.pattern]="field.pattern"
-                  [(ngModel)]="values[field.name]"
-                />
-              }
-            </label>
-          }
-        }
-      </div>
-      @if (task().action === 'crear-pedido') {
-        <fieldset class="order-lines">
-          <legend>Productos del pedido</legend>
-          <label class="field"
-            >Producto<select name="producto" [(ngModel)]="productId">
-              <option value="">Seleccionar producto</option>
-              @for (p of products(); track p.id) {
-                <option [value]="p.id">{{ p.nombre }} · {{ p.sku }}</option>
-              }
-            </select></label
-          >
-          <label class="field"
-            >Cantidad<input
-              type="number"
-              name="cantidad"
-              min="1"
-              max="2147483647"
-              [(ngModel)]="quantity"
-          /></label>
-          <button type="button" class="btn" (click)="addLine()">Agregar al pedido</button>
-          @for (l of lines(); track l.product.id) {
-            <div class="cart-line">
-              <span>{{ l.product.nombre }} × {{ l.quantity }}</span
-              ><button
-                type="button"
-                class="btn"
-                (click)="removeLine(l.product.id)"
-                [attr.aria-label]="'Quitar ' + l.product.nombre"
-              >
-                Quitar
-              </button>
-            </div>
-          }
-        </fieldset>
-      }
-      <footer class="actions">
-        <button type="button" class="btn" (click)="cancel()">Cancelar</button
-        ><button class="btn btn-primary" type="submit">Revisar operación</button>
-      </footer>
-    </form>
-  } @else {
-    <dl class="facts">
-      @for (f of fields(); track f.name) {
-        @if (values[f.name]) {
-          <div>
-            <dt>{{ f.label }}</dt>
-            <dd>{{ f.type === 'checkbox' ? 'Verificado' : values[f.name] }}</dd>
-          </div>
-        }
-      }
-      @for (l of lines(); track l.product.id) {
-        <div>
-          <dt>{{ l.product.nombre }}</dt>
-          <dd>{{ l.quantity }} unidades</dd>
-        </div>
-      }
-      @if (task().target) {
-        <div>
-          <dt>Nuevo estado</dt>
-          <dd>{{ task().target }}</dd>
-        </div>
-      }
-    </dl>
-    <footer class="actions">
-      <button class="btn" [disabled]="busy()" (click)="cancel()">Cancelar</button
-      ><button class="btn" [disabled]="busy()" (click)="confirm.set(false); error.set('')">
-        Editar
+  }
+  <div dgActions>
+    @if (ready() && confirm() && fields().length) {
+      <button type="button" dgButton="secondary" [disabled]="busy()" (click)="edit()">
+        Editar datos
       </button>
+    } @else {
+      <button type="button" dgButton="secondary" [disabled]="busy()" (click)="cancel()">
+        Volver
+      </button>
+    }
+    @if (ready() && confirm()) {
       <button
-        class="btn"
-        [class.btn-danger]="task().danger"
-        [class.btn-primary]="!task().danger"
-        [disabled]="busy()"
+        type="button"
+        [dgButton]="task().danger ? 'danger' : 'primary'"
+        [busy]="busy()"
         (click)="submit()"
       >
-        {{ busy() ? 'Procesando…' : 'Confirmar' }}
+        {{ busy() ? 'Procesando…' : task().title }}
       </button>
-    </footer>
-  }
-</dialog>
+    } @else if (ready()) {
+      <button type="submit" form="commerce-form" dgButton (click)="retry()">
+        Revisar operación
+      </button>
+    }
+  </div>
+</dg-modal>
