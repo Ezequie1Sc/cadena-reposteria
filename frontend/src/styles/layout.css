@@ -174,13 +174,6 @@ label {
   color: var(--muted);
 }
 
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  align-items: start;
-  gap: 16px;
-}
-
 .btn,
 .btn-primary,
 .btn-secondary,
@@ -333,8 +326,6 @@ tbody tr:last-child td {
   }
 }
 
-.inv-filters input,
-.inv-filters select,
 .editor input,
 .editor select,
 .editor textarea {

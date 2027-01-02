@@ -62,14 +62,16 @@
   margin-top: calc(0.875rem * 1.45 + var(--dg-stack));
 }
 /* Un filtro con valor no es un dato validado: conserva el aspecto neutro. */
-:is(.trade-filters, .trade-lookup) dg-field[data-state='valid'] {
+:is(.trade-filters, .trade-lookup, .trade-query) dg-field[data-state='valid'] {
   --edge: var(--dg-stroke);
   --fill: var(--dg-input-bg);
 }
-:is(.trade-filters, .trade-lookup) dg-field[data-state='valid'] .dg-input:focus-within {
+:is(.trade-filters, .trade-lookup, .trade-query)
+  dg-field[data-state='valid']
+  .dg-input:focus-within {
   border-color: var(--dg-focus);
 }
-:is(.trade-filters, .trade-lookup) dg-field[data-state='valid'] .dg-indicator {
+:is(.trade-filters, .trade-lookup, .trade-query) dg-field[data-state='valid'] .dg-indicator {
   display: none;
 }
 .trade-period {

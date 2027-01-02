@@ -1,101 +1,155 @@
-<section class="work">
-
-  <label
-    >Sucursal<select
-      aria-label="Sucursal"
-      [(ngModel)]="branch"
-      [disabled]="busy()"
-      (ngModelChange)="load()"
-    >
-      <option [ngValue]="null">Selecciona una sucursal</option>
-      @for (b of branches(); track b.id) {
-        <option [ngValue]="b.id">{{ b.nombre }}</option>
-      }
-    </select></label
-  >
-  @if (busy()) {
-    <p role="status">Consultando…</p>
-  }
+<section class="page catalog-page trade-page">
+  <section class="panel" aria-label="Sucursal por configurar">
+    <div class="trade-lookup">
+      <dg-field label="Sucursal"
+        ><select
+          dgControl
+          name="branch"
+          [(ngModel)]="branch"
+          [disabled]="busy()"
+          (ngModelChange)="load()"
+        >
+          <option [ngValue]="null">Selecciona una sucursal</option>
+          @for (b of branches(); track b.id) {
+            <option [ngValue]="b.id">{{ b.nombre }}</option>
+          }
+        </select></dg-field
+      >
+    </div>
+  </section>
   @if (error()) {
-    <p role="alert">{{ error() }}</p>
+    <dg-alert tone="negative">{{ error() }}</dg-alert>
   }
   @if (notice()) {
-    <p role="status">{{ notice() }}</p>
+    <dg-alert tone="positive">{{ notice() }}</dg-alert>
   }
   @if (current(); as p) {
-    <form class="panel" ngNativeValidate (ngSubmit)="save()">
-      <h2>Servicio de reparto</h2>
-      <div class="flow">
-        <label
-          ><input type="checkbox" name="enabled" [(ngModel)]="p.habilitada" />Reparto
-          habilitado</label
-        ><label
-          ><input type="checkbox" name="cod" [(ngModel)]="p.contra_entrega" />Efectivo contra
-          entrega</label
-        >
-      </div>
-      <div class="flow">
-        <label
-          >Distancia máxima (km)<input
-            name="max"
-            pattern="[0-9]+([.][0-9]{1,3})?"
-            [(ngModel)]="p.max_km" /></label
-        ><label
-          >Compra mínima (MXN)<input
-            name="min"
-            pattern="[0-9]+([.][0-9]{1,2})?"
-            [(ngModel)]="p.minimo" /></label
-        ><label
-          >Envío gratuito desde (MXN)<input
-            name="free"
-            pattern="[0-9]+([.][0-9]{1,2})?"
-            [(ngModel)]="p.gratis_desde" /></label
-        ><label>Zona horaria<input name="zone" required [(ngModel)]="p.zona_horaria" /></label>
-      </div>
-      <h2>Horarios de aceptación</h2>
-      @for (w of p.horarios; track w; let i = $index) {
-        <div class="flow">
-          <label
-            >Día<select [name]="'day' + i" [(ngModel)]="w.dia">
-              @for (d of days; track d) {
-                <option [ngValue]="$index">{{ d }}</option>
-              }
-            </select></label
-          ><label
-            >Desde<input type="time" required [name]="'start' + i" [(ngModel)]="w.inicio" /></label
-          ><label>Hasta<input type="time" required [name]="'end' + i" [(ngModel)]="w.fin" /></label
-          ><button class="btn" type="button" (click)="p.horarios.splice(i, 1)">
-            Quitar horario
-          </button>
-        </div>
-      }
-      <button class="btn" type="button" (click)="p.horarios.push({ dia: 0, inicio: '', fin: '' })">
-        Agregar horario
-      </button>
-      <h2>Tarifas de recorrido</h2>
-      <p>Los tramos empiezan en cero, son continuos e incluyen el límite superior.</p>
-      @for (b of p.tarifas; track b; let i = $index) {
-        <div class="flow">
-          <label>Desde (km)<input required [name]="'from' + i" [(ngModel)]="b.desde" /></label
-          ><label>Hasta (km)<input required [name]="'to' + i" [(ngModel)]="b.hasta" /></label
-          ><label
-            >Tarifa MXN<input
-              required
-              [name]="'fee' + i"
+    <form class="panel catalog-view" aria-label="Cobertura y tarifas" [dgForm]="submit" novalidate>
+      <section class="dg-section">
+        <h2>Servicio de reparto</h2>
+        <div class="dg-grid">
+          <dg-field label="Reparto habilitado" kind="check"
+            ><input dgControl type="checkbox" name="enabled" [(ngModel)]="p.habilitada"
+          /></dg-field>
+          <dg-field label="Efectivo contra entrega" kind="check"
+            ><input dgControl type="checkbox" name="cod" [(ngModel)]="p.contra_entrega"
+          /></dg-field>
+          <dg-field
+            label="Distancia máxima (km)"
+            [messages]="{ pattern: 'Usa números y hasta tres decimales, por ejemplo 3.5.' }"
+            ><input
+              dgControl
+              name="max"
+              inputmode="decimal"
+              pattern="[0-9]+([.][0-9]{1,3})?"
+              [(ngModel)]="p.max_km"
+          /></dg-field>
+          <dg-field label="Compra mínima (MXN)" prefix="$" [messages]="money"
+            ><input
+              dgControl
+              name="min"
+              inputmode="decimal"
               pattern="[0-9]+([.][0-9]{1,2})?"
-              [(ngModel)]="b.tarifa" /></label
-          ><button class="btn" type="button" (click)="p.tarifas.splice(i, 1)">Quitar tramo</button>
+              [(ngModel)]="p.minimo"
+          /></dg-field>
+          <dg-field label="Envío gratuito desde (MXN)" prefix="$" [messages]="money"
+            ><input
+              dgControl
+              name="free"
+              inputmode="decimal"
+              pattern="[0-9]+([.][0-9]{1,2})?"
+              [(ngModel)]="p.gratis_desde"
+          /></dg-field>
+          <dg-field label="Zona horaria"
+            ><input dgControl name="zone" required [(ngModel)]="p.zona_horaria"
+          /></dg-field>
         </div>
-      }
-      <div class="actions">
+      </section>
+      <section class="dg-section">
+        <h2>Horarios de aceptación</h2>
+        @for (w of p.horarios; track w; let i = $index) {
+          <div class="policy-row">
+            <dg-field label="Día" mark="none"
+              ><select dgControl [name]="'day' + i" [(ngModel)]="w.dia">
+                @for (d of days; track d) {
+                  <option [ngValue]="$index">{{ d }}</option>
+                }
+              </select></dg-field
+            >
+            <dg-field label="Desde" mark="none"
+              ><input dgControl type="time" required [name]="'start' + i" [(ngModel)]="w.inicio"
+            /></dg-field>
+            <dg-field label="Hasta" mark="none"
+              ><input dgControl type="time" required [name]="'end' + i" [(ngModel)]="w.fin"
+            /></dg-field>
+            <button type="button" dgButton="secondary" (click)="p.horarios.splice(i, 1)">
+              Quitar horario
+            </button>
+          </div>
+        }
         <button
-          class="btn"
           type="button"
+          dgButton="secondary"
+          (click)="p.horarios.push({ dia: 0, inicio: '', fin: '' })"
+        >
+          Agregar horario
+        </button>
+      </section>
+      <section class="dg-section">
+        <h2>Tarifas de recorrido</h2>
+        <p class="trade-quiet policy-note">
+          Los tramos empiezan en cero, son continuos e incluyen el límite superior.
+        </p>
+        @for (b of p.tarifas; track b; let i = $index) {
+          <div class="policy-row">
+            <dg-field label="Desde (km)" mark="none"
+              ><input
+                dgControl
+                required
+                inputmode="decimal"
+                [name]="'from' + i"
+                [(ngModel)]="b.desde"
+            /></dg-field>
+            <dg-field label="Hasta (km)" mark="none"
+              ><input dgControl required inputmode="decimal" [name]="'to' + i" [(ngModel)]="b.hasta"
+            /></dg-field>
+            <dg-field label="Tarifa MXN" mark="none" prefix="$" [messages]="money"
+              ><input
+                dgControl
+                required
+                inputmode="decimal"
+                [name]="'fee' + i"
+                pattern="[0-9]+([.][0-9]{1,2})?"
+                [(ngModel)]="b.tarifa"
+            /></dg-field>
+            <button type="button" dgButton="secondary" (click)="p.tarifas.splice(i, 1)">
+              Quitar tramo
+            </button>
+          </div>
+        }
+        <button
+          type="button"
+          dgButton="secondary"
           (click)="p.tarifas.push({ desde: p.tarifas.at(-1)?.hasta || '0', hasta: '', tarifa: '' })"
         >
-          Agregar tramo</button
-        ><button class="btn btn-primary" [disabled]="busy()">Guardar configuración</button>
+          Agregar tramo
+        </button>
+      </section>
+      <div class="policy-save">
+        <button type="submit" dgButton [disabled]="busy()">Guardar configuración</button>
       </div>
     </form>
+  } @else if (busy() && branch) {
+    <div class="panel">
+      <dg-skeleton shape="detail" [rows]="6" label="Consultando la configuración de reparto" />
+    </div>
+  } @else if (!branch) {
+    <section class="panel">
+      <dg-empty
+        icon="store"
+        title="Elige una sucursal"
+        description="Consulta y ajusta su cobertura, horarios y tarifas de reparto."
+      />
+    </section>
   }
 </section>

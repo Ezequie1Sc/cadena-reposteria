@@ -1,6 +1,11 @@
-import { Component, signal } from '@angular/core';
+import { Component, ViewEncapsulation, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { StorePage, Named } from './common';
+import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
+import { DgAlert } from '../../shared/ui/alert';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgForm } from '../../shared/ui/forms/form';
 interface Policy {
   habilitada: boolean;
   contra_entrega: boolean;
@@ -18,9 +23,22 @@ abstract class BranchPage extends StorePage {
     this.branches.set((await this.api.get<{ sucursales: Named[] }>('/sucursales')).sucursales);
   }
 }
-@Component({ imports: [FormsModule], templateUrl: './policy.html' })
+@Component({
+  imports: [FormsModule, EmptyState, Skeleton, DgAlert, DgButton, DgControl, DgField, DgForm],
+  templateUrl: './policy.html',
+  // Comparte la presentación de Comercio. Se carga con esta ruta diferida.
+  styleUrls: [
+    '../../../styles/design-system.css',
+    '../admin/catalog/catalog.css',
+    '../commerce/commerce.css',
+    './policy.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
+})
 export class PolicyPage extends BranchPage {
   readonly current = signal<Policy | null>(null);
+  readonly submit = () => this.save();
+  readonly money = { pattern: 'Usa solo números y hasta dos decimales, por ejemplo 25.50.' };
   readonly days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   ngOnInit() {
     void this.run(() => this.loadBranches());
@@ -59,59 +77,78 @@ export class PolicyPage extends BranchPage {
   }
 }
 @Component({
-  imports: [FormsModule],
-  template: `<section class="work">
-    <h1>Asignación de catálogo</h1>
-    <article class="panel">
-      <form class="flow" (ngSubmit)="search()">
-        <label>Buscar producto<input name="q" [(ngModel)]="q" maxlength="100" /></label
-        ><button class="btn" [disabled]="busy()">Buscar</button>
+  imports: [FormsModule, Skeleton, DgAlert, DgButton, DgControl, DgField, DgForm],
+  template: `<section class="page catalog-page trade-page">
+    <section class="panel" aria-label="Asignación de catálogo">
+      <div class="trade-head trade-panel-head">
+        <h2 class="trade-title">Asignación de catálogo</h2>
+      </div>
+      <form class="trade-lookup policy-search" (ngSubmit)="search()">
+        <dg-field label="Buscar producto"
+          ><input dgControl name="q" [(ngModel)]="q" maxlength="100" autocomplete="off"
+        /></dg-field>
+        <button type="submit" dgButton="secondary" [disabled]="busy()">Buscar</button>
       </form>
-      <form class="flow" (ngSubmit)="save()" ngNativeValidate>
-        <label
-          >Producto<select required name="product" [(ngModel)]="product">
-            <option [ngValue]="null">Selecciona</option>
-            @for (p of products(); track p.id) {
-              <option [ngValue]="p.id">{{ p.nombre }}</option>
-            }
-          </select></label
-        >
-        <label
-          >Sucursal<select required name="branch" [(ngModel)]="branch">
-            <option [ngValue]="null">Selecciona</option>
-            @for (b of branches(); track b.id) {
-              <option [ngValue]="b.id">{{ b.nombre }}</option>
-            }
-          </select></label
-        ><label
-          >Acción<select name="operation" [(ngModel)]="assign">
-            <option [ngValue]="true">Asignar</option>
-            <option [ngValue]="false">Desasignar</option>
-          </select></label
-        ><button class="btn btn-primary" [disabled]="busy()">Aplicar</button>
-      </form>
-      @if (busy()) {
-        <p role="status">Consultando…</p>
-      }
-      @if (!busy() && !products().length) {
-        <p>Sin productos para esta búsqueda.</p>
-      }
       @if (error()) {
-        <p role="alert">{{ error() }}</p>
+        <dg-alert tone="negative">{{ error() }}</dg-alert>
       }
       @if (notice()) {
-        <p role="status">{{ notice() }}</p>
+        <dg-alert tone="positive">{{ notice() }}</dg-alert>
       }
-    </article>
+      @if (loading()) {
+        <dg-skeleton shape="table" [rows]="2" label="Consultando productos" />
+      } @else {
+        @if (!error() && !products().length) {
+          <p class="trade-quiet" role="status">Sin productos para esta búsqueda.</p>
+        }
+        <form class="trade-task-form trade-query" [dgForm]="submit" novalidate>
+          <div class="dg-grid" style="--columns: 3">
+            <dg-field label="Producto" [messages]="{ required: 'Selecciona un producto.' }"
+              ><select dgControl required name="product" [(ngModel)]="product">
+                <option [ngValue]="null">Selecciona</option>
+                @for (p of products(); track p.id) {
+                  <option [ngValue]="p.id">{{ p.nombre }}</option>
+                }
+              </select></dg-field
+            >
+            <dg-field label="Sucursal" [messages]="{ required: 'Selecciona una sucursal.' }"
+              ><select dgControl required name="branch" [(ngModel)]="branch">
+                <option [ngValue]="null">Selecciona</option>
+                @for (b of branches(); track b.id) {
+                  <option [ngValue]="b.id">{{ b.nombre }}</option>
+                }
+              </select></dg-field
+            >
+            <dg-field label="Acción"
+              ><select dgControl name="operation" [(ngModel)]="assign">
+                <option [ngValue]="true">Asignar</option>
+                <option [ngValue]="false">Desasignar</option>
+              </select></dg-field
+            >
+          </div>
+          <button type="submit" dgButton [disabled]="busy()">Aplicar</button>
+        </form>
+      }
+    </section>
   </section>`,
+  // Comparte la presentación de Comercio. Se carga con esta ruta diferida.
+  styleUrls: [
+    '../../../styles/design-system.css',
+    '../admin/catalog/catalog.css',
+    '../commerce/commerce.css',
+    './policy.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class AssignmentPage extends BranchPage {
   readonly products = signal<Named[]>([]);
+  readonly loading = signal(true);
+  readonly submit = () => this.save();
   q = '';
   product: number | null = null;
   assign = true;
   ngOnInit() {
-    void this.run(async () => {
+    void this.consult(async () => {
       await this.loadBranches();
       await this.load();
     });
@@ -128,7 +165,13 @@ export class AssignmentPage extends BranchPage {
     this.product = null;
   }
   search() {
-    return this.run(() => this.load());
+    return this.consult(() => this.load());
+  }
+  private async consult(action: () => Promise<void>) {
+    if (this.busy()) return;
+    this.loading.set(true);
+    await this.run(action);
+    this.loading.set(false);
   }
   save() {
     if (!this.product || !this.branch) return;

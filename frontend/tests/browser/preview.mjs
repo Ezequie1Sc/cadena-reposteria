@@ -37,7 +37,11 @@ const api = createServer(async (request, response) => {
     recent = role === 1 && !!token;
     return send(200, session(token ? role : /caja/i.test(body.identifier) ? 2 : 1));
   }
-  if (path === '/auth/me') return send(200, profile(role));
+  if (path === '/auth/me')
+    return send(200, {
+      ...profile(role),
+      ...(role === 2 && { permisos: ['vender', 'operar_caja', 'gestionar_pedidos', 'repartir'] }),
+    });
   // Permite revisar «Confirma tu identidad» al registrar un administrador.
   if (path === '/administradores' && request.method === 'POST' && !recent)
     return send(403, { detail: 'Vuelve a iniciar sesión para confirmar la operación' });

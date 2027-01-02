@@ -422,7 +422,8 @@ describe('Comercio', { concurrency: 4 }, () => {
     await detail.locator('.trade-timeline').waitFor();
     await page.keyboard.press('Escape');
     await detail.waitFor({ state: 'detached' });
-    assert.equal(new URL(page.url()).search, '');
+    // La dirección se actualiza con la navegación, justo después de cerrar el panel.
+    await page.waitForFunction(() => location.search === '');
   });
 
   test('Ticket: se genera desde la venta y se abre su comprobante', async (t) => {
