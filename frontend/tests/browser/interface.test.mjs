@@ -619,17 +619,17 @@ test('Autenticación reciente exige la misma cuenta y una segunda confirmación 
   await login(page);
   await nav(page, 'Administradores');
   await page.getByRole('button', { name: 'Registrar administrador' }).click();
-  const account = page.getByRole('dialog', { name: 'Registrar cuenta' });
+  const account = page.getByRole('dialog', { name: 'Registrar administrador' });
   await account.getByLabel('Nombre', { exact: true }).fill('María');
   await account.getByLabel('Apellido').fill('García');
   await account.getByLabel('Nombre de usuario').fill('maria.local');
-  await account.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await account.getByRole('button', { name: 'Registrar administrador' }).click();
   const challenge = page.getByRole('dialog', { name: 'Confirma tu identidad' });
   await challenge.getByLabel('Contraseña de tu cuenta').fill('password-de-prueba');
   await challenge.getByRole('button', { name: 'Confirmar identidad' }).click();
   await challenge.waitFor({ state: 'hidden' });
   assert.equal(attempts, 1);
-  await account.getByRole('button', { name: 'Guardar cuenta' }).click();
+  await account.getByRole('button', { name: 'Registrar administrador' }).click();
   await visible(page.getByRole('heading', { name: 'Código de entrega personal' }));
   assert.equal(attempts, 2);
   assert.equal(calls.filter((x) => x.path === '/auth/login').length, 2);
@@ -1374,4 +1374,137 @@ test('Reportes comerciales · dashboard usa el neto del periodo por canal', asyn
   await visible(chart);
   assert.match(await chart.innerText(), /31\.03/);
   assert.doesNotMatch(await chart.innerText(), /999/);
+});
+
+test('Registrar empleado valida, conserva datos y espera la confirmación antes de mostrar el código', async (t) => {
+  const attempts = [];
+  const code = Array(8).fill('ABCD').join('-');
+  const pending = Promise.withResolvers();
+  const { page } = await setup(t, 1, async ({ path, req }) => {
+    if (path !== '/empleados' || req.method() !== 'POST') return;
+    attempts.push(req.postDataJSON());
+    if (attempts.length === 1)
+      return { status: 409, json: { detail: 'El nombre de usuario ya está en uso' } };
+    if (attempts.length === 2)
+      return {
+        status: 422,
+        json: {
+          detail: [
+            { loc: ['body', 'email'], msg: 'Correo ya registrado' },
+            { loc: ['body', 'telefono'], msg: 'Teléfono duplicado' },
+          ],
+        },
+      };
+    if (attempts.length === 3)
+      return { status: 400, json: { detail: 'InternalError: { "trace": 123 }' } };
+    await pending.promise;
+    return { json: { ...person, activacion: { codigo: code, expira_en: '2030-01-01T00:00:00Z' } } };
+  });
+  await login(page);
+  await nav(page, 'Empleados');
+  const open = page.getByRole('button', { name: 'Registrar empleado' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Registrar empleado' });
+  const submit = dialog.locator('[type=submit]');
+  const field = (name) => dialog.locator('#account-' + name);
+  await visible(dialog);
+  assert.equal(await dialog.locator('[aria-invalid=true]').count(), 0);
+  await submit.click();
+  await visible(dialog.locator('#account-nombre:focus'));
+  assert.equal(await dialog.locator('[aria-invalid=true]').count(), 5);
+  assert.equal(attempts.length, 0);
+  await field('nombre').fill('Ana');
+  await field('apellido').fill('López');
+  await field('puesto').fill('Caja');
+  await field('sucursal_id').selectOption({ label: 'Centro' });
+  for (const [name, value] of [
+    ['username', 'a!'],
+    ['username', 'ana@'],
+    ['username', 'a'.repeat(51)],
+    ['email', 'ana@'],
+    ['telefono', '1234'],
+  ]) {
+    await field(name).fill(value);
+    await visible(dialog.locator('dg-field[data-state=invalid] #account-' + name));
+  }
+  await field('username').fill('ana.local');
+  await visible(dialog.getByText('Formato correcto'));
+  await field('email').clear();
+  await field('telefono').clear();
+  await submit.click();
+  await visible(dialog.getByText(/usuario ya está en uso/));
+  assert.deepEqual(attempts[0], {
+    nombre: 'Ana',
+    apellido: 'López',
+    puesto: 'Caja',
+    sucursal_id: 1,
+    username: 'ana.local',
+    email: null,
+    telefono: null,
+    permisos: [],
+  });
+  assert.equal(await field('nombre').inputValue(), 'Ana');
+  await field('username').fill('ana.local2');
+  await field('email').fill('ana@example.org');
+  await field('telefono').fill('1234567890');
+  for (const name of ['Vender', 'Operar caja', 'Gestionar pedidos', 'Repartir'])
+    await dialog.getByRole('checkbox', { name }).check();
+  await dialog.getByRole('checkbox', { name: 'Repartir' }).press('Space');
+  await visible(dialog.getByText('3 de 4'));
+  await submit.click();
+  await visible(dialog.getByText(/correo electrónico ya está registrado/));
+  await visible(dialog.getByText(/teléfono ya está registrado/));
+  assert.deepEqual(attempts[1].permisos, ['vender', 'operar_caja', 'gestionar_pedidos']);
+  await field('email').clear();
+  await field('telefono').clear();
+  await submit.click();
+  await visible(dialog.getByRole('alert'));
+  assert.doesNotMatch(await dialog.innerText(), /InternalError|trace/);
+  await submit.click();
+  await visible(dialog.getByText('Registrando…'));
+  assert.ok(await submit.isDisabled());
+  await page.keyboard.press('Escape');
+  assert.ok(await dialog.isVisible());
+  assert.equal(await page.locator('dialog code,.registered').count(), 0);
+  pending.resolve();
+  await visible(page.locator('dialog .registered'));
+  assert.equal(attempts.length, 4);
+  assert.equal(await page.locator('dialog code').innerText(), code);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.copied = value;
+        },
+      },
+    });
+  });
+  await page.getByRole('button', { name: 'Copiar código' }).click();
+  await visible(page.getByText('Código copiado.'));
+  assert.equal(await page.evaluate(() => window.copied), code);
+});
+
+test('Registrar empleado en móvil mantiene las acciones visibles y restaura el foco', async (t) => {
+  const { page } = await setup(t, 1, undefined, 320);
+  await login(page);
+  await page.getByRole('button', { name: 'Abrir navegación administrativa' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Empleados', exact: true }).click();
+  const open = page.getByRole('button', { name: 'Registrar empleado' });
+  await open.click();
+  const dialog = page.locator('dialog.dg-modal');
+  await visible(dialog);
+  await axe(page);
+  await dialog.locator('#account-sucursal_id').waitFor();
+  const footer = dialog.locator('footer');
+  const before = await footer.boundingBox();
+  await dialog.getByRole('checkbox', { name: 'Repartir' }).check();
+  assert.deepEqual(await footer.boundingBox(), before);
+  assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await open.evaluate((e) => e === document.activeElement));
+  await open.click();
+  await visible(dialog.getByText('0 de 4'));
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await dialog.waitFor({ state: 'hidden' });
 });

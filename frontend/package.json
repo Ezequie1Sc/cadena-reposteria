@@ -10,6 +10,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "node --test src/app/features/inventory/inventory.rules.test.mjs src/app/features/employee/point-of-sale/tests/checkout.test.mjs src/app/features/employee/point-of-sale/tests/cash-tender.test.mjs",
     "test:ui": "node --test tests/browser/interface.test.mjs",
+    "preview": "node tests/browser/preview.mjs",
+    "test:staff": "node --test tests/browser/staff.test.mjs",
     "test:branches": "node --test tests/browser/branch.test.mjs",
     "test:api": "node --test tests/browser/fastapi.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
