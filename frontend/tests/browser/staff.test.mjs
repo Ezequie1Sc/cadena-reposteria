@@ -195,6 +195,7 @@ describe('Empleados y administradores', { concurrency: 4 }, () => {
   test('Registrar administrador: sin campos laborales, conflicto y entrega del código', async (t) => {
     const { page, dialog, calls } = await start(t, { module: 'administrators' });
     await press(page, 'Registrar administrador');
+    await field(page, 'nombre').waitFor();
     assert.equal(await dialog.locator('dg-field').count(), 5);
     await field(page, 'nombre').fill('Irene');
     await field(page, 'apellido').fill('Cob');
