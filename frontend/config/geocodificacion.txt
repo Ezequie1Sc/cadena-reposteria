@@ -2,7 +2,8 @@ BÚSQUEDA DE DIRECCIONES: CONFIGURACIÓN PENDIENTE PARA PRODUCCIÓN
 
 Estado
   Desarrollo   Photon, ya configurado en config/local/config.json. No usa clave.
-  Producción   Pendiente. public/config.json no declara proveedor, así que el buscador de
+  Demo         Photon, en config/demo/config.json. Es la configuración que usa la web publicada hoy.
+  Comercial    Pendiente. public/config.json no declara proveedor, así que el buscador de
                direcciones no aparece. El mapa, el marcador y la captura manual sí funcionan.
                No hace falta resolverlo para publicar el resto de la aplicación.
 

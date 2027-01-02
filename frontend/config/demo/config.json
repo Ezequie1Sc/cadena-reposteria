@@ -1,5 +1,9 @@
 {
   "apiBaseUrl": "https://dulcegestion-staging-v365.onrender.com",
   "reportTimeZone": "America/Merida",
-  "entorno": "demo"
+  "entorno": "demo",
+  "geocoding": {
+    "provider": "photon",
+    "url": "https://photon.komoot.io/"
+  }
 }
