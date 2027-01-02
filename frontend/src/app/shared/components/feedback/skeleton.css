@@ -1,0 +1,158 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+.dg-loading {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  min-height: var(--dg-reserve, 0px);
+}
+.dg-line {
+  display: flex;
+  gap: 6%;
+  align-items: center;
+  min-height: 42px;
+  border-bottom: 1px solid var(--border);
+}
+i {
+  display: block;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  height: 0.78rem;
+  width: 30%;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text) 18%, var(--surface));
+}
+i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 15%,
+    color-mix(in srgb, var(--surface) 60%, transparent) 36%,
+    var(--surface) 50%,
+    color-mix(in srgb, var(--surface) 60%, transparent) 64%,
+    transparent 85%
+  );
+  animation: dg-sweep var(--dg-shimmer, 1320ms) linear infinite;
+  animation-delay: var(--dg-phase);
+}
+:host-context([data-theme='dark']) i::after {
+  background: linear-gradient(
+    100deg,
+    transparent 15%,
+    #ffffff16 35%,
+    #ffffff4a 50%,
+    #ffffff16 65%,
+    transparent 85%
+  );
+}
+i:first-child {
+  width: 43%;
+}
+i:last-child {
+  width: 14%;
+}
+.cards,
+.dashboard {
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+}
+.detail,
+.form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+:is(.cards, .detail, .dashboard, .form) .dg-line {
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.cards i:first-child {
+  width: 100%;
+  height: 88px;
+}
+.dashboard .dg-line:last-child {
+  grid-column: 1/-1;
+  min-height: 145px;
+}
+:is(.chart, .filter, .image, .map, .select, .form) {
+  padding: 0;
+}
+:is(.chart, .filter, .select, .image, .map, .form) .dg-line {
+  border: 0;
+  padding: 0;
+}
+.chart .dg-line {
+  height: var(--dg-reserve, 175px);
+  align-items: end;
+}
+.chart i {
+  height: 70%;
+}
+.chart i:nth-child(2) {
+  height: 95%;
+}
+.filter {
+  max-width: 180px;
+}
+.form .dg-line {
+  gap: 6px;
+}
+.form i:nth-child(2),
+:is(.select, .image, .map) i:first-child {
+  width: 100%;
+  height: var(--dg-control, 44px);
+  border-radius: var(--radius);
+}
+.form i:first-child {
+  height: 1.25rem;
+}
+.form i:last-child,
+:is(.select, .image, .map) i:not(:first-child) {
+  display: none;
+}
+.image i:first-child {
+  height: var(--dg-reserve, 160px);
+}
+.map i:first-child {
+  height: var(--dg-reserve, 300px);
+}
+.dg-stalled {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 16px;
+  min-height: var(--dg-reserve, 0px);
+  text-align: center;
+  color: var(--text);
+}
+@keyframes dg-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (max-width: 620px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  i::after {
+    animation: none;
+    display: none;
+  }
+}
+
+:host([aria-hidden='true']) i::after {
+  animation-iteration-count: 12;
+}

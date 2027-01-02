@@ -1,0 +1,460 @@
+<header class="top">
+  <div class="rail">
+    <div class="logo">
+      <img src="/dulcegestion-identidad/dulcegestion-logo.svg" width="158" alt="DulceGestión" />
+    </div>
+    <span class="product-name">Sistema de diseño</span>
+    <div class="themes" role="group" aria-label="Tema de la vista previa">
+      @for (option of themes; track option.id) {
+        <button
+          type="button"
+          [attr.aria-pressed]="theme() === option.id"
+          (click)="chooseTheme(option.id)"
+        >
+          <i [style.background]="option.swatches[2]"></i>{{ option.label }}
+        </button>
+      }
+    </div>
+  </div>
+</header>
+<div class="page-grid">
+  <nav aria-label="Componentes">
+    <h2>Biblioteca</h2>
+    @for (item of menu; track item[0]; let i = $index) {
+      <button
+        type="button"
+        [attr.aria-current]="tab() === i ? 'page' : null"
+        (click)="selectTab(i)"
+      >
+        <dg-icon [name]="item[1]" [size]="18" />{{ item[0] }}
+      </button>
+    }
+  </nav>
+  <main>
+    <header class="intro">
+      <h1>{{ menu[tab()][2] }}</h1>
+      <p>{{ menu[tab()][3] }}</p>
+    </header>
+    @switch (tab()) {
+      @case (0) {
+        <form
+          class="sample"
+          [formGroup]="product"
+          [dgForm]="submitProduct"
+          (failed)="general.set('No se pudo guardar. Vuelve a intentarlo.')"
+          #editor="dgForm"
+          (input)="saved.set(false)"
+        >
+          <section class="dg-section">
+            <h2><dg-icon name="cake" />Información del producto</h2>
+            <div class="dg-grid">
+              <dg-field
+                label="Nombre del producto"
+                icon="cake"
+                controlId="name"
+                [messages]="{ required: 'Ingresa el nombre del producto.' }"
+                ><input dgControl formControlName="name" placeholder="Ej. Pastel de almendra"
+              /></dg-field>
+              <dg-field
+                label="Categoría"
+                icon="tags"
+                [messages]="{ required: 'Selecciona una categoría.' }"
+                ><select dgControl formControlName="category">
+                  <option value="">Selecciona una categoría</option>
+                  <option>Pasteles</option>
+                  <option>Panadería</option>
+                  <option>Galletas</option>
+                </select></dg-field
+              >
+              <dg-field
+                label="Precio (MXN)"
+                prefix="$"
+                [messages]="{ required: 'Ingresa el precio del producto.' }"
+                ><input
+                  dgControl
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputmode="decimal"
+                  formControlName="price"
+                  placeholder="0.00"
+              /></dg-field>
+              <dg-field
+                label="Existencias"
+                icon="stock"
+                [messages]="{ pattern: 'Ingresa un número entero de unidades.' }"
+                ><input
+                  dgControl
+                  type="number"
+                  min="0"
+                  step="1"
+                  formControlName="stock"
+                  placeholder="0"
+              /></dg-field>
+              <dg-field label="Fecha de entrega"
+                ><input dgControl formControlName="date" type="date"
+              /></dg-field>
+              <dg-field label="Hora de entrega"
+                ><input dgControl formControlName="time" type="time"
+              /></dg-field>
+              <dg-field class="dg-wide" label="Notas (opcional)">
+                <textarea
+                  dgControl
+                  formControlName="notes"
+                  rows="2"
+                  placeholder="Añade una indicación para el equipo"
+                ></textarea>
+              </dg-field>
+            </div>
+          </section>
+          <section class="dg-section">
+            <h2><dg-icon name="store" />Disponibilidad</h2>
+            <div class="dg-grid">
+              <dg-field
+                kind="card"
+                icon="bag"
+                label="Recoger en tienda"
+                hint="Entrega en el mostrador"
+                ><input type="checkbox" dgControl formControlName="shop"
+              /></dg-field>
+              <dg-field
+                kind="card"
+                icon="orders"
+                label="Entrega a domicilio"
+                hint="Envío desde la sucursal"
+                ><input type="checkbox" dgControl formControlName="delivery"
+              /></dg-field>
+              <dg-field kind="switch" label="Producto activo"
+                ><input type="checkbox" role="switch" dgControl formControlName="active"
+              /></dg-field>
+              <dg-field kind="check" label="Avisar al equipo"
+                ><input type="checkbox" dgControl formControlName="notify"
+              /></dg-field>
+            </div>
+          </section>
+          @if (general()) {
+            <dg-alert tone="negative">{{ general() }}</dg-alert>
+          }
+          @if (saved()) {
+            <dg-alert tone="positive">Validación completada. No se enviaron datos.</dg-alert>
+          }
+          <div class="row tail">
+            <label class="simulate"
+              ><input
+                type="checkbox"
+                [checked]="server()"
+                (change)="server.set(!server())"
+              />Simular nombre duplicado</label
+            >
+            <button
+              dgButton="secondary"
+              type="button"
+              [disabled]="editor.busy()"
+              (click)="resetProduct()"
+            >
+              Restablecer
+            </button>
+            <button dgButton type="submit" [busy]="editor.busy()">
+              {{ editor.busy() ? 'Validando…' : 'Validar ficha' }}
+            </button>
+          </div>
+        </form>
+      }
+      @case (1) {
+        <div class="sample" [formGroup]="examples">
+          <section class="dg-section">
+            <h2><dg-icon name="user" />Datos de acceso</h2>
+            <div class="dg-grid">
+              <dg-field label="Neutro" hint="Opcional"
+                ><input
+                  dgControl
+                  formControlName="neutral"
+                  placeholder="Escribe para probar el foco"
+              /></dg-field>
+              <dg-field label="Solo lectura" readOnly
+                ><input dgControl formControlName="read"
+              /></dg-field>
+              <dg-field label="Correo válido" validHint="Formato correcto"
+                ><input dgControl type="email" formControlName="valid"
+              /></dg-field>
+              <dg-field label="Correo con error"
+                ><input dgControl type="email" formControlName="invalid"
+              /></dg-field>
+              <dg-field label="Deshabilitado"
+                ><input dgControl formControlName="disabled"
+              /></dg-field>
+              <dg-field
+                label="Contraseña de ejemplo"
+                icon="shield"
+                kind="password"
+                hint="Mínimo 8 caracteres en esta prueba"
+                ><input
+                  dgControl
+                  type="password"
+                  autocomplete="new-password"
+                  formControlName="password"
+              /></dg-field>
+              <dg-field
+                label="Validación asíncrona"
+                hint="Escribe para iniciar una comprobación local."
+                validHint="Comprobación completada"
+                ><input dgControl formControlName="pending"
+              /></dg-field>
+              <dg-field label="Selector de solo lectura" readOnly
+                ><select dgControl [ngModel]="'Centro'" [ngModelOptions]="{ standalone: true }">
+                  <option>Centro</option>
+                  <option>Norte</option>
+                </select></dg-field
+              >
+            </div>
+          </section>
+          <section class="dg-section">
+            <h2>Selección</h2>
+            <div class="dg-grid">
+              <dg-field kind="check" label="Opción de solo lectura" readOnly
+                ><input
+                  dgControl
+                  type="checkbox"
+                  [ngModel]="true"
+                  [ngModelOptions]="{ standalone: true }"
+              /></dg-field>
+              <dg-field kind="switch" label="Interruptor deshabilitado"
+                ><input
+                  dgControl
+                  type="checkbox"
+                  role="switch"
+                  [ngModel]="false"
+                  [ngModelOptions]="{ standalone: true }"
+                  disabled
+              /></dg-field>
+            </div>
+          </section>
+        </div>
+      }
+      @case (2) {
+        <div class="sample">
+          <section class="dg-section">
+            <h2><dg-icon name="cake" />Fotografía</h2>
+            <dg-field
+              kind="file"
+              label="Imagen del producto"
+              hint="JPEG, PNG o WebP"
+              [messages]="{ format: 'Selecciona una imagen JPEG, PNG o WebP.' }"
+            >
+              <input
+                dgControl
+                type="file"
+                [formControl]="image"
+                accept="image/jpeg,image/png,image/webp"
+                #photo="dgFile"
+              />
+            </dg-field>
+            @if (photo.preview() && image.valid) {
+              <img class="preview" [src]="photo.preview()" alt="Vista previa de la fotografía" />
+            }
+            @if (image.value) {
+              <button type="button" dgButton="secondary" (click)="photo.clear()">
+                Quitar imagen
+              </button>
+            }
+          </section>
+          <section class="dg-section">
+            <h2><dg-icon name="invoice" />Documentos</h2>
+            <dg-field
+              kind="file"
+              label="Archivos adjuntos"
+              hint="Puedes seleccionar varios archivos."
+              ><input dgControl type="file" multiple [formControl]="files" #documents="dgFile"
+            /></dg-field>
+            @for (file of files.value; track $index) {
+              <p>{{ file.name }} · {{ file.size }} bytes</p>
+            }
+            @if (files.value.length) {
+              <button dgButton="secondary" type="button" (click)="documents.clear()">
+                Quitar archivos
+              </button>
+            }
+          </section>
+        </div>
+      }
+      @case (3) {
+        <div class="sample">
+          <section class="dg-section">
+            <h2><dg-icon name="dashboard" />Tamaños de diálogo</h2>
+            <div class="row">
+              @for (key of sizes; track key) {
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  (click)="size.set(key); modalResult.set(''); sample.reset(); modal.open()"
+                >
+                  {{ widths[key] }} px
+                </button>
+              }
+            </div>
+          </section>
+          <section class="dg-section">
+            <h2>Acciones</h2>
+            <div class="row">
+              <button dgButton type="button" (click)="modal.open()">Abrir formulario</button>
+              <button
+                dgButton="secondary"
+                type="button"
+                (click)="modalResult.set('Cambios descartados en la vista previa.')"
+              >
+                Cancelar
+              </button>
+              <button dgButton="danger" type="button" (click)="confirmDialog.open()">
+                <dg-icon name="trash" [size]="17" />Eliminar
+              </button>
+              <button dgButton disabled type="button">Deshabilitado</button>
+            </div>
+          </section>
+          @if (modalResult()) {
+            <dg-alert tone="positive">{{ modalResult() }}</dg-alert>
+          }
+        </div>
+        <dg-modal
+          #modal
+          heading="Registro de prueba"
+          [description]="'Ancho máximo de ' + widths[size()] + ' px'"
+          [size]="size()"
+          [busy]="mf.busy()"
+          (closed)="sample.reset(); modalSaved.set(false)"
+        >
+          <form
+            id="sample-dialog"
+            (input)="modalSaved.set(false)"
+            [formGroup]="sample"
+            [dgForm]="submitModal"
+            #mf="dgForm"
+          >
+            <section class="dg-section">
+              <h3>Información personal</h3>
+              <div class="dg-grid">
+                <dg-field
+                  label="Nombre"
+                  [messages]="{ required: 'Ingresa un nombre para confirmar.' }"
+                  ><input dgControl formControlName="name"
+                /></dg-field>
+                @for (label of demoFields.slice(1); track label) {
+                  <dg-field [label]="label"><input dgControl [formControlName]="label" /></dg-field>
+                }
+              </div>
+            </section>
+            @if (modalSaved()) {
+              <dg-alert tone="positive">Cambios confirmados en la demostración.</dg-alert>
+            }
+          </form>
+          <div dgActions>
+            <button
+              dgButton="secondary"
+              type="button"
+              [disabled]="mf.busy()"
+              (click)="modal.close()"
+            >
+              Cancelar
+            </button>
+            <button dgButton type="submit" form="sample-dialog" [busy]="mf.busy()">
+              {{ mf.busy() ? 'Procesando…' : 'Confirmar' }}
+            </button>
+          </div>
+        </dg-modal>
+        <dg-modal
+          #confirmDialog
+          heading="Eliminar ejemplo"
+          icon="warning"
+          size="sm"
+          [busy]="modalBusy()"
+        >
+          <p>Esta acción solo se aplica a la vista previa. ¿Quieres continuar?</p>
+          <div dgActions>
+            <button
+              autofocus
+              dgButton="secondary"
+              [disabled]="modalBusy()"
+              (click)="confirmDialog.close()"
+            >
+              Cancelar
+            </button>
+            <button dgButton="danger" [busy]="modalBusy()" (click)="confirm(confirmDialog)">
+              {{ modalBusy() ? 'Procesando…' : 'Eliminar' }}
+            </button>
+          </div>
+        </dg-modal>
+      }
+      @case (4) {
+        <div class="sample">
+          <div class="row results">
+            @for (option of outcomes; track option; let i = $index) {
+              <button
+                type="button"
+                dgButton="secondary"
+                [attr.aria-pressed]="['loading', 'ready', 'empty', 'error'][i] === load()"
+                (click)="result(i)"
+              >
+                {{ option }}
+              </button>
+            }
+            <button type="button" dgButton="secondary" (click)="replay(true)">
+              Simular demora
+            </button>
+          </div>
+          @for (id of [replayId()]; track id) {
+            <dg-skeleton
+              [state]="load()"
+              [timeoutMs]="slow() ? 2200 : 20000"
+              [retryable]="true"
+              (retry)="replay()"
+              shape="table"
+              [rows]="3"
+              height="210px"
+            >
+              <div class="ready"><dg-icon name="success" />Consulta completada</div>
+            </dg-skeleton>
+            <section class="dg-section">
+              <h2>
+                Variantes
+                <button type="button" dgButton="secondary" (click)="replay()">Repetir onda</button>
+              </h2>
+              <div class="dg-grid">
+                @for (shape of shapes; track shape; let i = $index) {
+                  <div class="shape">
+                    <h3>{{ names[i] }}</h3>
+                    <dg-skeleton
+                      [shape]="shape"
+                      [rows]="2"
+                      [decorative]="true"
+                      [height]="shape === 'map' ? '180px' : null"
+                    />
+                  </div>
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+      @case (5) {
+        <div class="sample messages">
+          <dg-alert tone="info" title="Información"
+            >Puedes modificar los datos antes de confirmar.</dg-alert
+          >
+          <dg-alert tone="positive" title="Registro confirmado"
+            >El ejemplo se completó correctamente.</dg-alert
+          >
+          <dg-alert tone="warning" title="Cambios pendientes"
+            >Revisa los datos antes de salir.</dg-alert
+          >
+          <dg-alert tone="negative" title="No se pudo guardar"
+            >Conservamos la información. Comprueba la conexión e inténtalo de nuevo.</dg-alert
+          >
+          <dg-empty title="Sin resultados" description="Prueba otra búsqueda o cambia los filtros."
+            ><button dgButton="secondary" type="button" (click)="selectTab(0)">
+              Volver al formulario
+            </button></dg-empty
+          >
+        </div>
+      }
+    }
+  </main>
+</div>

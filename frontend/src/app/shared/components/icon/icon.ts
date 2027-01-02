@@ -2,6 +2,7 @@ import { Component, computed, input } from '@angular/core';
 import {
   LucideDynamicIcon,
   type LucideIcon,
+  type LucideIconData,
   LucideArrowRight,
   LucideCakeSlice,
   LucideChartColumnIncreasing,
@@ -80,7 +81,10 @@ const glyphs: Record<string, LucideIcon> = {
   ],
 })
 export class NavIcon {
-  readonly name = input.required<string>();
+  readonly name = input.required<string | LucideIconData>();
   readonly size = input(19);
-  readonly glyph = computed(() => glyphs[this.name()] ?? glyphs['info']);
+  readonly glyph = computed(() => {
+    const name = this.name();
+    return typeof name === 'string' ? (glyphs[name] ?? glyphs['info']) : name;
+  });
 }

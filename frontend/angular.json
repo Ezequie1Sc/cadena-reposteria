@@ -70,6 +70,16 @@
               ],
               "outputHashing": "all"
             },
+            "design-system": {
+              "browser": "tests/design-system/main.ts",
+              "index": "tests/design-system/index.html",
+              "tsConfig": "tests/design-system/tsconfig.json",
+              "outputPath": "dist/design-system",
+              "styles": ["src/styles.css", "src/styles/design-system.css"],
+              "assets": [{"glob": "**/*", "input": "public/dulcegestion-identidad", "output": "/dulcegestion-identidad"}],
+              "optimization": false,
+              "sourceMap": true
+            },
             "development": {
               "optimization": false,
               "extractLicenses": false,
@@ -134,6 +144,9 @@
             },
             "development": {
               "buildTarget": "dulcegestion-web:build:development"
+            },
+            "design-system": {
+              "buildTarget": "dulcegestion-web:build:design-system"
             },
             "local": {
               "buildTarget": "dulcegestion-web:build:local",

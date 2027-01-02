@@ -4,6 +4,8 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "start:design": "ng serve --configuration design-system --host localhost --port 4210",
+    "test:design": "ng build --configuration design-system --optimization --source-map=false && node --test tests/design-system/design.test.mjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "node --test src/app/features/inventory/inventory.rules.test.mjs src/app/features/employee/point-of-sale/tests/checkout.test.mjs src/app/features/employee/point-of-sale/tests/cash-tender.test.mjs",

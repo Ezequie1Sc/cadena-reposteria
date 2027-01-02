@@ -1,13 +1,15 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { DgButton } from './button';
 
 @Component({
   selector: 'dg-pagination',
+  imports: [DgButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="dg-pagination" aria-label="Paginación">
       <button
         type="button"
-        class="btn"
+        dgButton="secondary"
         [disabled]="disabled() || !hasPrev()"
         (click)="prev.emit()"
       >
@@ -18,7 +20,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       }
       <button
         type="button"
-        class="btn"
+        dgButton="secondary"
         [disabled]="disabled() || !hasNext()"
         (click)="next.emit()"
       >
