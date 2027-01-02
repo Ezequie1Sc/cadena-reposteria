@@ -1,123 +1,150 @@
-<section class="page">
-  <header class="page-header"><div aria-hidden="true"></div>
-    <button class="btn btn-primary" (click)="open('new')" [disabled]="loading() || !!listError()">
-      <dg-icon name="plus" [size]="16" /> {{ def().create }}
+<section class="page catalog-page">
+  <header class="page-header">
+    <div aria-hidden="true"></div>
+    <button type="button" dgButton (click)="open('new')" [disabled]="loading() || !!listError()">
+      <dg-icon name="plus" />{{ def().create }}
     </button>
   </header>
   @if (name() === 'sucursales') {
     <dg-nearby />
   }
-  <div class="panel listing">
-    <div class="toolbar">
-      <label class="field"
-        >{{ name() === 'clientes' ? 'Buscar en esta página' : 'Buscar' }}
-        <input
+  <div class="panel list-panel">
+    <div class="list-filters" role="search" aria-label="Filtrar registros">
+      <dg-field [label]="name() === 'clientes' ? 'Buscar en esta página' : 'Buscar'" icon="search"
+        ><input
+          dgControl
           type="search"
-          [maxlength]="100"
+          maxlength="100"
+          autocomplete="off"
           [ngModel]="query()"
           (ngModelChange)="filter($event)"
           [placeholder]="'Buscar en ' + def().title.toLowerCase()"
-      /></label>
+      /></dg-field>
       @if (name() === 'productos') {
-        <label class="field"
-          >Categoría del producto<select
-            [ngModel]="category()"
-            (ngModelChange)="page.set(1); category.set($event)"
+        @if (loading() && !choices()['categorias']) {
+          <div class="list-wait">
+            <span>Categoría del producto</span>
+            <dg-skeleton shape="select" label="Cargando categorías" />
+          </div>
+        } @else {
+          <dg-field label="Categoría del producto"
+            ><select
+              dgControl
+              [ngModel]="category()"
+              (ngModelChange)="page.set(1); category.set($event)"
+            >
+              <option value="">Todas</option>
+              @for (cat of choices()['categorias']; track cat.id) {
+                <option [value]="cat.id">{{ cat.nombre }}</option>
+              }
+            </select></dg-field
           >
-            <option value="">Todas</option>
-            @for (cat of choices()['categorias']; track cat.id) {
-              <option [value]="cat.id">{{ cat.nombre }}</option>
-            }
-          </select></label
-        >
+        }
       }
-      <label class="field"
-        >Estado del registro<select
-          [ngModel]="active()"
-          (ngModelChange)="page.set(1); active.set($event)"
-        >
+      <dg-field label="Estado del registro"
+        ><select dgControl [ngModel]="active()" (ngModelChange)="page.set(1); active.set($event)">
           <option [ngValue]="true">Activos</option>
           <option [ngValue]="false">
             {{ name() === 'productos' ? 'Todos los estados' : 'Inactivos' }}
           </option>
-        </select></label
+        </select></dg-field
       >
-      @if (!loading() && !listError()) {
-        <span class="record-count"
-          >{{ count() }} {{ count() === 1 ? 'registro' : 'registros' }}</span
-        >
+      @if (filtered()) {
+        <button type="button" dgButton="secondary" (click)="clearFilters()">Limpiar</button>
       }
     </div>
-    @if (loading()) {
-      <dg-skeleton shape="table" />
-    } @else if (listError()) {
-      <div class="state" role="alert">
-        <p>{{ listError() }}</p>
-        <button class="btn" (click)="refresh()">Reintentar</button>
-      </div>
+    @if (loading() || listError()) {
+      <dg-skeleton
+        shape="table"
+        [rows]="records().length || 6"
+        [label]="'Cargando ' + def().title.toLowerCase()"
+        [state]="listError() ? 'error' : 'loading'"
+        [errorMessage]="listError()"
+        [height]="listError() ? '220px' : null"
+        [retryable]="true"
+        (retry)="refresh()"
+      />
     } @else if (!visible().length) {
       <dg-empty
         [title]="'Sin resultados en ' + def().title.toLowerCase()"
-        description="Cambia el filtro de estado o el término de búsqueda."
+        [description]="
+          filtered()
+            ? 'Cambia el filtro de estado o el término de búsqueda.'
+            : 'Crea el primer registro para verlo aquí.'
+        "
       />
     } @else {
-      <div class="table-wrap">
-        <table>
-          <caption class="sr">
+      <div class="table-wrap list-table">
+        <table role="table">
+          <caption class="list-caption">
             {{
               def().title
             }}
           </caption>
-          <thead>
-            <tr>
+          <thead role="rowgroup">
+            <tr role="row">
               @for (col of def().columns; track col) {
-                <th scope="col">{{ label(col) }}</th>
+                <th scope="col" role="columnheader">{{ label(col) }}</th>
               }
-              <th scope="col">Estado</th>
-              <th scope="col">Acciones</th>
+              <th scope="col" role="columnheader">Estado</th>
+              <th scope="col" role="columnheader" class="list-end">Acciones</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             @for (row of visible(); track row.id) {
-              <tr>
+              <tr role="row">
                 @for (col of def().columns; track col; let first = $first) {
-                  <td>
-                    @if (first) {
-                      <button class="record-link" (click)="open('detail', row)">
-                        @if (name() === 'productos' && row['imagen_url']) {
-                          <img
-                            class="catalog-thumb"
-                            [src]="row['imagen_url']"
-                            width="36"
-                            height="36"
-                            loading="lazy"
-                            alt=""
-                          />
+                  @if (first) {
+                    <td role="cell">
+                      <div class="list-main">
+                        @if (name() === 'productos') {
+                          <span class="list-thumb" aria-hidden="true">
+                            @if (row['imagen_url']) {
+                              <img
+                                [src]="row['imagen_url']"
+                                width="44"
+                                height="44"
+                                loading="lazy"
+                                alt=""
+                              />
+                            } @else {
+                              <dg-icon name="cake" [size]="20" />
+                            }
+                          </span>
                         }
-                        {{ value(row, col) }}</button
-                      ><small class="record-id">#{{ row.id }}</small>
-                    } @else {
-                      {{ value(row, col) }}
-                    }
-                  </td>
+                        <span>
+                          <button type="button" class="list-link" (click)="open('detail', row)">
+                            {{ value(row, col) }}
+                          </button>
+                          <small>#{{ row.id }}</small>
+                        </span>
+                      </div>
+                    </td>
+                  } @else {
+                    <td role="cell" [attr.data-label]="label(col)">
+                      <span [class.list-text]="col === 'descripcion'">{{ value(row, col) }}</span>
+                    </td>
+                  }
                 }
-                <td>
-                  <span class="badge" [class.off]="!row.activo">{{
+                <td role="cell" data-label="Estado">
+                  <dg-badge [tone]="row.activo ? 'positive' : 'neutral'">{{
                     row.activo ? 'Activo' : 'Inactivo'
-                  }}</span>
+                  }}</dg-badge>
                 </td>
-                <td>
-                  <div class="row-actions">
+                <td role="cell">
+                  <div class="list-actions">
                     <button
-                      class="link"
+                      type="button"
+                      dgButton="secondary"
                       (click)="open('edit', row)"
                       [attr.aria-label]="'Editar ' + nameOf(row)"
                     >
                       Editar
                     </button>
-
                     <button
-                      class="link"
+                      type="button"
+                      dgButton="secondary"
+                      [class.list-danger]="row.activo"
                       (click)="changeState(row)"
                       [attr.aria-label]="(row.activo ? 'Desactivar ' : 'Reactivar ') + nameOf(row)"
                     >
@@ -130,125 +157,201 @@
           </tbody>
         </table>
       </div>
-      @if (pages() > 1) {
-        <nav class="pagination" aria-label="Páginas del catálogo">
-          <button class="btn" [disabled]="page() === 1" (click)="page.set(page() - 1)">
-            Anterior</button
-          ><span>{{ page() }} / {{ pages() }}</span
-          ><button class="btn" [disabled]="page() >= pages()" (click)="page.set(page() + 1)">
-            Siguiente
-          </button>
-        </nav>
-      }
+      <dg-pagination
+        [hasPrev]="page() > 1"
+        [hasNext]="page() < pages()"
+        [summary]="range()"
+        (prev)="page.set(page() - 1)"
+        (next)="page.set(page() + 1)"
+      />
     }
   </div>
 </section>
-<dialog #sheet aria-labelledby="catalog-dialog-title" (cancel)="$event.preventDefault(); close()">
-  <div class="dialog-head">
-    <div>
-      <p class="eyebrow">{{ def().title }}</p>
-      <h2 id="catalog-dialog-title">
-        {{
-          mode() === 'new'
-            ? def().create
-            : mode() === 'edit'
-              ? 'Editar ' + def().singular
-              : 'Detalle de ' + def().singular
-        }}
-      </h2>
-    </div>
-    <button class="btn" aria-label="Cerrar" [disabled]="saving()" (click)="close()">
-      <dg-icon name="close" [size]="16" />
-    </button>
-  </div>
-  @if (dialogLoading()) {
-    <dg-skeleton shape="detail" />
-  }
-  @if (dialogError()) {
-    <p class="alert-error" role="alert">{{ dialogError() }}</p>
-  }
-  @if (mode() === 'detail') {
-    @if (record(); as row) {
-      @if (name() === 'productos') {
-        <dg-product-photo
-          [id]="row.id"
-          [url]="row['imagen_url']?.toString() || ''"
-          (updated)="setPhoto($event)"
-        />
+
+@if (shown()) {
+  <dg-modal
+    [size]="name() === 'productos' || (name() === 'clientes' && mode() !== 'detail') ? 'lg' : 'md'"
+    [heading]="heading()"
+    [description]="summary()"
+    [icon]="sections()[0].icon"
+    [busy]="saving()"
+    (closed)="clear()"
+  >
+    @if (detailState() !== 'ready') {
+      <dg-skeleton
+        [shape]="mode() === 'detail' ? 'detail' : 'form'"
+        [rows]="mode() === 'detail' ? 6 : 4"
+        [label]="'Cargando ' + def().singular"
+        [height]="detailState() === 'error' ? '220px' : null"
+        [state]="detailState()"
+        [errorMessage]="detailError()"
+        [retryable]="true"
+        (retry)="loadRecord()"
+      />
+    } @else if (mode() === 'detail') {
+      @if (record(); as row) {
+        <div class="catalog-view">
+          <div class="catalog-identity">
+            <h3>{{ nameOf(row) }}</h3>
+            <dg-badge [tone]="row.activo ? 'positive' : 'neutral'">{{
+              value(row, 'activo')
+            }}</dg-badge>
+          </div>
+          @if (name() === 'productos') {
+            <dg-product-photo
+              [id]="row.id"
+              [url]="row['imagen_url']?.toString() || ''"
+              (updated)="setPhoto($event)"
+            />
+          }
+          @for (section of sections(); track section.title) {
+            <section class="dg-section" [attr.aria-label]="section.title">
+              <h3><dg-icon [name]="section.icon" [size]="18" />{{ section.title }}</h3>
+              <dl class="catalog-data">
+                @for (key of dataIn(section.keys, row); track key) {
+                  <div [class.dg-wide]="key === 'descripcion'">
+                    <dt>{{ label(key) }}</dt>
+                    <dd>{{ value(row, key) }}</dd>
+                  </div>
+                }
+              </dl>
+            </section>
+          }
+          <section class="dg-section" aria-label="Registro">
+            <h3><dg-icon name="info" [size]="18" />Registro</h3>
+            <dl class="catalog-data">
+              @for (key of dataIn(['id', 'created_at', 'updated_at'], row); track key) {
+                <div>
+                  <dt>{{ label(key) }}</dt>
+                  <dd>{{ value(row, key) }}</dd>
+                </div>
+              }
+            </dl>
+          </section>
+        </div>
       }
-      <dl class="details">
-        @for (key of keys(row); track key) {
-          <div>
-            <dt>{{ label(key) }}</dt>
-            <dd>{{ value(row, key) }}</dd>
+    } @else {
+      <form
+        id="catalog-form"
+        class="catalog-view"
+        [formGroup]="form"
+        [dgForm]="save"
+        (failed)="fail($event)"
+        novalidate
+      >
+        @if (notice()) {
+          <div class="catalog-notice" tabindex="-1">
+            <dg-alert tone="negative">{{ notice() }}</dg-alert>
           </div>
         }
-      </dl>
-      <footer>
-        @if (name() === 'sucursales') {
-          <a class="btn" routerLink="/admin/employees" [queryParams]="{ sucursal: row.id }"
-            >Empleados asignados</a
-          ><a class="btn" routerLink="/admin/inventory" [queryParams]="{ sucursal: row.id }"
-            >Ver inventario</a
-          >
+        @for (section of sections(); track section.title) {
+          <section class="dg-section" [attr.aria-label]="section.title">
+            <h3><dg-icon [name]="section.icon" [size]="18" />{{ section.title }}</h3>
+            <div class="dg-grid">
+              @for (f of fieldsIn(section.keys); track f.key) {
+                @let view = look(f.key);
+                <dg-field
+                  [class.dg-wide]="
+                    f.kind === 'textarea' ||
+                    name() === 'categorias' ||
+                    fieldsIn(section.keys).length === 1
+                  "
+                  [label]="f.label"
+                  [icon]="view.icon ?? ''"
+                  [hint]="view.hint ?? ''"
+                  [messages]="messages[f.key]"
+                >
+                  @if (f.kind === 'select') {
+                    <select dgControl [formControlName]="f.key">
+                      <option value="">Seleccionar</option>
+                      @for (option of options(f); track option.id) {
+                        <option [value]="option.id">{{ option.nombre }}</option>
+                      }
+                    </select>
+                  } @else if (f.kind === 'textarea') {
+                    <textarea
+                      dgControl
+                      rows="3"
+                      [formControlName]="f.key"
+                      [placeholder]="view.placeholder ?? ''"
+                    ></textarea>
+                  } @else {
+                    <input
+                      dgControl
+                      [type]="
+                        f.kind === 'integer' || f.kind === 'decimal' ? 'text' : f.kind || 'text'
+                      "
+                      [attr.inputmode]="
+                        f.kind === 'integer' ? 'numeric' : f.kind === 'decimal' ? 'decimal' : null
+                      "
+                      autocomplete="off"
+                      [attr.max]="f.kind === 'date' ? today : null"
+                      [placeholder]="view.placeholder ?? ''"
+                      [formControlName]="f.key"
+                    />
+                  }
+                </dg-field>
+              }
+            </div>
+          </section>
         }
-        @if (name() === 'clientes') {
-          <a class="btn" routerLink="/admin/orders" [queryParams]="{ cliente: row.id }"
-            >Historial de pedidos</a
-          >
-        }
-        <button class="btn btn-primary" (click)="open('edit', row)">
-          Editar {{ def().singular }}
-        </button>
-      </footer>
+      </form>
     }
-  } @else if ((!dialogLoading() && canSave()) || saving()) {
-    <form [formGroup]="form" (ngSubmit)="save()" novalidate>
-      <div class="form-grid">
-        @for (f of editable(); track f.key) {
-          <label class="field" [class.wide]="f.kind === 'textarea'"
-            >{{ f.label
-            }}{{ f.required && !(mode() === 'edit' && f.kind === 'password') ? ' *' : '' }}
-            @if (f.kind === 'select') {
-              <select [formControlName]="f.key">
-                <option value="">Seleccionar</option>
-                @for (option of options(f); track option.id) {
-                  <option [value]="option.id">{{ option.nombre }}</option>
-                }
-              </select>
-            } @else if (f.kind === 'textarea') {
-              <textarea rows="3" [formControlName]="f.key"></textarea>
-            } @else {
-              <input
-                [type]="f.kind === 'integer' || f.kind === 'decimal' ? 'text' : f.kind || 'text'"
-                [attr.inputmode]="
-                  f.kind === 'integer' ? 'numeric' : f.kind === 'decimal' ? 'decimal' : null
-                "
-                [attr.autocomplete]="f.kind === 'password' ? 'new-password' : 'off'"
-                [attr.max]="f.kind === 'date' ? tomorrowLimit : null"
-                [formControlName]="f.key"
-                [attr.aria-invalid]="invalid(f) ? 'true' : null"
-              />
-            }
-            @if (invalid(f)) {
-              <small class="validation">{{ fieldError(f) }}</small>
-            } @else if (f.kind === 'password') {
-              <small class="muted">{{
-                mode() === 'edit'
-                  ? 'Déjala vacía para conservar la actual.'
-                  : 'De 12 a 128 caracteres.'
-              }}</small>
-            }
-          </label>
+    <div dgActions>
+      @if (mode() === 'detail') {
+        @if (record(); as row) {
+          @if (name() === 'sucursales') {
+            <a
+              class="dg-button"
+              data-tone="secondary"
+              routerLink="/admin/employees"
+              [queryParams]="{ sucursal: row.id }"
+              >Empleados asignados</a
+            ><a
+              class="dg-button"
+              data-tone="secondary"
+              routerLink="/admin/inventory"
+              [queryParams]="{ sucursal: row.id }"
+              >Ver inventario</a
+            >
+          }
+          @if (name() === 'clientes') {
+            <a
+              class="dg-button"
+              data-tone="secondary"
+              routerLink="/admin/orders"
+              [queryParams]="{ cliente: row.id }"
+              >Historial de pedidos</a
+            >
+          }
+          <button type="button" dgButton (click)="open('edit', row)">
+            Editar {{ def().singular }}
+          </button>
+        } @else {
+          <button type="button" dgButton="secondary" (click)="close()">Volver al listado</button>
         }
-      </div>
-      <footer>
-        <button type="button" class="btn" [disabled]="saving()" (click)="close()">Cancelar</button
-        ><button type="submit" class="btn btn-primary" [disabled]="!canSave()">
-          {{ saving() ? 'Guardando…' : 'Guardar' }}
+      } @else {
+        <button type="button" dgButton="secondary" [disabled]="saving()" (click)="close()">
+          Cancelar
         </button>
-      </footer>
-    </form>
-  }
-</dialog>
+        <button
+          type="submit"
+          form="catalog-form"
+          dgButton
+          [busy]="saving()"
+          [disabled]="detailState() !== 'ready'"
+          (click)="retry()"
+        >
+          {{
+            saving()
+              ? 'Guardando…'
+              : mode() === 'edit'
+                ? 'Guardar cambios'
+                : 'Crear ' + def().singular
+          }}
+        </button>
+      }
+    </div>
+  </dg-modal>
+}
 <ng-container #branchHost />

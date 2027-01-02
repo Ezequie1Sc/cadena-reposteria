@@ -1,42 +1,147 @@
-<section class="page">
-
-  @if (read.loading()) {
-    <dg-skeleton shape="detail" />
-  } @else if (read.error()) {
-    <p role="alert">{{ read.error() }} <button class="btn" (click)="load()">Reintentar</button></p>
+<section class="page form-page">
+  @if (read.loading() || read.error()) {
+    <div class="panel">
+      <dg-skeleton
+        shape="form"
+        [rows]="6"
+        label="Cargando identidad empresarial"
+        [state]="read.error() ? 'error' : 'loading'"
+        [errorMessage]="read.error()"
+        [height]="read.error() ? '220px' : null"
+        [retryable]="true"
+        (retry)="load()"
+      />
+    </div>
   } @else {
-    <form class="panel page" [formGroup]="form" (ngSubmit)="save()">
-      @if (!read.data()) {
-        <p>Registra los datos comerciales de la empresa.</p>
-      }
-      <div class="form-grid">
-        <label class="field"
-          >Nombre comercial *<input
-            formControlName="nombre"
-            required
-            maxlength="150" /><dg-field-issue [control]="form.controls.nombre" /></label
-        ><label class="field"
-          >Color institucional<input type="color" formControlName="color" /><dg-field-issue
-            [control]="form.controls.color" /></label
-        ><label class="field"
-          >URL del logotipo<input type="url" formControlName="logotipo" /><dg-field-issue
-            [control]="form.controls.logotipo"
-        /></label>
-      </div>
-      <label class="field"
-        >Mensaje de bienvenida<textarea formControlName="mensaje" maxlength="2000"></textarea
-        ><dg-field-issue [control]="form.controls.mensaje"
-      /></label>
-      <div class="form-grid">
-        <label class="field"
-          >Firma<input formControlName="firma" maxlength="300" /><dg-field-issue
-            [control]="form.controls.firma" /></label
-        ><label class="field"
-          >Contacto<input formControlName="contacto" maxlength="300" /><dg-field-issue
-            [control]="form.controls.contacto"
-        /></label>
-      </div>
-      <div><button class="btn btn-primary">Guardar identidad</button></div>
-    </form>
+    <div class="brand-layout">
+      <form
+        id="identity-form"
+        class="panel"
+        [formGroup]="form"
+        [dgForm]="save"
+        (failed)="fail($event)"
+        novalidate
+      >
+        @if (work.error()) {
+          <div class="form-notice" tabindex="-1">
+            <dg-alert tone="negative">{{ work.error() }}</dg-alert>
+          </div>
+        }
+        <section class="dg-section" aria-labelledby="brand-data">
+          <h2 id="brand-data"><dg-icon name="store" [size]="18" />Datos comerciales</h2>
+          @if (!read.data()) {
+            <p class="form-lead">Registra los datos comerciales de la empresa.</p>
+          }
+          <div class="dg-grid">
+            <dg-field
+              class="dg-wide"
+              label="Nombre comercial"
+              icon="store"
+              [messages]="{ required: 'Ingresa el nombre comercial.' }"
+              ><input
+                dgControl
+                formControlName="nombre"
+                maxlength="150"
+                placeholder="Ej. Repostería La Espiga"
+                autocomplete="organization"
+            /></dg-field>
+            <dg-field class="dg-wide" label="Contacto" [icon]="icons.mail"
+              ><input
+                dgControl
+                formControlName="contacto"
+                maxlength="300"
+                placeholder="Ej. 999 000 0000 · hola@empresa.mx"
+                autocomplete="off"
+            /></dg-field>
+          </div>
+        </section>
+        <section class="dg-section" aria-labelledby="brand-look">
+          <h2 id="brand-look"><dg-icon [name]="icons.palette" [size]="18" />Logotipo y color</h2>
+          <div class="dg-grid">
+            <dg-field
+              label="URL del logotipo"
+              [icon]="icons.link"
+              hint="Dirección pública de la imagen. Puedes dejarla vacía."
+              [messages]="{ pattern: logoIssue }"
+              ><input
+                dgControl
+                type="url"
+                formControlName="logotipo"
+                placeholder="https://…"
+                autocomplete="off"
+            /></dg-field>
+            <dg-field
+              label="Color institucional"
+              [messages]="{ pattern: 'Usa # y seis dígitos del 0 al 9 o de la A a la F: #81533b.' }"
+              ><input
+                class="brand-color"
+                type="color"
+                aria-label="Elegir color institucional"
+                [value]="tint()"
+                [disabled]="form.controls.color.disabled"
+                (input)="pickColor($any($event.target).value)" /><input
+                dgControl
+                formControlName="color"
+                maxlength="7"
+                placeholder="#81533b"
+                autocomplete="off"
+                spellcheck="false"
+            /></dg-field>
+          </div>
+        </section>
+        <section class="dg-section" aria-labelledby="brand-text">
+          <h2 id="brand-text"><dg-icon [name]="icons.text" [size]="18" />Mensajes</h2>
+          <div class="dg-grid">
+            <dg-field class="dg-wide" label="Mensaje de bienvenida" [icon]="icons.text">
+              <textarea
+                dgControl
+                formControlName="mensaje"
+                maxlength="2000"
+                placeholder="Ej. Gracias por formar parte de nuestro equipo."
+              ></textarea>
+            </dg-field>
+            <dg-field class="dg-wide" label="Firma" icon="user"
+              ><input
+                dgControl
+                formControlName="firma"
+                maxlength="300"
+                placeholder="Ej. Dirección general"
+                autocomplete="off"
+            /></dg-field>
+          </div>
+        </section>
+        <div class="form-end">
+          <button type="submit" dgButton [busy]="saving()" (click)="retry()">
+            {{ saving() ? 'Guardando…' : 'Guardar identidad' }}
+          </button>
+        </div>
+      </form>
+      <aside class="panel brand-preview" aria-labelledby="brand-preview-title">
+        <h2 id="brand-preview-title">Vista previa orientativa</h2>
+        <article class="brand-card">
+          <header [style.background-color]="tint()" [style.color]="ink()">
+            @if (logo() && !brokenLogo()) {
+              <img [src]="logo()" alt="Logotipo de la empresa" (error)="brokenLogo.set(true)" />
+            }
+            <strong>{{ view().nombre || 'Nombre comercial' }}</strong>
+          </header>
+          <div>
+            <p>{{ view().mensaje || 'Aquí aparecerá el mensaje de bienvenida.' }}</p>
+            @if (view().firma) {
+              <strong>{{ view().firma }}</strong>
+            }
+            @if (view().contacto) {
+              <small>{{ view().contacto }}</small>
+            }
+          </div>
+        </article>
+        @if (brokenLogo()) {
+          <dg-alert tone="warning"
+            >No se pudo mostrar el logotipo. Comprueba que la dirección sea pública y termine en una
+            imagen.</dg-alert
+          >
+        }
+      </aside>
+    </div>
   }
 </section>

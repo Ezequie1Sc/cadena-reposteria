@@ -1,33 +1,56 @@
 import { Component, input, inject, signal, output, viewChild } from '@angular/core';
 import { AdministrationApi, Photo } from './administration-api';
 import { PhotoInput } from './photo-input';
+import { DgAlert } from '../../shared/ui/alert';
+import { DgButton } from '../../shared/ui/button';
 import { WriteState, digest } from './task-state';
 import { rememberPhoto } from './photo-receipt';
 import { DialogService } from '../../shared/services/dialog';
 @Component({
   selector: 'dg-product-photo',
-  imports: [PhotoInput],
-  template: ` <section class="photo-manager">
-    <h3>Fotografía del catálogo</h3>
-    @if (url()) {
-      <img [src]="url()" alt="Fotografía actual del producto" width="112" height="90" />
+  imports: [DgAlert, DgButton, PhotoInput],
+  template: `<section class="photo-manager" aria-label="Fotografía del catálogo">
+    <dg-photo [current]="url()" [disabled]="work.busy()" (changed)="file.set($event)" />
+    @if (work.busy()) {
+      <label class="photo-progress"
+        >Subiendo fotografía <progress max="100" [attr.value]="progress()"></progress
+      ></label>
     }
-    <dg-photo [disabled]="work.busy()" (changed)="file = $event" />
+    @if (work.error()) {
+      <dg-alert tone="negative">{{ work.error() }}</dg-alert>
+    }
     <div class="actions">
-      <button class="btn" [disabled]="!file || work.busy()" (click)="replace()">
+      <button type="button" dgButton [busy]="work.busy()" [disabled]="!file()" (click)="replace()">
         {{ work.busy() ? 'Procesando…' : 'Guardar fotografía' }}
       </button>
       @if (receipt()) {
-        <button class="btn" [disabled]="work.busy()" (click)="remove()">Retirar fotografía</button>
+        <button type="button" dgButton="secondary" [disabled]="work.busy()" (click)="remove()">
+          Retirar fotografía
+        </button>
+      } @else if (url()) {
+        <small>Puedes reemplazarla. Solo se retiran fotografías subidas en esta sesión.</small>
       }
     </div>
-    @if (work.busy()) {
-      <progress max="100" [attr.value]="progress()"></progress>
-    }
-    @if (work.error()) {
-      <p class="alert-error" role="alert">{{ work.error() }}</p>
-    }
   </section>`,
+  styles: `
+    .photo-manager {
+      display: grid;
+      gap: 12px;
+      margin: 16px 0 0;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+    }
+    small {
+      flex: 1 1 200px;
+      font: var(--dg-help);
+      color: var(--dg-subtle);
+    }
+  `,
 })
 export class ProductPhoto {
   readonly id = input.required<number>();
@@ -37,7 +60,7 @@ export class ProductPhoto {
   private picker = viewChild(PhotoInput);
   private api = inject(AdministrationApi);
   private dialog = inject(DialogService);
-  file: File | null = null;
+  readonly file = signal<File | null>(null);
   progress = signal<number | null>(null);
   receipt(): Photo | null {
     try {
@@ -52,8 +75,8 @@ export class ProductPhoto {
     }
   }
   replace() {
-    if (!this.file) return;
-    const f = this.file;
+    const f = this.file();
+    if (!f) return;
     return this.work.run(async () => {
       const key = await this.work.intent('fotografia', [
         this.id(),
@@ -69,7 +92,7 @@ export class ProductPhoto {
       rememberPhoto(r);
       this.updated.emit(r.url);
       this.work.success('Fotografía actualizada', 'El catálogo ya utiliza la imagen confirmada.');
-      this.file = null;
+      this.file.set(null);
       this.picker()?.clearPreview();
     });
   }
