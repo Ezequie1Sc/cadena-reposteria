@@ -107,6 +107,7 @@ async function edit(page) {
 const submit = (page) => page.locator('[dgActions] [type=submit]').click();
 async function find(page, text = 'Montejo 485') {
   await page.locator('.search input').fill(text);
+  await page.locator('.search input').press('Enter');
   await page.locator('.results li').first().waitFor();
 }
 const confirm = (page) => page.getByRole('button', { name: 'Confirmar ubicación' }).click();
@@ -125,7 +126,7 @@ const until = async (check, message) => {
     if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  assert.fail(message);
+  assert.fail(typeof message === 'function' ? message() : message);
 };
 
 describe('Formulario de sucursal', { concurrency: 4 }, () => {
@@ -254,7 +255,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     });
   });
 
-  test('Marcador fijo: teclado, arrastre, una sola consulta y aviso si falta confirmar', async (t) => {
+  test('Marcador fijo: mover no consulta, confirmar consulta una vez y aviso si falta confirmar', async (t) => {
     const { page, calls, geo } = await start(t, {
       places: () => [feature({ type: 'street', name: 'Calle 61' }, -89.6237, 20.9674)],
     });
@@ -263,12 +264,11 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     const before = await place();
     await page.locator('.canvas canvas').focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
-    await page.getByText('Calle 61, Mérida, Yucatán').waitFor();
-    assert.equal(geo.length, 1);
+    await page.getByText('¿Es aquí la sucursal?').waitFor();
     await drag(page, -60, 20);
-    await until(() => geo.length === 2, 'sin consulta');
     await page.waitForTimeout(800);
-    assert.equal(geo.length, 2);
+    // Mover el mapa no consulta al proveedor. Solo lo hace confirmar.
+    assert.equal(geo.length, 0);
     assert.deepEqual(await place(), before);
     // La ubicación elegida no se pierde en silencio al guardar.
     await submit(page);
@@ -283,6 +283,11 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     assert.equal(writes(calls).length, 0);
     await page.getByRole('button', { name: 'Descartar' }).click();
     await page.getByText('Ubicación guardada').waitFor();
+    await drag(page, 70, 20);
+    await confirm(page);
+    await until(() => geo.length === 1, 'sin consulta');
+    await page.waitForTimeout(400);
+    assert.equal(geo.length, 1);
   });
 
   test('Confirmar antes de recibir la dirección la completa al llegar', async (t) => {
@@ -316,7 +321,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     await page.keyboard.press('Enter');
     await page.getByText('¿Es aquí la sucursal?').waitFor();
     await drag(page, 70, 20);
-    await page.getByText('Buscando la dirección de este punto…').waitFor();
+    await page.getByText('Al confirmar completaremos la dirección.').waitFor();
     await confirm(page);
     await page.getByText('Completando la dirección…').waitFor();
     free();
@@ -471,7 +476,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
 
   test('Fallos del proveedor: límite, red, sin resultados y reintento', async (t) => {
     let mode = 'limit';
-    const { page } = await start(t, {
+    const { page, geo } = await start(t, {
       places: async (_, route) => {
         if (mode === 'limit') return route.fulfill({ status: 429, json: {} }).then(() => true);
         if (mode === 'down') return route.abort().then(() => true);
@@ -481,23 +486,237 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     await edit(page);
     const search = page.locator('.search input');
     await search.fill('Montejo');
+    await page.waitForTimeout(700);
+    assert.equal(geo.length, 0, 'Photon no se consulta mientras se escribe');
+    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
     await page.getByText(/demasiadas consultas/).waitFor();
     mode = 'down';
     await page.locator('.results').getByRole('button', { name: 'Reintentar' }).click();
     await page.getByText(/no respondió/).waitFor();
     mode = 'empty';
     await search.fill('zzzz');
+    await page.keyboard.press('Enter');
     await page.getByText(/Sin resultados\. Prueba/).waitFor();
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('.results').isVisible(), false);
+    await page.locator('.results').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('dialog.dg-modal[open]').count(), 1);
-    mode = 'down';
-    await page.locator('.canvas canvas').focus();
-    await page.keyboard.press('ArrowUp');
-    await page.getByText(/Escribe la dirección abajo/).waitFor();
+  });
+
+  test('Mi ubicación con el proveedor caído: conserva el punto, usa la calle y reintenta', async (t) => {
+    let mode = 'down';
+    const here = { latitude: 21.2, longitude: -89.65 };
+    const road = (name, lat) => ({
+      type: 'Feature',
+      properties: { name },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [-89.7, lat],
+          [-89.6, lat],
+        ],
+      },
+    });
+    const { page, calls, geo } = await start(t, {
+      context: { permissions: ['geolocation'], geolocation: { ...here, accuracy: 10 } },
+      tiles: (route) =>
+        route
+          .fulfill({
+            json: {
+              ...style,
+              sources: {
+                ...style.sources,
+                openmaptiles: {
+                  type: 'geojson',
+                  data: {
+                    type: 'FeatureCollection',
+                    features: [
+                      road('Calle 25', 21.202),
+                      road('Calle 27', 21.2013),
+                      road('Calle 27 Norte', 21.2009),
+                      road('Calle 23', 21.2001),
+                    ],
+                  },
+                },
+              },
+              layers: [
+                ...style.layers,
+                { id: 'road', type: 'line', source: 'openmaptiles', paint: {} },
+              ],
+            },
+          })
+          .then(() => true),
+      places: async (_, route) => {
+        // Así se ve en el navegador un rechazo del proveedor: 403 sin cabeceras CORS o sin conexión.
+        if (mode === 'down') return route.abort('timedout').then(() => true);
+        return [
+          feature(
+            {
+              type: 'house',
+              street: 'Calle 23',
+              housenumber: '101',
+              city: 'Progreso',
+              postcode: '97320',
+            },
+            here.longitude,
+            here.latitude,
+          ),
+        ];
+      },
+    });
+    await create(page);
+    await field(page, 'nombre').fill('Progreso');
+    await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
     await confirm(page);
+    await page.getByText(/no respondió/).waitFor();
+    await page.getByText(/Tomamos la calle del mapa/).waitFor();
     await page.getByText('Ubicación confirmada').waitFor();
-    assert.equal(await value(page, 'direccion'), savedBranch.direccion);
+    assert.equal(await value(page, 'direccion'), 'Calle 23');
+    assert.equal(await value(page, 'ciudad'), '');
+    assert.equal(geo.length, 1);
+    // En una esquina no se adivina la calle.
+    await page.getByRole('button', { name: 'Quitar' }).click();
+    await page.context().setGeolocation({ latitude: 21.2011, longitude: -89.65, accuracy: 10 });
+    await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
+    await confirm(page);
+    await page.getByText(/Tu ubicación se conserva/).waitFor();
+    assert.equal(await value(page, 'direccion'), '');
+    await page.context().setGeolocation({ ...here, accuracy: 10 });
+    await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
+    await confirm(page);
+    await page.getByText(/Tomamos la calle del mapa/).waitFor();
+    await field(page, 'codigo_postal').fill('97321');
+    mode = 'up';
+    await page.locator('.notes').getByRole('button', { name: 'Reintentar' }).click();
+    await state(page, 'ciudad', 'valid');
+    assert.equal(await value(page, 'direccion'), 'Calle 23 101');
+    assert.equal(await value(page, 'codigo_postal'), '97321', 'lo escrito se conserva');
+    await submit(page);
+    await page.locator('dialog.dg-modal').waitFor({ state: 'detached' });
+    const [{ body }] = writes(calls);
+    assert.equal(body.latitud, '21.2000000');
+    assert.equal(body.longitud, '-89.6500000');
+  });
+
+  test('Teléfono: México por defecto, límite, pegado, formato y E.164', async (t) => {
+    const { page, calls } = await start(t);
+    await create(page);
+    const phone = field(page, 'telefono');
+    const issue = (text) => page.locator('dg-field:has([dgPhone])').getByText(text).waitFor();
+    const paste = (text) =>
+      phone.evaluate((e, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text', text);
+        const event = new ClipboardEvent('paste', {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        });
+        e.focus();
+        if (e.dispatchEvent(event)) document.execCommand('insertText', false, text);
+      }, text);
+    const country = page.locator('dg-phone-country .toggle');
+    assert.equal(await country.getAttribute('aria-label'), 'País: México, +52');
+    assert.ok(
+      await country.locator('img').evaluate((e) => e.decode().then(() => e.naturalWidth > 0)),
+    );
+    await issue('México: 10 dígitos.');
+    await phone.pressSequentially('9991234');
+    await issue('Faltan 3 dígitos. Un teléfono de México tiene 10 dígitos.');
+    await phone.pressSequentially('567899');
+    assert.equal(await phone.inputValue(), '999 123 4567');
+    await state(page, 'telefono', 'valid');
+    // Un dígito de más en medio no desplaza a los demás.
+    await page.keyboard.press('Home');
+    await page.keyboard.press('5');
+    assert.equal(await phone.inputValue(), '999 123 4567');
+    // Borrar sobre el espacio borra el dígito anterior.
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Backspace');
+    assert.equal(await phone.inputValue(), '991 234 567');
+    for (const text of [
+      '999 123 4567',
+      '+52 999 123 4567',
+      '0052 9991234567',
+      '+52 1 999 123 4567',
+      '52 999 123 4567',
+      '044 999 123 4567',
+    ]) {
+      await phone.fill('');
+      await paste(text);
+      assert.equal(await phone.inputValue(), '999 123 4567', text);
+      await state(page, 'telefono', 'valid');
+    }
+    // Un pegado con dígitos de más se rechaza entero: recortarlo daría otro número.
+    await paste('9991234567890');
+    await issue('El número tiene 13 dígitos y en México son 10. Revísalo.');
+    assert.equal(await phone.inputValue(), '999 123 4567');
+    // Número internacional pegado: cambia el país.
+    await paste('+1 (416) 555-0123');
+    await page.getByRole('button', { name: 'País: Canadá, +1' }).waitFor();
+    await paste('+34 612 34 56 78');
+    await page.getByRole('button', { name: 'País: España, +34' }).waitFor();
+    for (const [key, text] of Object.entries({
+      nombre: 'Norte',
+      direccion: 'Calle 1',
+      ciudad: 'Mérida',
+      estado: 'Yucatán',
+    }))
+      await field(page, key).fill(text);
+    await submit(page);
+    await page.locator('dialog.dg-modal').waitFor({ state: 'detached' });
+    assert.equal(writes(calls)[0].body.telefono, '+34612345678');
+  });
+
+  test('Teléfono: buscador de países, teclado y número imposible', async (t) => {
+    const { page, calls } = await start(t);
+    await create(page);
+    const country = page.locator('dg-phone-country .toggle');
+    const list = page.getByRole('listbox', { name: 'Países' });
+    const query = page.getByLabel('Buscar país o prefijo');
+    await country.click();
+    assert.match(await list.getByRole('option').first().innerText(), /México/);
+    await query.fill('peru');
+    await until(async () => (await list.getByRole('option').count()) === 1, 'un solo país');
+    assert.match(await list.getByRole('option').innerText(), /Perú/);
+    await query.fill('+502');
+    await list.getByText('Guatemala').waitFor();
+    assert.equal(await list.getByRole('option').count(), 1);
+    await query.fill('zzz');
+    await page.getByText('Ningún país coincide').waitFor();
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('dialog.dg-modal[open]').count(), 1);
+    await country.click();
+    await query.fill('estados unidos');
+    await page.keyboard.press('Enter');
+    await page.locator('[dgPhone]:focus').waitFor();
+    await page.keyboard.type('0123456789');
+    await page.getByText(/Este número no existe en Estados Unidos/).waitFor();
+    await submit(page);
+    assert.equal(writes(calls).length, 0);
+  });
+
+  test('Teléfono guardado: se reconoce sin cambiarlo y uno antiguo no bloquea', async (t) => {
+    for (const [saved, shown] of [
+      ['9991234567', '999 123 4567'],
+      ['+13055550123', '(305) 555-0123'],
+      ['999 123 ext. 4', '999 123 ext. 4'],
+    ]) {
+      const { page, calls } = await start(t, {
+        api: ({ method, path }) =>
+          method === 'GET' && path === '/sucursales/1'
+            ? { json: { ...savedBranch, telefono: saved } }
+            : undefined,
+      });
+      await edit(page);
+      assert.equal(await value(page, 'telefono'), shown);
+      await field(page, 'telefono').focus();
+      await field(page, 'nombre').fill('Otra');
+      await submit(page);
+      await page.locator('app-confirm-dialog .btn-primary').click();
+      await page.locator('dialog.dg-modal').waitFor({ state: 'detached' });
+      assert.deepEqual(writes(calls)[0].body, { nombre: 'Otra' });
+    }
   });
 
   test('Mapa caído: se registra con la dirección escrita y el mapa se recupera', async (t) => {
@@ -642,13 +861,13 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     };
     await field(page, 'nombre').fill('Norte');
     await save();
-    await page.getByText('Usa como máximo 20 caracteres.').waitFor();
+    await page.getByText('El servidor no admite este teléfono. Revísalo.').waitFor();
     await state(page, 'ciudad', 'invalid');
     await until(
       () => field(page, 'telefono').evaluate((e) => e === document.activeElement),
       'foco',
     );
-    await field(page, 'telefono').fill('999');
+    await field(page, 'telefono').fill('9991112222');
     await field(page, 'ciudad').fill('Mérida');
     await save();
     await page.locator('[data-location-error]:focus').waitFor();
@@ -658,7 +877,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     await until(async () => !(await page.locator('[data-location-error]').count()), 'persistente');
     await save();
     await page.locator('.branch-notice:focus').waitFor();
-    assert.equal(await value(page, 'telefono'), '999');
+    assert.equal(await value(page, 'telefono'), '999 111 2222');
   });
 
   test('Carga con skeleton sincronizado, error y reintento', async (t) => {
@@ -750,6 +969,8 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
       const { page } = await start(t, { theme });
       await create(page);
       await submit(page);
+      // El formulario lleva el foco al primer error antes de seguir.
+      await page.locator('[formcontrolname=nombre]:focus').waitFor();
       await find(page);
       await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' });
       const audit = async (name) => {
@@ -764,27 +985,37 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
       };
       await audit('búsqueda');
       await page.locator('.results li').first().click();
+      await page.locator('dg-phone-country .toggle').click();
+      await page.getByRole('listbox', { name: 'Países' }).waitFor();
+      await page.waitForTimeout(250);
+      await audit('países');
+      await page.keyboard.press('Escape');
       await page.getByText('¿Es aquí la sucursal?').waitFor();
       await audit('confirmar');
       await confirm(page);
       await audit('ubicación');
       for (const width of [320, 390, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 780 });
-        const fit = await page.locator('dialog.dg-modal').evaluate((d) => {
-          const body = d.querySelector('.dg-body'),
-            foot = d.querySelector('footer').getBoundingClientRect();
-          body.scrollTop = 9999;
-          const inside = [...d.querySelectorAll('.dg-field, .map, .status, .locate')].every(
-            (e) => e.getBoundingClientRect().right <= d.getBoundingClientRect().right,
-          );
-          return [
-            body.scrollWidth <= body.clientWidth,
-            foot.bottom <= innerHeight,
-            inside,
-            d.querySelector('header').getBoundingClientRect().top >= 0,
-          ];
-        });
-        assert.deepEqual(fit, [true, true, true, true], theme + width);
+        const measure = () =>
+          page.locator('dialog.dg-modal').evaluate((d) => {
+            const body = d.querySelector('.dg-body'),
+              foot = d.querySelector('footer').getBoundingClientRect();
+            body.scrollTop = 9999;
+            const inside = [...d.querySelectorAll('.dg-field, .map, .status, .locate')].every(
+              (e) => e.getBoundingClientRect().right <= d.getBoundingClientRect().right,
+            );
+            return [
+              body.scrollWidth <= body.clientWidth,
+              foot.bottom <= innerHeight,
+              inside,
+              d.querySelector('header').getBoundingClientRect().top >= 0,
+            ];
+          });
+        let fit;
+        await until(
+          async () => (fit = await measure()).every(Boolean),
+          () => theme + width + ': ' + fit,
+        );
       }
     });
 });
