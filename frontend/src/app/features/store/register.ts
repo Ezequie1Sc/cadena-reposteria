@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, ElementRef, ViewEncapsulation, computed, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import {
@@ -39,7 +39,14 @@ import {
 import { printTicketHtml } from '../commerce/print-ticket';
 import { Item, Named, Shift, StorePage } from './common';
 import { AnimatedNumber } from '../../shared/charts/animated-number';
+import { posIcons } from '../../shared/components/icon/pos-icons';
+import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
+import { NavIcon } from '../../shared/components/icon/icon';
+import { DgAlert } from '../../shared/ui/alert';
 import { DgBadge } from '../../shared/ui/badge';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgPagination } from '../../shared/ui/pagination';
 import { PosStepperComponent } from '../../shared/ui/pos-stepper';
 
 interface Basket {
@@ -100,14 +107,75 @@ interface Held {
     FormsModule,
     RouterLink,
     AnimatedNumber,
+    NavIcon,
+    EmptyState,
+    Skeleton,
+    DgAlert,
     DgBadge,
+    DgButton,
+    DgControl,
+    DgField,
+    DgPagination,
     PosStepperComponent,
   ],
   templateUrl: './register.html',
-  styleUrl: './register.css',
+  styleUrls: ['../../../styles/design-system.css', './register.css'],
+  encapsulation: ViewEncapsulation.None,
 })
 export class RegisterPage extends StorePage {
   readonly denominations = CASH_DENOMINATIONS;
+
+  // ========================================
+  // PRESENTACIÓN
+  // ========================================
+
+  readonly icons = posIcons;
+  readonly referenceIssues = {
+    required: 'Escribe la referencia del pago.',
+    pattern: 'La referencia debe tener al menos 3 caracteres.',
+  };
+  /** Ya terminó la primera consulta de turno, categorías y métodos. */
+  readonly ready = signal(false);
+  private readonly cartTitle = viewChild<ElementRef<HTMLElement>>('cart');
+
+  /** Vista visible. Conserva la prioridad de cada situación del cobro. */
+  readonly stage = computed(() =>
+    this.rejected()
+      ? 'rejected'
+      : this.confirmed()
+        ? 'confirmed'
+        : this.ticket()
+          ? 'ticket'
+          : this.pending()
+            ? 'pending'
+            : this.saving()
+              ? 'saving'
+              : this.paying()
+                ? 'payment'
+                : 'sale',
+  );
+
+  goToCart() {
+    const title = this.cartTitle()?.nativeElement;
+    title?.closest('aside')?.scrollIntoView({ block: 'start' });
+    title?.focus({ preventScroll: true });
+  }
+
+  methodIcon(code: string) {
+    return code === 'EFECTIVO' ? posIcons.cash : code === 'SPEI' ? posIcons.transfer : 'payment';
+  }
+
+  /** Explica qué falta para habilitar el cobro. */
+  chargeHint(): string {
+    if (this.busy() || this.valid()) return '';
+    if (!this.shift()) return 'Abre un turno de caja para cobrar.';
+    if (this.method === 'EFECTIVO') {
+      if (!this.tenderSummary().valid) return 'Corrige el efectivo recibido.';
+      return 'Falta efectivo por ' + this.currency(this.missingAmount()) + '.';
+    }
+    if (this.reference.trim().length < 3) return 'Falta la referencia del pago.';
+    return this.verified ? '' : 'Confirma que recibiste el pago.';
+  }
 
   // ========================================
   // ESTADO DEL CATÁLOGO Y CAJA
@@ -383,7 +451,7 @@ export class RegisterPage extends StorePage {
     } catch {
       this.blocked.set(true);
     }
-    void this.reload();
+    void this.reload().finally(() => this.ready.set(true));
   }
 
   async reload() {
@@ -751,6 +819,8 @@ export class RegisterPage extends StorePage {
         async () => {
           await this.api.remove(this.cartPath + '/' + cart.id);
         },
+        'Descartar venta',
+        true,
       );
       if (confirmed) {
         await this.loadHeld();

@@ -104,8 +104,8 @@ test('el POS no usa mascotas cupcake y conserva los controles profesionales de e
 test('Importe exacto solo ajusta efectivo y Confirmar cobro inicia el envío', async () => {
   const html = await readFile(new URL('../../../store/register.html', import.meta.url), 'utf8');
   const source = await readFile(new URL('../../../store/register.ts', import.meta.url), 'utf8');
-  const exact = html.match(/<button\b[^>]*class="exact-btn"[^>]*>[\s\S]*?<\/button>/)?.[0];
-  const confirm = html.match(/<button\b[^>]*class="btn checkout confirm-charge"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  const exact = html.match(/<button\b[^>]*class="pos-exact"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  const confirm = html.match(/<button\b[^>]*class="pos-main pos-charge"[^>]*>[\s\S]*?<\/button>/)?.[0];
 
   assert.ok(exact, 'el control de importe exacto existe');
   assert.match(exact, /\(click\)="applyExactCash\(\)"/);
@@ -115,6 +115,6 @@ test('Importe exacto solo ajusta efectivo y Confirmar cobro inicia el envío', a
   assert.ok(confirm, 'el botón de confirmar cobro existe');
   assert.match(confirm, /type="submit"/);
   assert.match(confirm, /Confirmar cobro/);
-  assert.match(html, /<form class="checkout-stage" \(ngSubmit\)="charge\(\)">/);
+  assert.match(html, /<form class="pos-payment" \(ngSubmit\)="charge\(\)">/);
   assert.match(html, /\+\$\{\{ amount \}\}/);
 });
