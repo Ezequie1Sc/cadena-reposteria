@@ -1,13 +1,20 @@
 import { ActivatedRoute } from '@angular/router';
 import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ViewEncapsulation, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth';
 import { errorMessage } from '../../core/http/api';
 import { InventoryApi } from './inventory-api';
 import { InventoryEditor } from './inventory-editor';
 import { MovementHistory } from './movement-history';
+import { DgAlert } from '../../shared/ui/alert';
+import { DgBadge } from '../../shared/ui/badge';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgPagination } from '../../shared/ui/pagination';
+import { NavIcon } from '../../shared/components/icon/icon';
+import { badge } from './inventory-view';
 import {
   Inventory,
   NamedRecord,
@@ -16,15 +23,34 @@ import {
   actionLabels,
   isLowStock,
   mayOperate,
-  stockLabel,
 } from './inventory.models';
 
 @Component({
   standalone: true,
   selector: 'app-inventory',
-  imports: [EmptyState, Skeleton, DatePipe, FormsModule, InventoryEditor, MovementHistory],
+  imports: [
+    EmptyState,
+    Skeleton,
+    NavIcon,
+    DatePipe,
+    FormsModule,
+    InventoryEditor,
+    MovementHistory,
+    DgAlert,
+    DgBadge,
+    DgButton,
+    DgControl,
+    DgField,
+    DgPagination,
+  ],
   templateUrl: './inventory.html',
-  styleUrl: './inventory.css',
+  // La biblioteca visual se carga con este módulo diferido y no pesa en el arranque.
+  styleUrls: [
+    '../../../styles/design-system.css',
+    '../admin/catalog/catalog.css',
+    './inventory.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class InventoryPage {
   readonly auth = inject(AuthService);
@@ -56,7 +82,7 @@ export class InventoryPage {
   readonly detailError = signal('');
   readonly revision = signal(0);
   readonly action = signal<Operation | null>(null);
-  readonly label = stockLabel;
+  readonly badge = badge;
   readonly labels = actionLabels;
   private listRequest = 0;
   private detailRequest = 0;
@@ -78,6 +104,13 @@ export class InventoryPage {
     });
   });
   readonly visible = computed(() => this.filtered());
+  readonly range = computed(() => {
+    const first = this.page() * this.pageSize;
+    return `${first + 1}–${Math.min(first + this.pageSize, this.total())} de ${this.total()}`;
+  });
+  readonly narrowed = computed(
+    () => !!this.search().trim() || this.low() || (this.auth.isAdmin() && !!this.branch()),
+  );
   readonly pageCount = computed(() => Math.ceil(this.total() / this.pageSize));
   readonly actions = computed(() => {
     const actor = this.auth.user();
@@ -91,6 +124,19 @@ export class InventoryPage {
       : ['minimo'];
     return options.filter((action) => mayOperate(action, actor.rol_id, actor.sucursal_id, item));
   });
+
+  productName(row: Inventory) {
+    return this.products().get(row.producto_id)?.nombre || 'Producto #' + row.producto_id;
+  }
+  branchName(row: Inventory) {
+    return this.branches().get(row.sucursal_id)?.nombre || 'Sucursal #' + row.sucursal_id;
+  }
+  clearFilters() {
+    this.search.set('');
+    this.low.set(false);
+    if (this.auth.isAdmin()) this.branch.set(null);
+    this.paginate(0);
+  }
 
   ngOnInit() {
     void this.load();
@@ -159,8 +205,10 @@ export class InventoryPage {
     await this.load();
   }
 
-  cancelEdit() {
+  cancelEdit(attempted: boolean) {
     this.action.set(null);
+    // Sin envíos no hay nada que volver a consultar.
+    if (!attempted) return;
     if (this.detailId()) void this.open(this.detailId()!);
     void this.load();
   }

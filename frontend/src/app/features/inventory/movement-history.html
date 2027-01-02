@@ -1,44 +1,56 @@
-<section class="inv-panel" aria-labelledby="movement-title">
-  <div class="inv-section-heading"><h2 id="movement-title">Historial de movimientos</h2></div>
-  @if (loading()) {
-    <dg-skeleton shape="table" />
-  } @else if (error()) {
-    <div class="inv-message bad" role="alert">
-      {{ error() }} <button class="inv-button" (click)="retry.set(retry() + 1)">Reintentar</button>
-    </div>
+<section class="panel list-panel" aria-labelledby="movement-title">
+  <h2 id="movement-title" class="inv-subtitle">Historial de movimientos</h2>
+  @if (loading() || error()) {
+    <dg-skeleton
+      shape="table"
+      [rows]="visible().length || 4"
+      label="Cargando movimientos"
+      [state]="error() ? 'error' : 'loading'"
+      [errorMessage]="error()"
+      [height]="error() ? '220px' : null"
+      [retryable]="true"
+      (retry)="retry.set(retry() + 1)"
+    />
   } @else if (visible().length) {
-    <div class="inv-table" tabindex="0" aria-label="Historial de movimientos">
-      <table>
-        <thead>
-          <tr>
-            <th>Movimiento</th>
-            <th>Fecha</th>
-            <th>Unidades</th>
-            <th>Saldo anterior</th>
-            <th>Saldo posterior</th>
-            <th>Motivo</th>
-            <th>Referencia</th>
-            <th>Responsable</th>
+    <div class="table-wrap list-table">
+      <table role="table">
+        <caption class="list-caption">
+          Historial de movimientos
+        </caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Movimiento</th>
+            <th scope="col" role="columnheader">Unidades</th>
+            <th scope="col" role="columnheader">Saldo</th>
+            <th scope="col" role="columnheader">Motivo</th>
+            <th scope="col" role="columnheader">Referencia</th>
+            <th scope="col" role="columnheader">Responsable</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           @for (m of visible(); track m.id) {
-            <tr>
-              <td>
-                <strong>{{ label(m) }}</strong>
+            <tr role="row">
+              <td role="cell">
+                <span class="inv-name">
+                  <strong>{{ label(m) }}</strong>
+                  <small>{{ m.created_at | date: 'dd/MM/yyyy HH:mm' }}</small>
+                </span>
               </td>
-              <td>{{ m.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
-              <td>{{ m.cantidad }}</td>
-              <td>{{ m.cantidad_anterior ?? '—' }}</td>
-              <td>{{ m.cantidad_nueva ?? '—' }}</td>
-              <td>{{ m.motivo || 'Sin motivo registrado' }}</td>
-              <td>
-                {{ m.referencia_tipo || '—' }}
-                @if (m.referencia_id) {
-                  #{{ m.referencia_id }}
-                }
+              <td role="cell" data-label="Unidades">
+                <span class="inv-number">{{ m.cantidad }}</span>
               </td>
-              <td>{{ m.usuario_id ? 'Usuario #' + m.usuario_id : '—' }}</td>
+              <td role="cell" data-label="Saldo">
+                <span class="inv-number inv-change"
+                  ><span class="inv-sr">Anterior </span>{{ m.cantidad_anterior ?? '—' }}
+                  <span aria-hidden="true">→</span><span class="inv-sr">, posterior </span>
+                  <strong>{{ m.cantidad_nueva ?? '—' }}</strong></span
+                >
+              </td>
+              <td role="cell" data-label="Motivo">{{ m.motivo || 'Sin motivo registrado' }}</td>
+              <td role="cell" data-label="Referencia">{{ reference(m) }}</td>
+              <td role="cell" data-label="Responsable">
+                {{ m.usuario_id ? 'Usuario #' + m.usuario_id : '—' }}
+              </td>
             </tr>
           }
         </tbody>
@@ -52,18 +64,12 @@
     />
   }
   @if (!loading() && !error() && (page() || rows().length > pageSize)) {
-    <nav class="inv-pager" aria-label="Páginas de movimientos">
-      <button class="inv-button" [disabled]="page() === 0" (click)="page.set(page() - 1)">
-        Anterior
-      </button>
-      <span>Página {{ page() + 1 }}</span
-      ><button
-        class="inv-button"
-        [disabled]="rows().length <= pageSize"
-        (click)="page.set(page() + 1)"
-      >
-        Siguiente
-      </button>
-    </nav>
+    <dg-pagination
+      [hasPrev]="page() > 0"
+      [hasNext]="rows().length > pageSize"
+      [summary]="'Página ' + (page() + 1)"
+      (prev)="page.set(page() - 1)"
+      (next)="page.set(page() + 1)"
+    />
   }
 </section>

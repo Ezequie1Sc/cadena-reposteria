@@ -1,130 +1,202 @@
-<section class="inv-panel editor" aria-labelledby="inv-edit-title">
-  <div class="inv-section-heading">
-    <div>
-      <h2 id="inv-edit-title">{{ labels[action()] }}</h2>
-      @if (item()) {
-        <p>{{ itemName() }} · {{ item()?.cantidad }} unidades disponibles</p>
-      }
-    </div>
-    <button class="inv-button" type="button" [disabled]="busy()" (click)="close.emit()">
-      Cerrar
-    </button>
-  </div>
-  <form (ngSubmit)="submit()" novalidate>
-    <fieldset [disabled]="busy() || uncertain()">
+<dg-modal
+  size="md"
+  [heading]="labels[action()]"
+  [description]="itemName() || view().summary"
+  icon="stock"
+  [busy]="busy()"
+  (closed)="finish()"
+>
+  <form
+    id="inventory-form"
+    class="catalog-view"
+    [formGroup]="form"
+    [dgForm]="submit"
+    (failed)="fail($event)"
+    novalidate
+  >
+    @if (uncertain() || error()) {
+      <div class="catalog-notice" tabindex="-1">
+        @if (uncertain()) {
+          <dg-alert tone="warning" title="No se pudo comprobar el resultado"
+            >Es posible que el cambio se haya guardado. Cierra este formulario y revisa el
+            inventario antes de repetir la operación.</dg-alert
+          >
+        } @else {
+          <dg-alert tone="negative">{{ error() }}</dg-alert>
+        }
+      </div>
+    }
+    @if (item()) {
+      <p class="inv-lead">{{ view().summary }}</p>
+      <dl class="inv-balance">
+        @for (cell of balance(); track cell.label) {
+          <div [class.low]="$any(cell).low">
+            <dt>{{ cell.label }}</dt>
+            <dd>{{ cell.value }}</dd>
+          </div>
+        }
+      </dl>
+    }
+    <div class="dg-grid">
       @if (action() === 'alta') {
-        <div class="flow">
-          <label
-            >Buscar en el catálogo<input
-              name="catalogSearch"
-              [(ngModel)]="searchName"
-              maxlength="100" /></label
-          ><button
-            type="button"
-            class="inv-button"
-            [disabled]="searching()"
-            (click)="findProducts()"
-          >
-            Buscar productos
-          </button>
-        </div>
-        <label
-          >Sucursal<select
-            name="branch"
-            [ngModel]="branch()"
-            (ngModelChange)="branch.set($event); product.set(null)"
-          >
+        <dg-field class="dg-wide" label="Sucursal" icon="store" [messages]="messages.branch"
+          ><select dgControl [formControlName]="branchKey()">
             <option [ngValue]="null">Seleccionar sucursal</option>
             @for (b of branches(); track b.id) {
               @if (b.activo) {
                 <option [ngValue]="b.id">{{ b.nombre }}</option>
               }
             }
-          </select></label
+          </select></dg-field
         >
-        <label
-          >Producto<select
-            name="product"
-            [disabled]="!branch()"
-            [ngModel]="product()"
-            (ngModelChange)="product.set($event)"
-          >
-            <option [ngValue]="null">Seleccionar producto</option>
-            @for (p of availableProducts(); track p.id) {
-              <option [ngValue]="p.id">{{ p.nombre }} · {{ p.sku }}</option>
+        <div class="dg-wide inv-picker" (focusout)="leaveProduct($event)">
+          <dg-field
+            label="Producto"
+            icon="search"
+            [hint]="
+              !branch()
+                ? 'Selecciona primero la sucursal.'
+                : chosen()
+                  ? 'SKU ' + chosen()!.sku
+                  : 'Solo aparecen productos sin inventario en esta sucursal.'
+            "
+            [messages]="messages.product"
+            ><input
+              #search
+              dgControl
+              formControlName="producto_id"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="inv-products"
+              [attr.aria-expanded]="listOpen()"
+              [attr.aria-activedescendant]="
+                listOpen() && !searching() && availableProducts().length
+                  ? 'inv-product-' + active()
+                  : null
+              "
+              autocomplete="off"
+              maxlength="100"
+              placeholder="Escribe el nombre o SKU"
+              (input)="typeProduct(search.value)"
+              (click)="listOpen.set(!chosen())"
+              (focus)="listOpen.set(!chosen() && !!branch())"
+              (keydown)="productKey($event)"
+            />
+            @if (chosen()) {
+              <button
+                type="button"
+                class="dg-reveal"
+                aria-label="Cambiar producto"
+                (click)="changeProduct(search)"
+              >
+                <dg-icon name="close" [size]="17" />
+              </button>
             }
-          </select></label
-        >
-        @if (branch() && !availableProducts().length) {
-          <p class="field-note">No quedan productos activos por asignar a esta sucursal.</p>
-        }
+          </dg-field>
+          <div class="inv-results" [hidden]="!listOpen() || !branch()">
+            <ul id="inv-products" role="listbox" aria-label="Productos disponibles">
+              @if (!searching() && !searchError()) {
+                @for (p of availableProducts(); track p.id) {
+                  <li
+                    role="option"
+                    [id]="'inv-product-' + $index"
+                    [attr.aria-selected]="active() === $index"
+                    (mousedown)="$event.preventDefault()"
+                    (mousemove)="active.set($index)"
+                    (click)="pickProduct(p)"
+                  >
+                    <dg-icon name="cake" [size]="18" />
+                    <span
+                      >{{ p.nombre }}<small>{{ p.sku }}</small></span
+                    >
+                  </li>
+                }
+              }
+            </ul>
+            <div role="status">
+              @if (searching()) {
+                <p>Buscando productos…</p>
+              } @else if (!searchError() && !availableProducts().length) {
+                <p>
+                  {{
+                    matches()
+                      ? 'No hay productos disponibles con esa búsqueda. Prueba con otro nombre o SKU.'
+                      : 'No quedan productos activos por asignar a esta sucursal.'
+                  }}
+                </p>
+              }
+            </div>
+            @if (searchError()) {
+              <p role="alert">{{ searchError() }}</p>
+              <button type="button" dgButton="secondary" (click)="findProducts(); search.focus()">
+                Reintentar búsqueda
+              </button>
+            }
+          </div>
+        </div>
       }
       @if (action() === 'traspasos') {
-        <label
-          >Sucursal de destino<select
-            name="destination"
-            [ngModel]="branch()"
-            (ngModelChange)="branch.set($event)"
-          >
+        <dg-field
+          class="dg-wide"
+          label="Sucursal de destino"
+          icon="store"
+          [hint]="
+            destinations().length
+              ? 'Debe tener inventario de este producto.'
+              : 'No hay otra sucursal activa.'
+          "
+          [messages]="messages.branch"
+          ><select dgControl [formControlName]="branchKey()">
             <option [ngValue]="null">Seleccionar destino</option>
             @for (b of destinations(); track b.id) {
               <option [ngValue]="b.id">{{ b.nombre }}</option>
             }
-          </select></label
+          </select></dg-field
         >
-        @if (!destinations().length) {
-          <p class="field-note">
-            Crea primero un inventario para este producto en otra sucursal activa.
-          </p>
-        }
       }
-      <label
-        >{{
-          action() === 'alta' || action() === 'minimo'
-            ? 'Stock mínimo'
-            : action() === 'ajustes'
-              ? 'Existencia final'
-              : 'Cantidad'
-        }}
-        <input
-          name="amount"
+      <dg-field
+        class="dg-wide"
+        [label]="view().label"
+        icon="stock"
+        [hint]="view().hint"
+        [messages]="messages.amount"
+        ><input
+          dgControl
+          [formControlName]="view().amount"
           type="number"
           inputmode="numeric"
-          [min]="
-            action() === 'entradas' || action() === 'salidas' || action() === 'traspasos' ? 1 : 0
-          "
+          [attr.min]="view().amount === 'cantidad' ? 1 : 0"
           step="1"
-          [ngModel]="amount()"
-          (ngModelChange)="amount.set($event)"
+          autocomplete="off"
           required
-        />
-      </label>
+      /></dg-field>
       @if (action() !== 'alta' && action() !== 'minimo') {
-        <label class="wide"
-          >Motivo {{ action() === 'ajustes' ? '(obligatorio)' : '(opcional)' }}
+        <dg-field
+          class="dg-wide"
+          label="Motivo"
+          [icon]="textIcon"
+          [mark]="action() === 'ajustes' ? 'required' : 'optional'"
+          [messages]="messages.reason"
+        >
           <textarea
-            name="reason"
+            dgControl
+            formControlName="motivo"
             rows="2"
             maxlength="255"
-            [ngModel]="reason()"
-            (ngModelChange)="reason.set($event)"
+            [placeholder]="view().reason ?? ''"
           ></textarea>
-        </label>
+        </dg-field>
       }
-    </fieldset>
-    @if (error()) {
-      <p class="inv-message bad" role="alert">{{ error() }}</p>
-    }
-    @if (uncertain()) {
-      <p class="inv-message bad" role="alert">
-        No se pudo verificar el resultado. Cierra este formulario, actualiza el inventario y revisa
-        sus movimientos antes de repetir la operación.
-      </p>
-    }
-    <div class="edit-footer">
-      <button class="inv-button primary" type="submit" [disabled]="busy() || uncertain()">
-        Revisar operación
-      </button>
     </div>
   </form>
-</section>
+  <div dgActions>
+    <button type="button" dgButton="secondary" [disabled]="busy()" (click)="cancel()">
+      {{ uncertain() ? 'Cerrar' : 'Cancelar' }}
+    </button>
+    @if (!uncertain()) {
+      <button type="submit" form="inventory-form" dgButton [busy]="busy()" (click)="retry()">
+        {{ view().review }}
+      </button>
+    }
+  </div>
+</dg-modal>
