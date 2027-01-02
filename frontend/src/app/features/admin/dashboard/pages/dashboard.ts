@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ViewEncapsulation,
   computed,
   effect,
   inject,
@@ -12,8 +13,9 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Entry } from '../../../commerce/models';
 import { NavIcon } from '../../../../shared/components/icon/icon';
-import { Skeleton } from '../../../../shared/components/feedback/feedback';
+import { EmptyState, Skeleton } from '../../../../shared/components/feedback/feedback';
 import { DgBadge } from '../../../../shared/ui/badge';
+import { DgControl, DgField } from '../../../../shared/ui/forms/field';
 import { AnimatedNumber } from '../../../../shared/charts/animated-number';
 import { SparklineChart } from '../../../../shared/charts/sparkline';
 import { AreaLineChart, type AreaPoint } from '../../../../shared/charts/area-line-chart';
@@ -28,6 +30,7 @@ import {
   SalesGroup,
   currentDay,
   formatMoney,
+  readable,
   shiftDay,
   startOfDay,
   zone,
@@ -38,8 +41,11 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     NavIcon,
+    EmptyState,
     Skeleton,
     DgBadge,
+    DgControl,
+    DgField,
     AnimatedNumber,
     SparklineChart,
     AreaLineChart,
@@ -49,7 +55,12 @@ import {
     RouterLink,
   ],
   templateUrl: './dashboard.html',
-  styleUrl: './dashboard.css',
+  styleUrls: [
+    '../../../../../styles/design-system.css',
+    '../../catalog/catalog.css',
+    './dashboard.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class DashboardPage {
   readonly auth = inject(AuthService);
@@ -75,6 +86,8 @@ export class DashboardPage {
   readonly error = signal('');
   readonly retry = signal(0);
   readonly money = formatMoney;
+  readonly readable = readable;
+  readonly recentBusy = signal(true);
   readonly periodOptions = [7, 30, 90] as const;
 
   readonly dateText = new Intl.DateTimeFormat('es-MX', {
@@ -137,7 +150,7 @@ export class DashboardPage {
     return Object.entries(this.channels())
       .filter(([, row]) => Number(row.neto) > 0)
       .map(([label, row]) => ({
-        label,
+        label: readable(label),
         value: Number(row.neto),
         formatted: formatMoney(row.neto),
       }));
@@ -170,6 +183,9 @@ export class DashboardPage {
     });
   }
 
+  branchName(id?: number | null): string {
+    return this.branches().find((b) => b.id === id)?.nombre ?? (id ? '#' + id : '—');
+  }
   numeric(value: string | number | null | undefined): number {
     return Number(value) || 0;
   }
@@ -270,6 +286,7 @@ export class DashboardPage {
       });
     this.recent.set([]);
     this.recentError.set('');
+    this.recentBusy.set(true);
     void this.api
       .get<{ ventas: Entry[] }>('/ventas', { limit: 5, sucursal_id: branch || undefined })
       .then((r) => {
@@ -277,6 +294,9 @@ export class DashboardPage {
       })
       .catch((e) => {
         if (id === this.sequence) this.recentError.set(errorMessage(e));
+      })
+      .finally(() => {
+        if (id === this.sequence) this.recentBusy.set(false);
       });
     try {
       const r = await this.api.get<DashboardData>('/reportes/dashboard', {

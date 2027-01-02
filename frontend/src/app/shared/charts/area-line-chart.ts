@@ -82,7 +82,7 @@ export interface AreaPoint {
         <!-- Zonas interactivas por punto -->
         @for (pt of coords(); track pt.index) {
           <rect
-            class="hit-zone"
+            role="img" class="hit-zone"
             [attr.x]="pt.hitX"
             [attr.y]="padT"
             [attr.width]="pt.hitW"

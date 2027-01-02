@@ -135,31 +135,13 @@ legend {
 .panel fieldset legend {
   margin-bottom: 14px;
 }
-.stock-row {
-  align-items: end;
-  margin-bottom: 14px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-}
 
-.photo-drop {
-  display: grid;
-  justify-items: start;
-  gap: 9px;
-  padding: 20px;
-  margin-top: 14px;
-  background: var(--surface-soft);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-}
-.photo-drop img,
 .photo-manager img {
   height: 100px;
   width: 130px;
   object-fit: cover;
   border-radius: var(--radius);
 }
-.photo-drop small,
 td small {
   display: block;
   color: var(--muted);
@@ -173,27 +155,6 @@ td small {
   margin-top: 14px;
 }
 
-.join-shell {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: var(--background);
-}
-.join-shell article {
-  width: min(100%, 480px);
-  padding: clamp(18px, 4vw, 36px);
-}
-.benefit-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding-block: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.benefit-row div {
-  flex: 1;
-}
 .welcome {
   border-left: 4px solid var(--accent);
   margin-bottom: 16px;
@@ -245,12 +206,6 @@ dialog[open] {
   }
 }
 
-.catalog-thumb {
-  vertical-align: middle;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  margin-right: 10px;
-}
 .table-wrap table {
   font-variant-numeric: tabular-nums;
 }
@@ -267,15 +222,11 @@ dialog[open] {
 
 @media (max-width: 680px) {
   .panel .btn,
-  .toolbar .btn,
-  .row-actions button {
+  .toolbar .btn {
     min-height: 44px;
   }
   .page-header .actions {
     width: 100%;
-  }
-  .benefit-row {
-    flex-wrap: wrap;
   }
   .form-grid {
     grid-template-columns: 1fr;
@@ -360,8 +311,7 @@ dialog[open] {
 .access-card h1 {
   margin: 20px 0 10px;
 }
-.access-card a,
-.access-links a {
+.access-card a {
   text-decoration: underline;
   text-underline-offset: 4px;
   color: var(--accent);
@@ -381,14 +331,6 @@ dialog[open] {
 }
 .form-stack small {
   color: var(--muted);
-}
-.access-links {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 20px;
-  font-size: 0.84rem;
 }
 
 .account-dialog {
@@ -411,16 +353,6 @@ dialog[open] {
 }
 .account-dialog > button {
   margin: 12px 8px 0 0;
-}
-.personal-code {
-  display: block;
-  overflow-wrap: anywhere;
-  padding: 14px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  user-select: all;
 }
 .account-details {
   display: grid;
@@ -445,18 +377,6 @@ dialog[open] {
 }
 .toolbar + .table-wrap {
   margin-top: 16px;
-}
-@media (min-width: 801px) {
-  body:has(app-employee-point-of-sale) .toast-stack {
-    right: auto;
-    left: 18px;
-  }
-}
-@media (max-width: 800px) {
-  body:has(app-employee-point-of-sale) .toast-stack {
-    bottom: auto;
-    top: 8px;
-  }
 }
 .uplot {
   font-family: inherit;

@@ -1,9 +1,11 @@
 // Revisión visual con una API en memoria. No se conecta al backend ni guarda datos.
 // Uso: npm run build && npm run preview. Cualquier correo y contraseña inician sesión.
+// Un correo que contenga «caja» entra como empleado; los demás, como administrador.
 import { createServer } from 'node:http';
 import { apiAnswer } from './branch-fixture.mjs';
 import { createCatalog } from './catalog-fixture.mjs';
 import { createCommerce } from './commerce-fixture.mjs';
+import { createPos, profile, session } from './pos-fixture.mjs';
 import { createInventory } from './inventory-fixture.mjs';
 import { createStaff, staffBranches } from './staff-fixture.mjs';
 import { frontendServer } from './server.mjs';
@@ -13,6 +15,8 @@ const staff = createStaff();
 const catalog = createCatalog();
 const inventory = createInventory(catalog.lists.productos);
 const commerce = createCommerce(catalog.lists.productos);
+const pos = createPos(catalog.lists.productos);
+let recent = false;
 // Tiempo de respuesta simulado, para poder ver las cargas.
 const delay = Number(process.env.DELAY ?? 700);
 const blank = { codigo_postal: null, telefono: null, latitud: null, longitud: null };
@@ -27,7 +31,18 @@ const api = createServer(async (request, response) => {
   await new Promise((ready) => setTimeout(ready, delay));
   const send = (status, value) =>
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+  const token = request.headers.authorization?.split('.')[1];
+  const role = token ? JSON.parse(Buffer.from(token, 'base64url')).sub : 1;
+  if (path === '/auth/login') {
+    recent = role === 1 && !!token;
+    return send(200, session(token ? role : /caja/i.test(body.identifier) ? 2 : 1));
+  }
+  if (path === '/auth/me') return send(200, profile(role));
+  // Permite revisar «Confirma tu identidad» al registrar un administrador.
+  if (path === '/administradores' && request.method === 'POST' && !recent)
+    return send(403, { detail: 'Vuelve a iniciar sesión para confirmar la operación' });
   const reply =
+    pos.handle(path, request.method, searchParams, body, role, request.headers['idempotency-key']) ??
     staff.handle(path, request.method, searchParams, body) ??
     inventory.handle(path, request.method, searchParams, body) ??
     commerce.handle(path, request.method, searchParams, body) ??

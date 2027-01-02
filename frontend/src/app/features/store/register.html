@@ -1,186 +1,140 @@
-<section class="work register">
-  <!-- NUEVA JERARQUÍA APROBADA: 1. ENCABEZADO ARRIBA -> 2. TURNO A LA DERECHA -> 3. STEPPER DEBAJO -->
-  <header class="pos-hero-header">
-    <div class="pos-hero-left">
-      @if (paying() && !ticket() && !pending()) {
+<section class="work register" [class.has-bar]="stage() === 'sale' && itemCount()">
+  <header class="pos-top">
+    <div class="pos-title">
+      @if (stage() === 'payment') {
         <button
           type="button"
-          class="shell-icon-button pos-back-btn"
+          class="dg-reveal pos-back"
           aria-label="Volver al catálogo"
           [disabled]="busy()"
           (click)="paying.set(false)"
         >
-          ←
+          <dg-icon [name]="icons.back" [size]="20" />
         </button>
       }
-      <div class="pos-hero-copy">
+      <div>
         <h1>{{ stageTitle() }}</h1>
-        <p class="muted">{{ stageDescription() }}</p>
+        <p>{{ stageDescription() }}</p>
       </div>
     </div>
-
-    <div class="pos-shift-pill">
-      @if (shift(); as s) {
-        <dg-badge tone="positive">Turno #{{ s.id }} activo</dg-badge>
-      } @else {
-        <dg-badge tone="warning">Sin turno abierto</dg-badge>
-      }
-    </div>
+    @if (shift(); as s) {
+      <dg-badge tone="positive">Turno #{{ s.id }} activo</dg-badge>
+    } @else if (ready()) {
+      <dg-badge tone="warning">Sin turno abierto</dg-badge>
+    } @else {
+      <dg-badge tone="neutral">Consultando turno…</dg-badge>
+    }
+    <dg-pos-stepper [step]="currentStep()" />
   </header>
 
-  <dg-pos-stepper [step]="currentStep()" />
-
-  @if (error()) {
-    <p role="alert" class="alert-error">{{ error() }}</p>
+  @if (error() && !rejected()) {
+    <dg-alert tone="negative">
+      {{ error() }}
+      @if (ready() && !methods().length && !pending() && !saving()) {
+        <button type="button" class="pos-link" [disabled]="busy()" (click)="reload()">
+          Volver a cargar
+        </button>
+      }
+    </dg-alert>
   }
-
   @if (notice()) {
-    <p role="status" class="notice">{{ notice() }}</p>
+    <dg-alert tone="positive">{{ notice() }}</dg-alert>
   }
-
   @if (blocked()) {
-    <p role="alert" class="alert-error">
+    <dg-alert tone="negative" title="Operación bloqueada">
       No se puede recuperar el registro del cobro. Revisa las ventas antes de iniciar otra operación.
-    </p>
+    </dg-alert>
   }
 
-  @if (rejected()) {
-    <article class="payment-result rejected-result" role="alert">
-      <div class="payment-result-waves" aria-hidden="true">
-        <span></span><span></span>
-      </div>
-      <div class="payment-result-symbol" aria-hidden="true">
-        <svg viewBox="0 0 56 56">
-          <path pathLength="1" d="m17 17 22 22" />
-          <path pathLength="1" d="m39 17-22 22" />
-        </svg>
-      </div>
-      <h2>Pago rechazado</h2>
-      <p>{{ error() || 'La operación fue rechazada. No se realizó otro cobro.' }}</p>
-      <button type="button" class="btn btn-primary" (click)="dismissRejected()">
-        Volver al cobro
-      </button>
-    </article>
-
-  <!-- CONFIRMACIÓN INMERSIVA ANTES DEL TICKET -->
-  } @else if (confirmed(); as c) {
-    <article class="payment-result success-result" role="status" aria-live="polite">
-      <div class="payment-result-waves" aria-hidden="true">
-        <span></span><span></span>
-      </div>
-      <div class="payment-result-symbol" aria-hidden="true">
-        <svg viewBox="0 0 56 56">
-          <path pathLength="1" d="M14 29l9 9 19-20" />
-        </svg>
-      </div>
-      <h2>¡Pago exitoso!</h2>
-      <strong class="payment-result-amount">{{ peso(c.venta.total) }}</strong>
-      <p>Operación confirmada por el sistema.</p>
-    </article>
-
-  <!-- ETAPA 3: VENTA COMPLETADA Y TICKET -->
-  } @else if (ticket(); as t) {
-    <div class="ticket-stage">
-      <article class="panel ticket-card">
-        <div class="ticket-hero">
-          <div class="ticket-success-mark" aria-hidden="true">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m5 12 4 4L19 6" />
-            </svg>
-          </div>
-
-          <div class="ticket-check-pill">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path class="ticket-check-path" d="m5 12 4 4L19 6" />
-            </svg>
-            <span>¡Pago confirmado!</span>
-          </div>
-
-          <strong class="ticket-total">
+  @switch (stage()) {
+    @case ('rejected') {
+      <article class="pos-result is-rejected" role="alert">
+        <div class="pos-mark" aria-hidden="true">
+          <svg viewBox="0 0 56 56">
+            <path pathLength="1" d="m17 17 22 22" />
+            <path pathLength="1" d="m39 17-22 22" />
+          </svg>
+        </div>
+        <h2>Pago rechazado</h2>
+        <p>{{ error() || 'La operación fue rechazada. No se realizó otro cobro.' }}</p>
+        <button type="button" dgButton (click)="dismissRejected()">Volver al cobro</button>
+      </article>
+    }
+    @case ('confirmed') {
+      <article class="pos-result" role="status" aria-live="polite">
+        <div class="pos-waves" aria-hidden="true"><span></span><span></span></div>
+        <div class="pos-mark" aria-hidden="true">
+          <svg viewBox="0 0 56 56"><path pathLength="1" d="M14 29l9 9 19-20" /></svg>
+        </div>
+        <h2>¡Pago exitoso!</h2>
+        <strong class="pos-amount">{{ peso(confirmed()!.venta.total) }}</strong>
+        <p>Operación confirmada por el sistema.</p>
+      </article>
+    }
+    @case ('ticket') {
+      @let t = ticket()!;
+      <article class="panel pos-narrow">
+        <div class="pos-receipt">
+          <span class="pos-check"><dg-icon name="success" [size]="18" />¡Pago confirmado!</span>
+          <strong class="pos-amount">
             <dg-animated-number [value]="+t.venta.total" format="currency" />
           </strong>
-          <small class="muted">Pesos mexicanos · MXN</small>
-
+          <small>Pesos mexicanos · MXN</small>
           <dg-badge tone="neutral">Ticket {{ t.numero_ticket }}</dg-badge>
         </div>
-
         @if (t.cambio !== null) {
-          <div class="ticket-cash-grid">
-            <div class="ticket-cash-box">
-              <small>Efectivo recibido</small>
-              <strong>{{ peso(t.efectivo_recibido!) }}</strong>
+          <dl class="pos-pair">
+            <div>
+              <dt>Efectivo recibido</dt>
+              <dd>{{ peso(t.efectivo_recibido!) }}</dd>
             </div>
-            <div class="ticket-cash-box change">
-              <small>Cambio a entregar</small>
-              <strong>{{ peso(t.cambio) }}</strong>
+            <div class="is-good">
+              <dt>Cambio a entregar</dt>
+              <dd>{{ peso(t.cambio) }}</dd>
             </div>
-          </div>
+          </dl>
         }
-
-        <div class="ticket-section">
-          <h2>Detalle de la venta</h2>
-          <div class="ticket-lines">
+        @if (t.venta.detalles.length) {
+          <div class="pos-block">
+            <h2>Detalle de la venta</h2>
             @for (l of t.venta.detalles; track l.producto_id) {
-              <div class="ticket-line">
-                <div class="ticket-line-left">
-                  <span class="ticket-qty">{{ l.cantidad }}×</span>
-                  <span>{{ l.producto_nombre || l.producto_id }}</span>
-                </div>
+              <div class="pos-kv">
+                <span>{{ l.cantidad }} × {{ l.producto_nombre || l.producto_id }}</span>
                 <strong>{{ peso(l.subtotal) }}</strong>
               </div>
             }
           </div>
-        </div>
-
-        <div class="ticket-section">
+        }
+        <div class="pos-block">
           @for (p of t.pagos; track p.id) {
-            <div class="ticket-line">
+            <div class="pos-kv">
               <span>{{ t.metodos[p.metodo_pago_id] }}</span>
               <dg-badge [tone]="p.estado === 'APROBADO' ? 'positive' : 'neutral'">
                 {{ p.estado === 'APROBADO' ? 'Aprobado' : p.estado }}
               </dg-badge>
             </div>
           }
+          <div class="pos-kv is-total">
+            <span>Total pagado</span>
+            <strong>{{ peso(t.venta.total) }}</strong>
+          </div>
         </div>
-
-        <div class="ticket-total-row">
-          <span>Total pagado</span>
-          <strong>{{ peso(t.venta.total) }}</strong>
-        </div>
-
-        <div class="ticket-actions">
-          <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="next()">
-            Nueva venta
+        <div class="pos-actions">
+          <button type="button" dgButton="secondary" [disabled]="busy()" (click)="print()">
+            <dg-icon [name]="icons.print" [size]="18" />Imprimir ticket
           </button>
-          <button type="button" class="btn" [disabled]="busy()" (click)="print()">
-            Imprimir ticket
-          </button>
+          <button type="button" dgButton [disabled]="busy()" (click)="next()">Nueva venta</button>
         </div>
       </article>
-    </div>
-
-  <!-- EXPERIENCIA PREMIUM DE PROCESAMIENTO / VERIFICACIÓN / COBRO PENDIENTE -->
-  } @else if (pending(); as op) {
-    <article class="panel processing-card" [attr.aria-busy]="busy()">
-      <div class="processing-orbit" [class.is-active]="busy()" aria-hidden="true">
-        <span class="processing-ring ring-one"></span>
-        <span class="processing-ring ring-two"></span>
-        <span class="processing-center">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <rect x="2" y="5" width="20" height="14" rx="2" />
-            <path d="M2 10h20M6 15h4" />
-          </svg>
-        </span>
-      </div>
-      @if (busy()) {
-        <div class="processing-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-      }
-
-      <div class="processing-copy">
-        <h2>
-          {{ busy() ? 'Estamos verificando el pago' : 'Cobro pendiente de confirmación' }}
-        </h2>
-        <p class="muted">
+    }
+    @case ('pending') {
+      @let op = pending()!;
+      <article class="panel pos-narrow pos-pending" [attr.aria-busy]="busy()">
+        <div class="pos-orbit" [class.is-active]="busy()" aria-hidden="true">
+          <i></i><i></i><dg-icon name="payment" [size]="28" />
+        </div>
+        <h2>{{ busy() ? 'Estamos verificando el pago' : 'Cobro pendiente de confirmación' }}</h2>
+        <p>
           @if (busy()) {
             Estamos consultando el estado de la operación. No es necesario realizar otro cobro.
           } @else {
@@ -188,743 +142,673 @@
             antes de iniciar otra venta.
           }
         </p>
-      </div>
-
-      <div class="processing-summary-box">
-        @if (pendingAmountDisplay(); as amt) {
-          <div class="processing-amount">
-            <span>Importe de la operación</span>
-            <strong>{{ amt }} MXN</strong>
-          </div>
-        } @else {
-          <p class="muted">El importe estará disponible en el comprobante confirmado.</p>
-        }
-        <div class="processing-meta">
-          <dg-badge tone="neutral">{{ methodLabel(op.body.metodo) }}</dg-badge>
-          @if (op.body.referencia) {
-            <dg-badge tone="accent">Ref: {{ op.body.referencia }}</dg-badge>
-          }
-          <dg-badge [tone]="busy() ? 'info' : 'warning'">
-            {{ busy() ? 'Consultando estado' : 'Pendiente de confirmación' }}
-          </dg-badge>
-        </div>
-      </div>
-
-      @if (!busy()) {
-        <button
-          type="button"
-          class="btn btn-primary processing-cta"
-          [disabled]="!canRecover()"
-          (click)="charge()"
-        >
-          Recuperar cobro
-        </button>
-      }
-    </article>
-
-  } @else if (saving()) {
-    <article class="panel page" role="status">
-      <p>{{ busy() ? 'Guardando la venta…' : 'Falta confirmar si se guardó la venta pausada.' }}</p>
-      <button type="button" class="btn" [disabled]="busy() || blocked()" (click)="hold()">
-        Recuperar guardado
-      </button>
-    </article>
-
-  <!-- ETAPA 1: CATÁLOGO Y CARRITO -->
-  } @else if (!paying()) {
-    @if (!shift()) {
-      <div class="panel shift-banner">
-        <div>
-          <h2>Caja sin apertura</h2>
-          <p class="muted">Necesitas una sesión de caja activa para registrar ventas.</p>
-        </div>
-        <a class="btn btn-primary" routerLink="/employee/cash">Ir a mi caja</a>
-      </div>
-    }
-
-    <div class="pos-columns">
-      <!-- CATÁLOGO -->
-      <article class="panel catalog-panel">
-        <div class="catalog-heading">
-          <div>
-            <h2>Catálogo de productos</h2>
-            <p>Explora por categoría o busca por nombre y SKU.</p>
-          </div>
-          <span class="count">{{ rows().length }} productos</span>
-        </div>
-
-        <div class="search-box">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m16 16 4 4" />
-          </svg>
-          <input
-            type="search"
-            name="search"
-            aria-label="Buscar productos"
-            placeholder="Buscar producto o SKU..."
-            autocomplete="off"
-            [(ngModel)]="query"
-            (ngModelChange)="filter()"
-          />
-          @if (query) {
-            <button
-              type="button"
-              class="clear-search"
-              aria-label="Limpiar búsqueda"
-              (click)="query = ''; filter(0, 0)"
-            >
-              ×
-            </button>
-          }
-        </div>
-
-        <div class="categories" aria-label="Categorías de productos">
-          <button
-            type="button"
-            [class.selected]="category === ''"
-            [attr.aria-pressed]="category === ''"
-            (click)="category = ''; filter(0, 0)"
-          >
-            Todos
-          </button>
-          @for (c of categories(); track c.id) {
-            <button
-              type="button"
-              [class.selected]="category === c.id.toString()"
-              [attr.aria-pressed]="category === c.id.toString()"
-              (click)="category = c.id.toString(); filter(0, 0)"
-            >
-              {{ c.nombre }}
-            </button>
-          }
-        </div>
-
-        @if (loading()) {
-          <div class="tiles" aria-label="Cargando productos" aria-busy="true">
-            @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-              <div class="tile skeleton-tile">
-                <div class="product-photo"></div>
-                <div class="product-info">
-                  <div class="sk-bar w-3/4"></div>
-                  <div class="sk-bar w-1/2"></div>
-                  <div class="sk-bar w-2/3"></div>
-                </div>
-              </div>
-            }
-          </div>
-        } @else if (catalogError()) {
-          <div class="empty">
-            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v6M12 17h.01" />
-            </svg>
-            <strong>No se pudo cargar el catálogo</strong>
-            <p>{{ catalogError() }}</p>
-            <button class="btn" type="button" (click)="filter(offset, 0)">Reintentar</button>
-          </div>
-        } @else {
-          <div class="tiles dg-stagger">
-            @for (p of rows(); track p.id) {
-              <button
-                type="button"
-                class="tile"
-                [class.in-cart]="qty(p.id) > 0"
-                [disabled]="busy() || blocked() || qty(p.id) >= p.cantidad"
-                [attr.aria-label]="'Agregar ' + p.nombre"
-                (click)="adjust(p, 1)"
-              >
-                <div class="product-photo">
-                  @if (images()[p.id]; as photo) {
-                    <img
-                      [src]="photo"
-                      [alt]="p.nombre"
-                      loading="lazy"
-                      decoding="async"
-                      referrerpolicy="no-referrer"
-                      (error)="imageFailed(p.id, photo)"
-                    />
-                  } @else {
-                    <div class="photo-fallback" aria-hidden="true">
-                      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8" />
-                        <path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1" />
-                        <path d="M2 21h20" />
-                        <path d="M7 8v3" />
-                        <path d="M12 8v3" />
-                        <path d="M17 8v3" />
-                      </svg>
-                      <span>Sin fotografía</span>
-                    </div>
-                  }
-
-                  <span
-                    class="stock-pill"
-                    [class.is-low]="stockStatus(p.cantidad) === 'low'"
-                    [class.is-out]="stockStatus(p.cantidad) === 'out'"
-                  >
-                    @if (stockStatus(p.cantidad) === 'out') {
-                      Agotado
-                    } @else if (stockStatus(p.cantidad) === 'low') {
-                      Stock bajo ({{ p.cantidad }})
-                    } @else {
-                      {{ p.cantidad }} disp.
-                    }
-                  </span>
-
-                  @if (qty(p.id)) {
-                    <span class="quantity-tag">{{ qty(p.id) }}×</span>
-                  }
-                </div>
-
-                <div class="product-info">
-                  <strong class="product-title">{{ p.nombre }}</strong>
-                  <small class="product-sku">{{ p.sku }}</small>
-                  <div class="product-bottom">
-                    <b>{{ peso(p.precio) }}</b>
-                    <span class="add-pill" aria-hidden="true">+ Agregar</span>
-                  </div>
-                </div>
-              </button>
-            } @empty {
-              <div class="empty">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4M8.5 11h5" />
-                </svg>
-                <strong>No encontramos productos</strong>
-                <p>Prueba con otra búsqueda o categoría.</p>
-                <button
-                  type="button"
-                  class="btn"
-                  (click)="query = ''; category = ''; filter(0, 0)"
-                >
-                  Limpiar filtros
-                </button>
-              </div>
-            }
-          </div>
-
-          <div class="pagination">
-            <button
-              type="button"
-              class="btn"
-              [disabled]="offset === 0 || loading()"
-              (click)="filter(offset - 24, 0)"
-            >
-              ← Anterior
-            </button>
-            <span>Página {{ offset / 24 + 1 }}</span>
-            <button
-              type="button"
-              class="btn"
-              [disabled]="rows().length < 24 || loading()"
-              (click)="filter(offset + 24, 0)"
-            >
-              Siguiente →
-            </button>
-          </div>
-        }
-      </article>
-
-      <!-- CARRITO STICKY -->
-      <aside class="panel cart-panel">
-        <div class="catalog-heading">
-          <div>
-            <h2>Venta actual</h2>
-            <p>{{ itemCount() }} {{ itemCount() === 1 ? 'artículo' : 'artículos' }} seleccionados</p>
-          </div>
-          <dg-badge [tone]="itemCount() > 0 ? 'accent' : 'neutral'">{{ itemCount() }}</dg-badge>
-        </div>
-
-        @if (shift()) {
-          @if (customer(); as person) {
-            <div class="held-row">
-              <div><small>Cliente #{{ person.id }}</small><strong>{{ person.nombre }}</strong></div>
-              <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(null)">Quitar cliente</button>
+        <div class="pos-soft">
+          @if (pendingAmountDisplay(); as amount) {
+            <div class="processing-amount">
+              <span>Importe de la operación</span>
+              <strong>{{ amount }} MXN</strong>
             </div>
           } @else {
-            @if (customerMissing()) {
-              <p role="alert" class="hint">El cliente guardado ya no está disponible. Selecciona otro o continúa sin cliente.</p>
-              <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(null)">Continuar sin cliente</button>
+            <p>El importe estará disponible en el comprobante confirmado.</p>
+          }
+          <div class="pos-tags">
+            <dg-badge tone="neutral">{{ methodLabel(op.body.metodo) }}</dg-badge>
+            @if (op.body.referencia) {
+              <dg-badge tone="accent">Ref: {{ op.body.referencia }}</dg-badge>
             }
-            <label class="field">Cliente (opcional)
-              <input type="search" autocomplete="off" maxlength="100" placeholder="Nombre, teléfono o correo"
-                [disabled]="busy()" [ngModel]="customerTerm()" (ngModelChange)="search($event)" />
-            </label>
-            @if (searching()) {
-              <small role="status">Buscando clientes…</small>
-            } @else if (searchError()) {
-              <p role="alert">{{ searchError() }}</p>
-            } @else if (customerTerm().trim().length >= 2) {
-              <div class="cart-items" aria-label="Clientes encontrados">
-                @for (person of matches(); track person.id) {
-                  <div class="held-row">
-                    <div><strong>{{ person.nombre }}</strong><small>Cliente #{{ person.id }}</small></div>
-                    <button type="button" class="btn" [disabled]="busy()" (click)="selectCustomer(person)"
-                      [attr.aria-label]="'Seleccionar ' + person.nombre + ' #' + person.id">Seleccionar</button>
-                  </div>
-                } @empty {
-                  <small role="status">Sin clientes activos para esta búsqueda.</small>
-                }
-              </div>
-            }
+            <dg-badge [tone]="busy() ? 'info' : 'warning'">
+              {{ busy() ? 'Consultando estado' : 'Pendiente de confirmación' }}
+            </dg-badge>
+          </div>
+        </div>
+        @if (!busy()) {
+          <button type="button" dgButton [disabled]="!canRecover()" (click)="charge()">
+            Recuperar cobro
+          </button>
+          @if (ready() && !canRecover()) {
+            <p class="pos-help">
+              Este cobro pertenece al turno #{{ op.body.sesion_id }}. Solo puede recuperarse con ese
+              turno abierto.
+            </p>
           }
         }
+      </article>
+    }
+    @case ('saving') {
+      <article class="panel pos-narrow pos-pending" role="status">
+        <h2>{{ busy() ? 'Guardando la venta…' : 'Venta pausada sin confirmar' }}</h2>
+        <p>
+          {{
+            busy()
+              ? 'Conserva esta página abierta hasta recibir la confirmación.'
+              : 'Falta confirmar si se guardó la venta pausada. Recupérala para no duplicarla.'
+          }}
+        </p>
+        <button
+          type="button"
+          dgButton
+          [busy]="busy()"
+          [disabled]="blocked()"
+          (click)="hold()"
+        >
+          Recuperar guardado
+        </button>
+      </article>
+    }
+    @case ('sale') {
+      @if (ready() && !shift() && !error()) {
+        <div class="panel pos-closed">
+          <span class="dg-mark"><dg-icon [name]="icons.lock" /></span>
+          <div>
+            <h2>Caja sin apertura</h2>
+            <p>Necesitas una sesión de caja activa para registrar ventas.</p>
+          </div>
+          <a class="dg-button" routerLink="/employee/cash">Ir a mi caja</a>
+        </div>
+      }
+      <div class="pos-columns">
+        <article class="panel pos-catalog">
+          <div class="pos-head">
+            <h2>Catálogo de productos</h2>
+            @if (!loading() && !catalogError()) {
+              <span class="pos-count">{{ rows().length }} productos</span>
+            }
+          </div>
+          <div class="pos-search">
+            <dg-icon name="search" [size]="18" />
+            <input
+              type="search"
+              name="search"
+              aria-label="Buscar productos"
+              placeholder="Buscar producto o SKU..."
+              autocomplete="off"
+              enterkeyhint="search"
+              [(ngModel)]="query"
+              (ngModelChange)="filter()"
+            />
+            @if (query) {
+              <button
+                type="button"
+                class="dg-reveal"
+                aria-label="Limpiar búsqueda"
+                (click)="query = ''; filter(0, 0)"
+              >
+                <dg-icon name="close" [size]="18" />
+              </button>
+            }
+          </div>
+          <div class="pos-chips" role="group" aria-label="Categorías de productos" tabindex="0">
+            <button
+              type="button"
+              [attr.aria-pressed]="category === ''"
+              (click)="category = ''; filter(0, 0)"
+            >
+              Todos
+            </button>
+            @for (c of categories(); track c.id) {
+              <button
+                type="button"
+                [attr.aria-pressed]="category === c.id.toString()"
+                (click)="category = c.id.toString(); filter(0, 0)"
+              >
+                {{ c.nombre }}
+              </button>
+            }
+          </div>
 
-        @if (heldId()) {
-          <p class="hint">Venta recuperada #{{ heldId() }}. Puedes modificarla antes de cobrar o guardar.</p>
-        }
+          @if (loading()) {
+            <dg-skeleton
+              class="tiles pos-wait"
+              shape="cards"
+              [rows]="8"
+              label="Cargando productos"
+              [retryable]="true"
+              (retry)="filter(offset, 0)"
+            />
+          } @else if (catalogError()) {
+            <dg-skeleton
+              state="error"
+              height="260px"
+              [errorMessage]="'No se pudo cargar el catálogo. ' + catalogError()"
+              [retryable]="true"
+              (retry)="filter(offset, 0)"
+            />
+          } @else {
+            <div class="tiles">
+              @for (p of rows(); track p.id) {
+                <button
+                  type="button"
+                  class="pos-tile"
+                  [class.in-cart]="qty(p.id) > 0"
+                  [disabled]="busy() || blocked() || qty(p.id) >= p.cantidad"
+                  [attr.aria-label]="'Agregar ' + p.nombre"
+                  (click)="adjust(p, 1)"
+                >
+                  <span class="pos-photo">
+                    @if (images()[p.id]; as photo) {
+                      <img
+                        [src]="photo"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        (error)="imageFailed(p.id, photo)"
+                      />
+                    } @else {
+                      <dg-icon name="cake" [size]="30" />
+                    }
+                    @if (qty(p.id)) {
+                      <b class="pos-qty">{{ qty(p.id) }}×</b>
+                    }
+                  </span>
+                  <span class="pos-info">
+                    <strong>{{ p.nombre }}</strong>
+                    <small>{{ p.sku }}</small>
+                    <small class="pos-stock" [attr.data-stock]="stockStatus(p.cantidad)">
+                      {{
+                        stockStatus(p.cantidad) === 'out'
+                          ? 'Agotado'
+                          : stockStatus(p.cantidad) === 'low'
+                            ? 'Stock bajo (' + p.cantidad + ')'
+                            : p.cantidad + ' disponibles'
+                      }}
+                    </small>
+                    <span class="pos-price">
+                      <b>{{ peso(p.precio) }}</b>
+                      <i aria-hidden="true"><dg-icon name="plus" [size]="18" /></i>
+                    </span>
+                  </span>
+                </button>
+              } @empty {
+                <dg-empty
+                  class="pos-wide"
+                  title="No encontramos productos"
+                  description="Prueba con otra búsqueda o categoría."
+                >
+                  @if (query || category) {
+                    <button
+                      type="button"
+                      dgButton="secondary"
+                      (click)="query = ''; category = ''; filter(0, 0)"
+                    >
+                      Limpiar filtros
+                    </button>
+                  }
+                </dg-empty>
+              }
+            </div>
+            @if (offset || rows().length >= 24) {
+              <dg-pagination
+                [summary]="'Página ' + (offset / 24 + 1)"
+                [hasPrev]="offset > 0"
+                [hasNext]="rows().length >= 24"
+                (prev)="filter(offset - 24, 0)"
+                (next)="filter(offset + 24, 0)"
+              />
+            }
+          }
+        </article>
 
-        <div class="cart-items">
-          @for (l of lines(); track l.p.id) {
-            <div class="cart-item">
-              <div class="cart-thumb">
-                @if (images()[l.p.id]; as photo) {
-                  <img
-                    [src]="photo"
-                    alt=""
-                    referrerpolicy="no-referrer"
-                    (error)="imageFailed(l.p.id, photo)"
-                  />
-                } @else {
-                  <span aria-hidden="true">—</span>
-                }
-              </div>
+        <aside class="panel pos-cart" aria-labelledby="pos-cart-title">
+          <div class="pos-head">
+            <h2 id="pos-cart-title" #cart tabindex="-1">Venta actual</h2>
+            <dg-badge [tone]="itemCount() ? 'accent' : 'neutral'">
+              {{ itemCount() }} {{ itemCount() === 1 ? 'artículo' : 'artículos' }}
+            </dg-badge>
+          </div>
+          @if (heldId()) {
+            <p class="pos-help">
+              Venta recuperada #{{ heldId() }}. Puedes modificarla antes de cobrar o guardar.
+            </p>
+          }
 
-              <div class="cart-detail">
-                <strong>{{ l.p.nombre }}</strong>
-                <small>{{ peso(l.p.precio) }} / ud</small>
-                @if (l.n > l.p.cantidad) {
-                  <small role="alert">Disponibles: {{ l.p.cantidad }}. Reduce la cantidad o elimina el producto.</small>
-                }
-                <div class="stepper">
+          <div class="pos-lines">
+            @for (l of lines(); track l.p.id) {
+              <div class="pos-line">
+                <span class="pos-thumb" aria-hidden="true">
+                  @if (images()[l.p.id]; as photo) {
+                    <img
+                      [src]="photo"
+                      alt=""
+                      referrerpolicy="no-referrer"
+                      (error)="imageFailed(l.p.id, photo)"
+                    />
+                  } @else {
+                    <dg-icon name="cake" [size]="20" />
+                  }
+                </span>
+                <div class="pos-name">
+                  <strong>{{ l.p.nombre }}</strong>
+                  <small>{{ peso(l.p.precio) }} por unidad</small>
+                </div>
+                <strong class="pos-sum">{{ lineTotal(l.p, l.n) }}</strong>
+                <div class="stepper" role="group" [attr.aria-label]="'Cantidad de ' + l.p.nombre">
                   <button
                     type="button"
                     [disabled]="busy()"
                     [attr.aria-label]="'Quitar ' + l.p.nombre"
                     (click)="adjust(l.p, -1)"
                   >
-                    −
+                    <dg-icon name="minus" [size]="18" />
                   </button>
-                  <span class="stepper-qty">{{ l.n }}</span>
+                  <output>{{ l.n }}</output>
                   <button
                     type="button"
                     [disabled]="busy() || l.n >= l.p.cantidad"
                     [attr.aria-label]="'Agregar ' + l.p.nombre"
                     (click)="adjust(l.p, 1)"
                   >
-                    +
+                    <dg-icon name="plus" [size]="18" />
                   </button>
                 </div>
-              </div>
-
-              <div class="cart-end">
-                <strong>{{ lineTotal(l.p, l.n) }}</strong>
                 <button
                   type="button"
-                  class="remove"
+                  class="pos-link is-danger"
                   [disabled]="busy()"
                   [attr.aria-label]="'Eliminar ' + l.p.nombre"
                   (click)="adjust(l.p, -l.n)"
                 >
-                  Eliminar
+                  <dg-icon name="trash" [size]="17" />Eliminar
                 </button>
+                @if (l.n > l.p.cantidad) {
+                  <small class="pos-issue" role="alert">
+                    Disponibles: {{ l.p.cantidad }}. Reduce la cantidad o elimina el producto.
+                  </small>
+                } @else if (l.n === l.p.cantidad) {
+                  <small class="pos-limit">Alcanzaste las existencias disponibles.</small>
+                }
               </div>
-            </div>
-          } @empty {
-            <div class="empty cart-empty">
-              <div class="empty-cart-icon" aria-hidden="true">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="9" cy="20" r="1" />
-                  <circle cx="19" cy="20" r="1" />
-                  <path d="M3 4h2l2.6 10.6a2 2 0 0 0 2 1.5h7.7a2 2 0 0 0 2-1.6L21 7H6" />
-                </svg>
-              </div>
-              <strong>Tu venta está vacía</strong>
-              <p>Selecciona productos del catálogo para comenzar.</p>
-            </div>
-          }
-        </div>
+            } @empty {
+              <dg-empty
+                title="Tu venta está vacía"
+                description="Selecciona productos del catálogo para comenzar."
+                icon="pos"
+              />
+            }
+          </div>
 
-        <div class="cart-total">
-          <span>Total a cobrar · MXN</span>
-          <strong>
-            <dg-animated-number [value]="totalNumber()" format="currency" [duration]="240" />
-          </strong>
-        </div>
-
-        <button
-          type="button"
-          class="btn btn-primary checkout"
-          [disabled]="busy() || blocked() || !shift() || cartInvalid() || !methods().length"
-          (click)="paying.set(true)"
-        >
-          <span>Cobrar · {{ currency(total()) }}</span>
-          <span aria-hidden="true">→</span>
-        </button>
-
-        @if (shift()) {
-          <div class="paused-section">
-            <div class="catalog-heading">
-              <h2>Ventas pausadas</h2>
-              @if (held().length) {
-                <dg-badge tone="neutral">{{ held().length }}</dg-badge>
-              }
-            </div>
-            <p>Guarda una venta sin cobrar para atender a otro cliente y recuperarla después.</p>
-
-            <div class="pause-actions">
-              @if (heldId()) {
-                <button type="button" class="btn" [disabled]="busy() || blocked() || cartInvalid()" (click)="hold()">
-                  Guardar y pausar
-                </button>
-                <button type="button" class="btn" [disabled]="busy()" (click)="release()">
-                  Volver sin guardar
-                </button>
-              } @else {
-                <button
-                  type="button"
-                  class="btn"
-                  [disabled]="busy() || cartInvalid() || blocked()"
-                  (click)="hold()"
-                >
-                  Pausar venta
-                </button>
-              }
-
-              <button
-                type="button"
-                class="btn"
-                [disabled]="busy()"
-                [attr.aria-expanded]="heldVisible()"
-                (click)="heldVisible() ? heldVisible.set(false) : showHeld()"
-              >
-                {{ heldVisible() ? 'Ocultar ventas' : 'Ver pausadas' }}
-              </button>
-            </div>
-
-            @if (heldVisible()) {
-              @if (lines().length) {
-                <p class="hint">Pausa o termina la venta actual antes de recuperar otra.</p>
-              }
-              @for (c of held(); track c.id) {
-                <div class="held-row">
+          @if (shift()) {
+            <div class="pos-customer">
+              @if (customer(); as person) {
+                <div class="pos-row">
+                  <dg-icon name="user" />
                   <div>
-                    <strong>Venta #{{ c.id }}</strong>
-                    @if (c.contenido.cliente_id) { <small>Cliente #{{ c.contenido.cliente_id }}</small> }
-                    <small>{{ c.contenido.productos.length }} productos diferentes</small>
+                    <strong>{{ person.nombre }}</strong><small>Cliente #{{ person.id }}</small>
                   </div>
                   <button
                     type="button"
-                    class="btn"
-                    [disabled]="busy() || !!lines().length || !!heldId() || blocked()"
-                    (click)="resume(c)"
+                    dgButton="secondary"
+                    [disabled]="busy()"
+                    (click)="selectCustomer(null)"
                   >
-                    Recuperar
-                  </button>
-                  <button
-                    type="button"
-                    class="remove"
-                    [disabled]="busy() || c.id === heldId()"
-                    (click)="discard(c)"
-                  >
-                    Descartar
+                    Quitar cliente
                   </button>
                 </div>
-              } @empty {
-                <p class="hint">No hay ventas pausadas.</p>
-              }
-
-              @if (heldOffset || held().length >= 10) {
-                <div class="pagination">
-                  <button type="button" class="btn" [disabled]="!heldOffset || busy()" (click)="showHeld(heldOffset - 10)">
-                    Anterior
-                  </button>
-                  <button type="button" class="btn" [disabled]="held().length < 10 || busy()" (click)="showHeld(heldOffset + 10)">
-                    Siguiente
-                  </button>
-                </div>
-              }
-            }
-          </div>
-        }
-      </aside>
-    </div>
-
-  <!-- ETAPA 2: FINALIZAR VENTA (DISEÑO APROBADO EN DOS PANELES CON BOTÓN EN PANEL DERECHO) -->
-  } @else {
-    <form class="checkout-stage" (ngSubmit)="charge()">
-      <div class="payment-grid">
-        <!-- PANEL IZQUIERDO: MÉTODO DE PAGO Y EFECTIVO ACUMULATIVO -->
-        <article class="panel payment-left">
-          <div class="payment-block">
-            <h2 class="payment-section-title">Método de pago</h2>
-            <div class="method-grid">
-              @for (m of methods(); track m.id) {
-                <button
-                  type="button"
-                  class="method-card"
-                  [class.payment-selected]="method === m.codigo"
-                  [attr.aria-pressed]="method === m.codigo"
-                  [disabled]="busy()"
-                  (click)="selectMethod(m.codigo)"
-                >
-                  @switch (m.codigo) {
-                    @case ('EFECTIVO') {
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                        <rect x="2" y="6" width="20" height="12" rx="2" />
-                        <circle cx="12" cy="12" r="2" />
-                      </svg>
-                      <span>Efectivo</span>
+              } @else {
+                @if (customerMissing()) {
+                  <dg-alert tone="warning">
+                    El cliente guardado ya no está disponible. Selecciona otro o continúa sin
+                    cliente.
+                    <button
+                      type="button"
+                      class="pos-link"
+                      [disabled]="busy()"
+                      (click)="selectCustomer(null)"
+                    >
+                      Continuar sin cliente
+                    </button>
+                  </dg-alert>
+                }
+                <dg-field label="Cliente" mark="optional" icon="user">
+                  <input
+                    dgControl
+                    type="search"
+                    autocomplete="off"
+                    maxlength="100"
+                    placeholder="Nombre, teléfono o correo"
+                    [disabled]="busy()"
+                    [ngModel]="customerTerm()"
+                    (ngModelChange)="search($event)"
+                  />
+                </dg-field>
+                @if (searching()) {
+                  <small role="status">Buscando clientes…</small>
+                } @else if (searchError()) {
+                  <small class="pos-issue" role="alert">{{ searchError() }}</small>
+                } @else if (customerTerm().trim().length >= 2) {
+                  <div class="pos-matches" role="group" aria-label="Clientes encontrados">
+                    @for (person of matches(); track person.id) {
+                      <div class="pos-row">
+                        <div>
+                          <strong>{{ person.nombre }}</strong><small>Cliente #{{ person.id }}</small>
+                        </div>
+                        <button
+                          type="button"
+                          dgButton="secondary"
+                          [disabled]="busy()"
+                          [attr.aria-label]="'Seleccionar ' + person.nombre + ' #' + person.id"
+                          (click)="selectCustomer(person)"
+                        >
+                          Seleccionar
+                        </button>
+                      </div>
+                    } @empty {
+                      <small role="status">Sin clientes activos para esta búsqueda.</small>
                     }
-                    @case ('TARJETA') {
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                        <rect x="2" y="5" width="20" height="14" rx="2" />
-                        <path d="M2 10h20M6 15h4" />
-                      </svg>
-                      <span>Tarjeta</span>
-                    }
-                    @case ('SPEI') {
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4" />
-                      </svg>
-                      <span>Transferencia</span>
-                    }
-                    @default {
-                      <span>{{ m.nombre }}</span>
-                    }
-                  }
-                </button>
+                  </div>
+                } @else if (customerTerm().trim()) {
+                  <small role="status">Escribe al menos 2 caracteres.</small>
+                }
               }
             </div>
+          }
+
+          <div class="pos-total">
+            <span>Total a cobrar · MXN</span>
+            <strong>
+              <dg-animated-number [value]="totalNumber()" format="currency" [duration]="240" />
+            </strong>
+          </div>
+          <button
+            type="button"
+            dgButton
+            class="pos-main"
+            [disabled]="
+              busy() || blocked() || !shift() || cartInvalid() || !methods().length
+            "
+            (click)="paying.set(true)"
+          >
+            <span>Cobrar · {{ currency(total()) }}</span>
+            <dg-icon name="next" [size]="20" />
+          </button>
+
+          @if (shift()) {
+            <div class="pos-block">
+              <div class="pos-head">
+                <h2>Ventas pausadas</h2>
+                @if (held().length) {
+                  <dg-badge tone="neutral">{{ held().length }}</dg-badge>
+                }
+              </div>
+              <p class="pos-note">
+                Guarda una venta sin cobrar para atender a otro cliente y recuperarla después.
+              </p>
+              <div class="pos-actions">
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  [disabled]="busy() || blocked() || cartInvalid()"
+                  (click)="hold()"
+                >
+                  {{ heldId() ? 'Guardar y pausar' : 'Pausar venta' }}
+                </button>
+                @if (heldId()) {
+                  <button type="button" dgButton="secondary" [disabled]="busy()" (click)="release()">
+                    Volver sin guardar
+                  </button>
+                }
+                <button
+                  type="button"
+                  dgButton="secondary"
+                  [disabled]="busy()"
+                  [attr.aria-expanded]="heldVisible()"
+                  (click)="heldVisible() ? heldVisible.set(false) : showHeld()"
+                >
+                  {{ heldVisible() ? 'Ocultar ventas' : 'Ver pausadas' }}
+                </button>
+              </div>
+              @if (heldVisible()) {
+                @if (lines().length) {
+                  <p class="pos-help">Pausa o termina la venta actual antes de recuperar otra.</p>
+                }
+                @for (c of held(); track c.id) {
+                  <div class="pos-row">
+                    <div>
+                      <strong>Venta #{{ c.id }}</strong>
+                      <small>
+                        @if (c.contenido.cliente_id) {
+                          Cliente #{{ c.contenido.cliente_id }} ·
+                        }
+                        {{ c.contenido.productos.length }}
+                        {{ c.contenido.productos.length === 1 ? 'producto' : 'productos diferentes' }}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      dgButton="secondary"
+                      [disabled]="busy() || !!lines().length || !!heldId() || blocked()"
+                      (click)="resume(c)"
+                    >
+                      Recuperar
+                    </button>
+                    <button
+                      type="button"
+                      class="pos-link is-danger"
+                      [disabled]="busy() || c.id === heldId()"
+                      (click)="discard(c)"
+                    >
+                      Descartar
+                    </button>
+                  </div>
+                } @empty {
+                  <p class="pos-help">No hay ventas pausadas.</p>
+                }
+                @if (heldOffset || held().length >= 10) {
+                  <dg-pagination
+                    [hasPrev]="heldOffset > 0"
+                    [hasNext]="held().length >= 10"
+                    [disabled]="busy()"
+                    (prev)="showHeld(heldOffset - 10)"
+                    (next)="showHeld(heldOffset + 10)"
+                  />
+                }
+              }
+            </div>
+          }
+        </aside>
+      </div>
+      @if (itemCount()) {
+        <div class="pos-bar">
+          <button type="button" dgButton (click)="goToCart()">
+            <dg-icon name="pos" [size]="20" />
+            <span>Ver venta actual</span>
+            <b>{{ currency(total()) }}</b>
+          </button>
+        </div>
+      }
+    }
+    @case ('payment') {
+      <form class="pos-payment" (ngSubmit)="charge()">
+        <article class="panel">
+          <h2>Método de pago</h2>
+          <div class="pos-methods" role="group" aria-label="Método de pago">
+            @for (m of methods(); track m.id) {
+              <button
+                type="button"
+                [attr.aria-pressed]="method === m.codigo"
+                [disabled]="busy()"
+                (click)="selectMethod(m.codigo)"
+              >
+                <dg-icon [name]="methodIcon(m.codigo)" [size]="24" />
+                <span>{{ methodLabel(m.codigo) }}</span>
+              </button>
+            }
           </div>
 
           @if (method === 'EFECTIVO') {
-            <div class="cash-input-block">
-              <div class="cash-input-head">
-                <label for="received">Efectivo recibido · MXN</label>
-                <div class="cash-aux-actions">
-                  <button
-                    type="button"
-                    class="cash-aux-btn undo-btn"
-                    [disabled]="busy() || !canUndoCash()"
-                    (click)="undoDenomination()"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                      <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v1" />
-                    </svg>
-                    <span>Deshacer</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="cash-aux-btn clear-btn"
-                    [disabled]="busy() || !received()"
-                    (click)="clearCash()"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                      <path d="m7 21-4-4 10-10 4 4L7 21ZM14 7l3-3 4 4-3 3M3 17l4 4" />
-                    </svg>
-                    <span>Limpiar</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="cash-money-wrap">
-                <span aria-hidden="true">$</span>
-                <input
-                  id="received"
-                  name="received"
-                  type="text"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  placeholder="0.00"
-                  required
-                  [attr.aria-invalid]="tenderSummary().valid ? null : 'true'"
-                  [attr.aria-describedby]="tenderSummary().valid ? null : 'received-error'"
-                  [ngModel]="received()"
-                  (ngModelChange)="onManualCashInput($event)"
-                  [disabled]="busy()"
-                />
-              </div>
-
-              <div class="denom-section">
-                <span class="denom-label">Agregar efectivo recibido</span>
-                <div class="denom-grid">
-                  @for (amount of denominations; track amount) {
-                    <button
-                      type="button"
-                      class="denom-btn"
-                      [disabled]="busy()"
-                      (click)="addDenomination(amount)"
-                    >
-                      +${{ amount }}
-                    </button>
-                  }
-                </div>
+            <div class="pos-head">
+              <label for="received">Efectivo recibido · MXN</label>
+              <div class="pos-tools">
                 <button
                   type="button"
-                  class="exact-btn"
-                  [disabled]="busy()"
-                  (click)="applyExactCash()"
+                  class="pos-link"
+                  [disabled]="busy() || !canUndoCash()"
+                  (click)="undoDenomination()"
                 >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="4" y="2" width="16" height="20" rx="2" />
-                    <path d="M8 6h8" />
-                    <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
-                  </svg>
-                  <span>Importe exacto</span>
-                  <strong>{{ currency(total()) }}</strong>
+                  <dg-icon [name]="icons.undo" [size]="17" />Deshacer
+                </button>
+                <button
+                  type="button"
+                  class="pos-link is-danger"
+                  [disabled]="busy() || !received()"
+                  (click)="clearCash()"
+                >
+                  <dg-icon [name]="icons.clear" [size]="17" />Limpiar
                 </button>
               </div>
             </div>
-
-            <div class="change-banner" [class.ok]="hasChange()" [class.bad]="hasMissingAmount()">
-              @if (hasChange()) {
-                <div>
-                  <strong>Cambio a entregar</strong>
-                  <small>Entrega este importe al cliente.</small>
-                </div>
-                <strong class="change-amount" aria-live="polite">
-                  {{ currency(changeAmount()) }}
-                </strong>
-              } @else if (hasMissingAmount()) {
-                <div>
-                  <strong>Importe faltante</strong>
-                  <small>Agrega efectivo hasta cubrir el total.</small>
-                </div>
-                <strong class="change-amount" aria-live="polite">
-                  {{ currency(missingAmount()) }}
-                </strong>
-              } @else {
-                <div>
-                  <strong>Importe faltante</strong>
-                  <small>Ingresa o suma el efectivo recibido.</small>
-                </div>
-                <strong class="change-amount">{{ currency(total()) }}</strong>
-              }
+            <div class="pos-money">
+              <span aria-hidden="true">$</span>
+              <input
+                id="received"
+                name="received"
+                type="text"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0.00"
+                required
+                [attr.aria-invalid]="tenderSummary().valid ? null : 'true'"
+                [attr.aria-describedby]="tenderSummary().valid ? null : 'received-error'"
+                [ngModel]="received()"
+                (ngModelChange)="onManualCashInput($event)"
+                [disabled]="busy()"
+              />
             </div>
-
             @if (received() && !tenderSummary().valid) {
-              <p id="received-error" role="alert" class="alert-error">Usa punto o coma para los decimales (máximo dos) y omite los separadores de miles.</p>
+              <small id="received-error" role="alert" class="pos-issue">
+                Usa punto o coma para los decimales (máximo dos) y omite los separadores de miles.
+              </small>
             }
-          } @else {
-            <p class="hint">
+            <div class="pos-bills" role="group" aria-label="Agregar efectivo recibido">
+              @for (amount of denominations; track amount) {
+                <button type="button" [disabled]="busy()" (click)="addDenomination(amount)">
+                  +${{ amount }}
+                </button>
+              }
+              <button type="button" class="pos-exact" [disabled]="busy()" (click)="applyExactCash()">
+                <dg-icon [name]="icons.exact" [size]="20" />
+                <span>Importe exacto</span>
+                <strong>{{ currency(total()) }}</strong>
+              </button>
+            </div>
+            <div
+              class="pos-change"
+              aria-live="polite"
+              [class.ok]="hasChange()"
+              [class.bad]="received() && hasMissingAmount()"
+            >
+              <div>
+                <strong>{{ hasChange() ? 'Cambio a entregar' : 'Importe faltante' }}</strong>
+                <small>
+                  {{
+                    hasChange()
+                      ? 'Entrega este importe al cliente.'
+                      : received()
+                        ? 'Agrega efectivo hasta cubrir el total.'
+                        : 'Ingresa o suma el efectivo recibido.'
+                  }}
+                </small>
+              </div>
+              <strong class="change-amount">
+                {{ currency(hasChange() ? changeAmount() : missingAmount()) }}
+              </strong>
+            </div>
+          } @else if (method) {
+            <dg-alert>
               @if (method === 'TARJETA') {
                 Realiza el cobro en la terminal bancaria y verifica que el pago se haya aprobado.
               } @else {
                 Solicita la transferencia al cliente y verifica la recepción del pago.
               }
-            </p>
-
-            <label class="field">
-              <span>Referencia del pago</span>
+            </dg-alert>
+            <dg-field
+              controlId="reference"
+              label="Referencia del pago"
+              icon="ticket"
+              [hint]="
+                method === 'TARJETA'
+                  ? 'Número de autorización del comprobante de la terminal.'
+                  : 'Clave de rastreo o folio de la transferencia.'
+              "
+              [messages]="referenceIssues"
+            >
               <input
-                id="reference"
+                dgControl
                 name="reference"
                 placeholder="Número de referencia"
                 autocomplete="off"
-                minlength="3"
                 maxlength="255"
                 required
+                pattern="\s*\S[\s\S]+\S\s*"
                 [(ngModel)]="reference"
                 [disabled]="busy()"
               />
-            </label>
-
-            <label class="verify-check">
-              <input type="checkbox" name="verified" required [(ngModel)]="verified" [disabled]="busy()" />
-              <span>Confirmo que recibí correctamente el pago.</span>
-            </label>
+            </dg-field>
+            <dg-field kind="check" label="Confirmo que recibí correctamente el pago.">
+              <input
+                dgControl
+                type="checkbox"
+                name="verified"
+                required
+                [(ngModel)]="verified"
+                [disabled]="busy()"
+              />
+            </dg-field>
           }
         </article>
 
-        <!-- PANEL DERECHO: RESUMEN DE VENTA + TOTAL + BOTÓN CONFIRMAR COBRO (UBICACIÓN OBLIGATORIA) -->
-        <aside class="panel payment-right">
-          <div class="catalog-heading">
-            <div>
-              <h2>Resumen de venta</h2>
-              <p>{{ customer()?.nombre ?? 'Venta sin cliente registrado' }}</p>
-              <p>{{ itemCount() }} {{ itemCount() === 1 ? 'artículo' : 'artículos' }}</p>
-            </div>
+        <aside class="panel pos-summary">
+          <div>
+            <h2>Resumen de venta</h2>
+            <p class="pos-note">
+              <span>{{ customer()?.nombre ?? 'Venta sin cliente registrado' }}</span> ·
+              {{ itemCount() }} {{ itemCount() === 1 ? 'artículo' : 'artículos' }}
+            </p>
           </div>
-
-          <div class="cart-items">
+          <div class="pos-lines">
             @for (l of lines(); track l.p.id) {
-              <div class="cart-item">
-                <div class="cart-thumb">
-                  @if (images()[l.p.id]; as photo) {
-                    <img [src]="photo" alt="" referrerpolicy="no-referrer" (error)="imageFailed(l.p.id, photo)" />
-                  } @else {
-                    <span aria-hidden="true">—</span>
-                  }
-                </div>
-                <div class="cart-detail">
-                  <strong>{{ l.p.nombre }}</strong>
-                  <small>{{ l.n }} {{ l.n === 1 ? 'unidad' : 'unidades' }} · {{ peso(l.p.precio) }}</small>
-                </div>
-                <div class="cart-end">
-                  <strong>{{ lineTotal(l.p, l.n) }}</strong>
-                </div>
+              <div class="pos-kv">
+                <span>{{ l.n }} × {{ l.p.nombre }}</span>
+                <strong>{{ lineTotal(l.p, l.n) }}</strong>
               </div>
             }
           </div>
-
           @if (method === 'EFECTIVO') {
-            <div class="summary-cash-rows">
-              <div class="summary-kv">
-                <span>Efectivo recibido</span>
-                <strong>{{ currency(receivedCents()) }}</strong>
+            <div class="pos-block">
+              <div class="pos-kv">
+                <span>Efectivo recibido</span><strong>{{ currency(receivedCents()) }}</strong>
               </div>
-              @if (hasMissingAmount()) {
-                <div class="summary-kv missing">
-                  <span>Faltante</span>
-                  <strong>{{ currency(missingAmount()) }}</strong>
-                </div>
-              } @else if (hasChange()) {
-                <div class="summary-kv change">
-                  <span>Cambio a entregar</span>
-                  <strong>{{ currency(changeAmount()) }}</strong>
+              @if (hasChange()) {
+                <div class="pos-kv is-good">
+                  <span>Cambio</span><strong>{{ currency(changeAmount()) }}</strong>
                 </div>
               }
             </div>
           }
-
-          <div class="cart-total">
+          <div class="pos-total">
             <span>Total a cobrar · MXN</span>
             <strong>{{ currency(total()) }}</strong>
           </div>
-
           <button
             type="submit"
-            class="btn checkout confirm-charge"
-            [disabled]="busy() || blocked() || !valid()"
-            [attr.aria-busy]="busy()"
+            dgButton
+            class="pos-main pos-charge"
+            [busy]="busy()"
+            [disabled]="blocked() || !valid()"
+            [attr.aria-describedby]="chargeHint() ? 'charge-hint' : null"
           >
             @if (busy()) {
               Procesando pago…
             } @else {
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M20 8V5a2 2 0 0 0-2-2H6a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h12a2 2 0 0 0 2-2v-3" />
-                <path d="M2 7h16a2 2 0 0 1 2 2v2h-4a2 2 0 0 0 0 4h4v-4" />
-                <path d="M16 13h.01" />
-              </svg>
+              <dg-icon [name]="icons.lock" [size]="18" />
               <span>Confirmar cobro · {{ currency(total()) }}</span>
-              <svg class="confirm-charge-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
             }
           </button>
-
-          <p class="secure-foot">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
-            Operación segura con protección contra cobros duplicados
+          <p id="charge-hint" class="pos-note">
+            {{ chargeHint() || 'Operación segura con protección contra cobros duplicados.' }}
           </p>
         </aside>
-      </div>
-    </form>
+      </form>
+    }
   }
 </section>

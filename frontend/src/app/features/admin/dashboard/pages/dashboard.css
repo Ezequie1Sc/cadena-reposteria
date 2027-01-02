@@ -1,6 +1,3 @@
-:host {
-  display: block;
-}
 
 .dash-header {
   align-items: flex-end;
@@ -152,7 +149,7 @@
   align-items: start;
 }
 
-.card-head {
+.dash-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -161,7 +158,7 @@
   margin-bottom: 16px;
 }
 
-.card-head h2 {
+.dash-head h2 {
   margin: 3px 0 0;
   font-size: 1.06rem;
   font-weight: 650;
@@ -179,8 +176,8 @@
 
 .period-btn {
   min-width: 40px;
-  height: 30px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -230,14 +227,14 @@
 }
 
 .val-pos {
-  color: var(--positive);
+  color: var(--dg-good);
 }
 
 .val-neg {
-  color: var(--negative);
+  color: var(--dg-bad);
 }
 
-.plot {
+.dash-plot {
   margin: 8px 0 14px;
 }
 
@@ -254,6 +251,16 @@
   margin-bottom: 10px;
 }
 
+.recent-card .list-table {
+  overflow-x: auto;
+}
+
+@media (max-width: 760px) {
+  .recent-card {
+    container: list / inline-size;
+  }
+}
+
 /* BOTTOM BENTO */
 .bottom-bento {
   display: grid;
@@ -267,12 +274,8 @@
   gap: 16px;
 }
 
-.folio-cell {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .money-cell {
+  white-space: nowrap;
   font-weight: 640;
   font-variant-numeric: tabular-nums;
 }
@@ -302,25 +305,6 @@
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--text);
-}
-
-.empty {
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 6px;
-  padding: 36px 16px;
-  color: var(--muted);
-}
-
-.empty h3 {
-  margin: 4px 0 0;
-  color: var(--text);
-}
-
-.empty p {
-  margin: 0;
-  font-size: 0.84rem;
 }
 
 @media (max-width: 1240px) {

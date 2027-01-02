@@ -204,7 +204,7 @@ test('Angular + FastAPI real: sesión, catálogo, empleados y denegación por ro
   await oper('Mi caja');
   await page.getByLabel('Fondo inicial').fill('100.00');
   await page.getByRole('button', { name: 'Abrir turno' }).click();
-  await confirm();
+  await confirm('Abrir turno');
   await page.getByText(/Efectivo esperado/).waitFor();
   await capture('11-caja');
   await oper('Punto de venta');

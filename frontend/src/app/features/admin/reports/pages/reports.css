@@ -1,132 +1,14 @@
-:host {
-  display: block;
-}
-
-.report-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 2px 0 16px;
-}
-
-.report-tabs .current {
-  color: var(--primary-foreground);
-  background: var(--primary);
-  border-color: var(--primary);
-}
-
-.filters {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 20px;
-}
-
-.filters .field {
-  flex: 1 1 150px;
-}
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  align-self: center;
-  font-size: 0.84rem;
-}
-
-.check input {
-  width: 17px;
-  height: 17px;
-  accent-color: var(--primary);
-}
-
-.zone {
-  flex-basis: 100%;
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-
-.result {
-  padding: 0;
-  margin-top: 18px;
-  overflow: hidden;
-}
-
-.result header,
-.pages {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-}
-
-.result header {
-  border-bottom: 1px solid var(--border);
-}
-
-.result h2 {
-  font-size: 1.08rem;
-  margin: 0;
-}
-
-.result header span {
-  font-size: 0.78rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.pages {
-  justify-content: end;
-  gap: 0.5rem;
-  border-top: 1px solid var(--border);
-}
-
-.state {
-  padding: 36px 20px;
-  text-align: center;
-}
-
-.state h3 {
-  font-size: 1.04rem;
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-.report-bars {
-  display: grid;
-  gap: 10px;
-  margin: 16px 20px 22px;
-}
-
-.report-bars figcaption {
-  color: var(--muted);
-  font-size: 0.82rem;
-}
-
-.report-bars div {
-  display: grid;
-  grid-template-columns: minmax(80px, 1fr) 2fr minmax(72px, auto);
-  align-items: center;
-  gap: 12px;
-  font-size: 0.82rem;
-}
-
-.report-bars i {
-  height: 8px;
-  background: var(--accent);
-  border-radius: 4px;
-}
-
-.report-bars strong {
-  font-variant-numeric: tabular-nums;
-}
-
-.report-visual {
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--border);
-  display: grid;
-  gap: 14px;
-}
+/* Reportes. Complementa catalog.css y commerce.css. */
+.report-tabs { display: flex; gap: 8px; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: thin; }
+.report-tabs button { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; color: var(--dg-ink); background: var(--dg-paper); border: 1px solid var(--dg-stroke); border-radius: 999px; font: 580 0.875rem/1.35 var(--font-sans); transition: background-color var(--dg-speed), border-color var(--dg-speed), color var(--dg-speed); }
+.report-tabs button:hover { background: var(--dg-selected); }
+.report-tabs button[aria-pressed='true'] { color: var(--dg-on-accent); background: var(--dg-accent); border-color: var(--dg-accent); }
+.reports-page .page-header { align-items: center; }
+.reports-page .page-header .trade-quiet { flex: 1 1 240px; }
+.reports-page .report-check { align-self: end; }
+.report-visual { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 18px; background: color-mix(in srgb, var(--surface-soft) 45%, var(--surface)); border: 1px solid var(--dg-line); border-radius: var(--dg-card-radius); }
+.report-visual h3 { margin: 0; font: var(--dg-label); color: var(--dg-subtle); }
+.report-visual small { font: var(--dg-help); color: var(--dg-subtle); }
+.report-total { display: grid; gap: 2px; margin: 0; font: var(--dg-label); color: var(--dg-subtle); }
+.report-total strong { font: 720 clamp(1.5rem, 4vw, 2.1rem)/1.25 var(--font-sans); letter-spacing: -0.035em; color: var(--dg-ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.reports-page dg-data-table { display: block; container: list / inline-size; }

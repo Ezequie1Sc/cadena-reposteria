@@ -1,13 +1,37 @@
-import { Component, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  ViewEncapsulation,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { posIcons } from '../../shared/components/icon/pos-icons';
 import { FormsModule } from '@angular/forms';
 import { StorePage, Shift, Named } from './common';
+import { reportZone } from '../../core/config/api-config';
 import { AnimatedNumber } from '../../shared/charts/animated-number';
+import { EmptyState, Skeleton } from '../../shared/components/feedback/feedback';
+import { NavIcon } from '../../shared/components/icon/icon';
+import { DgAlert } from '../../shared/ui/alert';
+import { DgBadge, type BadgeTone } from '../../shared/ui/badge';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgForm } from '../../shared/ui/forms/form';
+import { DgModal } from '../../shared/ui/modal';
+import { DgPagination } from '../../shared/ui/pagination';
 
 interface Move {
   id: number;
   tipo: string;
   importe: string;
   motivo: string | null;
+  fecha?: string;
 }
 
 interface Totals {
@@ -37,9 +61,29 @@ type CashModal = 'income' | 'withdrawal' | 'close' | null;
 type CashTab = 'movements' | 'history';
 
 @Component({
-  imports: [FormsModule, AnimatedNumber],
+  imports: [
+    FormsModule,
+    AnimatedNumber,
+    EmptyState,
+    Skeleton,
+    NavIcon,
+    DgAlert,
+    DgBadge,
+    DgButton,
+    DgControl,
+    DgField,
+    DgForm,
+    DgModal,
+    DgPagination,
+  ],
   templateUrl: './cash.html',
-  styleUrl: './cash.css',
+  styleUrls: [
+    '../../../styles/design-system.css',
+    '../admin/catalog/catalog.css',
+    '../commerce/commerce.css',
+    './cash.css',
+  ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class Cash extends StorePage {
   readonly boxes = signal<(Named & { sucursal_id: number })[]>([]);
@@ -73,8 +117,138 @@ export class Cash extends StorePage {
   boxOffset = 0;
   moveOffset = 0;
 
+  // ========================================
+  // PRESENTACIÓN
+  // ========================================
+
+  readonly icons = posIcons;
+  readonly moneyPattern = '[0-9]{1,13}([.][0-9]{1,2})?';
+  readonly positivePattern = '(?!0+([.]0+)?$)' + this.moneyPattern;
+  readonly moneyIssues = {
+    required: 'Escribe el importe. Usa 0.00 si no hay efectivo.',
+    pattern: 'Usa solo números y punto decimal, por ejemplo 1250.50.',
+  };
+  readonly movementIssues = {
+    required: 'Escribe el importe del movimiento.',
+    pattern: 'Usa un importe mayor que cero, por ejemplo 250.00.',
+  };
+  readonly reasonIssues = {
+    required: 'Describe el motivo del movimiento.',
+    pattern: 'Describe el motivo con al menos 3 caracteres.',
+  };
+  readonly boxIssues = {
+    required: 'Escribe el nombre de la caja.',
+    pattern: 'Escribe el nombre de la caja.',
+  };
+  /** La primera carga terminó correctamente. */
+  readonly loaded = signal(false);
+  /** Últimos importes del turno: evitan el parpadeo mientras se actualizan. */
+  private readonly kept = signal<{ id: number; expected: string | null; totals: Totals } | null>(null);
+  private readonly recent = computed(() => {
+    const kept = this.kept();
+    return this.busy() && kept?.id === this.selected()?.id ? kept : null;
+  });
+  readonly balance = computed(() => this.expected() ?? this.recent()?.expected ?? null);
+  readonly totals = computed(() => this.summary() ?? this.recent()?.totals ?? null);
+  private readonly dialog = viewChild(DgModal);
+  private readonly shiftTitle = viewChild<ElementRef<HTMLElement>>('shiftTitle');
+  private readonly injector = inject(Injector);
+  private opener: HTMLElement | null = null;
+
+  readonly create = async () => this.act('create');
+  readonly openShift = async () => this.act('open');
+  readonly move = async () => this.act('move');
+  readonly closeShift = async () => this.act('close');
+
+  constructor() {
+    super();
+    effect(() => this.dialog()?.open());
+    effect(() => {
+      const totals = this.summary();
+      const shift = this.selected();
+      if (totals && shift) this.kept.set({ id: shift.id, expected: this.expected(), totals });
+    });
+    // Al terminar una operación, el foco vuelve al control que la abrió.
+    effect(() => {
+      if (this.modal() || this.busy()) return;
+      const opener = untracked(() => this.opener);
+      if (!opener) return;
+      this.opener = null;
+      afterNextRender(
+        () =>
+          (opener.isConnected && !opener.matches(':disabled')
+            ? opener
+            : this.shiftTitle()?.nativeElement
+          )?.focus(),
+        { injector: this.injector },
+      );
+    });
+  }
+
+  private show$(kind: CashModal) {
+    this.opener = document.activeElement as HTMLElement | null;
+    this.modal.set(kind);
+  }
+
+  when(date: string | null | undefined): string {
+    return date
+      ? new Date(date).toLocaleString('es-MX', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: reportZone,
+        })
+      : '';
+  }
+
+  dismiss() {
+    void this.dialog()?.close();
+  }
+
+  showingMoves(): boolean {
+    return this.tab() === 'movements' && !!this.selected();
+  }
+
+  branchLabel(id: number): string {
+    return this.branches().find((b) => b.id === id)?.nombre ?? 'Sucursal ' + id;
+  }
+
+  /** Diferencia del corte de un turno cerrado, a partir de los importes registrados. */
+  cutOf(s: Shift): string | null {
+    if (s.estado === 'ABIERTA' || s.contado === null || s.esperado_cierre === null) return null;
+    return (
+      (Math.round(Number(s.contado) * 100) - Math.round(Number(s.esperado_cierre) * 100)) /
+      100
+    ).toFixed(2);
+  }
+
+  cutTone(difference: string | number): BadgeTone {
+    const value = Number(difference);
+    return value === 0 ? 'positive' : value < 0 ? 'negative' : 'warning';
+  }
+
+  cutLabel(difference: string | number): string {
+    const value = Number(difference);
+    return value === 0 ? 'Caja cuadrada' : value < 0 ? 'Faltante' : 'Sobrante';
+  }
+
+  async viewShift(s: Shift) {
+    await this.showHistory(s);
+    afterNextRender(
+      () => {
+        const title = this.shiftTitle()?.nativeElement;
+        title?.focus({ preventScroll: true });
+        title?.scrollIntoView({ block: 'center' });
+      },
+      { injector: this.injector },
+    );
+  }
+
   ngOnInit() {
-    void this.run(async () => {
+    void this.start();
+  }
+
+  start() {
+    return this.run(async () => {
       if (this.auth.isAdmin()) {
         const result = await this.api.get<{
           sucursales: Named[];
@@ -84,6 +258,7 @@ export class Cash extends StorePage {
       }
 
       await this.load();
+      this.loaded.set(true);
     });
   }
 
@@ -272,7 +447,7 @@ export class Cash extends StorePage {
     this.reason = '';
     this.type = kind === 'income' ? 'INGRESO' : 'RETIRO';
 
-    this.modal.set(kind);
+    this.show$(kind);
   }
 
   recoverMovement() {
@@ -289,9 +464,7 @@ export class Cash extends StorePage {
     this.reason = pending.body.motivo;
     this.type = pending.body.tipo;
 
-    this.modal.set(
-      this.type === 'RETIRO' ? 'withdrawal' : 'income',
-    );
+    this.show$(this.type === 'RETIRO' ? 'withdrawal' : 'income');
   }
 
   openClose() {
@@ -305,8 +478,7 @@ export class Cash extends StorePage {
     this.error.set('');
     this.notice.set('');
     this.count = '';
-
-    this.modal.set('close');
+    this.show$('close');
   }
 
   closeModal() {
@@ -394,22 +566,30 @@ export class Cash extends StorePage {
     }[kind];
 
     const description = {
-      open: 'Fondo inicial ' + this.peso(this.fund),
-
-      create: this.boxName,
+      open:
+        this.boxLabel(this.boxId ?? 0)
+        + '\nFondo inicial: '
+        + this.peso(this.fund)
+        + '\n\nComprueba que este efectivo esté en la caja.',
+      create: this.boxName.trim() + '\n' + this.branchLabel(this.branch ?? 0),
 
       move:
-        this.type
-        + ' · '
+        this.moveLabel(this.type)
+        + ': '
         + this.peso(this.amount)
-        + ' · '
-        + this.reason,
+        + '\nMotivo: '
+        + this.reason.trim(),
 
       close:
-        'Efectivo contado '
+        'Efectivo esperado: '
+        + this.peso(this.expected() ?? 0)
+        + '\nEfectivo contado: '
         + this.peso(this.count)
-        + ' · Diferencia '
-        + this.peso(this.difference() ?? 0),
+        + '\n'
+        + this.differenceLabel()
+        + ': '
+        + this.peso(this.difference() ?? 0)
+        + '\n\nNecesitarás abrir otro turno para seguir vendiendo.',
     }[kind];
 
     return this.run(async () => {
@@ -513,7 +693,7 @@ export class Cash extends StorePage {
                   : 'Caja registrada correctamente.',
           );
         },
-        'Confirmar',
+        kind === 'move' ? 'Confirmar movimiento' : title,
         kind === 'close',
       );
 

@@ -13,6 +13,8 @@ export interface Shift {
   fondo: string;
   contado: string | null;
   esperado_cierre: string | null;
+  apertura?: string;
+  cierre?: string | null;
 }
 export interface Item extends Named {
   sku: string;

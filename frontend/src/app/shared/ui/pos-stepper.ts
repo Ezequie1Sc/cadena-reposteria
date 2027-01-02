@@ -118,7 +118,10 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
       }
       @media (max-width: 480px) {
         .stepper {
-          gap: 8px;
+          gap: 6px;
+        }
+        .connector {
+          min-width: 0;
         }
         .step {
           font-size: 0.76rem;
