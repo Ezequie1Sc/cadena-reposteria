@@ -1,11 +1,7 @@
 <section class="dg-section" [formGroup]="form()" aria-labelledby="branch-location-title">
   <h3 id="branch-location-title"><dg-icon [name]="icons.pin" [size]="18" /> Ubicación</h3>
   <p class="lead">
-    @if (credit()) {
-      Busca la dirección o mueve el mapa hasta la entrada. Completaremos la dirección por ti.
-    } @else {
-      Mueve el mapa hasta la entrada de la sucursal y escribe su dirección.
-    }
+    Busca la dirección o mueve el mapa hasta la entrada. Completaremos la dirección por ti.
   </p>
 
   <div class="map" [class.failed]="mapState() === 'error'">
@@ -31,92 +27,80 @@
       </div>
     }
 
-    @if (credit()) {
-      <div class="search" (focusout)="leaveSearch($event)">
-        <div class="search-box">
-          <dg-icon name="search" [size]="17" />
-          <input
-            type="text"
-            #searchInput
-            role="combobox"
-            aria-label="Buscar dirección o lugar"
-            aria-autocomplete="list"
-            aria-controls="branch-places"
-            [attr.aria-expanded]="listOpen()"
-            [attr.aria-activedescendant]="
-              listOpen() && active() >= 0 ? 'branch-place-' + active() : null
-            "
-            autocomplete="off"
-            maxlength="200"
-            placeholder="Busca una calle, colonia o lugar"
+    <div class="search" (focusout)="leaveSearch($event)">
+      <div class="search-box">
+        <dg-icon name="search" [size]="17" />
+        <input
+          type="text"
+          #searchInput
+          role="combobox"
+          aria-label="Buscar dirección o lugar"
+          aria-autocomplete="list"
+          aria-controls="branch-places"
+          [attr.aria-expanded]="listOpen()"
+          [attr.aria-activedescendant]="
+            listOpen() && active() >= 0 ? 'branch-place-' + active() : null
+          "
+          autocomplete="off"
+          maxlength="200"
+          placeholder="Busca una calle, colonia o lugar"
+          [disabled]="busy()"
+          [value]="query()"
+          (input)="type($any($event.target).value)"
+          (keydown)="searchKey($event)"
+        />
+        @if (searchState() === 'loading') {
+          <span class="dg-spin" aria-hidden="true"></span>
+        }
+        @if (query()) {
+          <button
+            type="button"
+            aria-label="Borrar búsqueda"
             [disabled]="busy()"
-            [value]="query()"
-            (input)="type($any($event.target).value)"
-            (keydown)="searchKey($event)"
-          />
-          @if (searchState() === 'loading') {
-            <span class="dg-spin" aria-hidden="true"></span>
-          }
-          @if (onDemand() && query().trim().length > 2 && searchState() === 'idle') {
-            <button
-              type="button"
-              class="go"
-              [disabled]="busy()"
-              (click)="searchInput.focus(); search()"
+            (click)="type(''); searchInput.focus()"
+          >
+            <dg-icon name="close" [size]="16" />
+          </button>
+        }
+      </div>
+      <div class="results" [hidden]="!listOpen()">
+        <ul id="branch-places" role="listbox" aria-label="Lugares encontrados">
+          @for (place of results(); track $index) {
+            <li
+              role="option"
+              [id]="'branch-place-' + $index"
+              [attr.aria-selected]="active() === $index"
+              (mousedown)="$event.preventDefault()"
+              (mousemove)="active.set($index)"
+              (click)="pick(place)"
             >
-              Buscar
-            </button>
-          }
-          @if (query()) {
-            <button
-              type="button"
-              aria-label="Borrar búsqueda"
-              [disabled]="busy()"
-              (click)="type(''); searchInput.focus()"
-            >
-              <dg-icon name="close" [size]="16" />
-            </button>
-          }
-        </div>
-        <div class="results" [hidden]="!listOpen()">
-          <ul id="branch-places" role="listbox" aria-label="Lugares encontrados">
-            @for (place of results(); track $index) {
-              <li
-                role="option"
-                [id]="'branch-place-' + $index"
-                [attr.aria-selected]="active() === $index"
-                (mousedown)="$event.preventDefault()"
-                (mousemove)="active.set($index)"
-                (click)="pick(place)"
+              <dg-icon [name]="icons.pin" [size]="17" />
+              <span
+                >{{ place.title }}<small>{{ place.detail }}</small></span
               >
-                <dg-icon [name]="icons.pin" [size]="17" />
-                <span
-                  >{{ place.title }}<small>{{ place.detail }}</small></span
-                >
-              </li>
+            </li>
+          }
+        </ul>
+        <div role="status" class="search-note">
+          @switch (searchState()) {
+            @case ('loading') {
+              Buscando…
             }
-          </ul>
-          <div role="status" class="search-note">
-            @switch (searchState()) {
-              @case ('loading') {
-                Buscando…
-              }
-              @case ('error') {
-                {{ searchError() }}
-                <button type="button" class="text" (click)="searchInput.focus(); search()">
-                  Reintentar
-                </button>
-              }
-              @case ('ready') {
-                @if (!results().length) {
-                  Sin resultados. Prueba con la calle y la ciudad.
-                }
+            @case ('error') {
+              {{ searchError() }}
+              <button type="button" class="text" (click)="searchInput.focus(); search()">
+                Reintentar
+              </button>
+            }
+            @case ('ready') {
+              @if (!results().length) {
+                Sin resultados. Prueba con la calle y la ciudad.
               }
             }
-          </div>
+          }
         </div>
       </div>
-    }
+    </div>
 
     <button
       type="button"
@@ -144,11 +128,7 @@
             {{ foundText() }}
           }
           @default {
-            {{
-              credit()
-                ? 'Al confirmar completaremos la dirección.'
-                : 'Podrás escribir la dirección después de confirmar.'
-            }}
+            Al confirmar completaremos la dirección.
           }
         }
       </p>
@@ -200,11 +180,7 @@
       <dg-icon [name]="icons.pin" [size]="20" />
       <p role="status">
         <strong>Sin ubicación seleccionada</strong>
-        {{
-          credit()
-            ? 'Busca la dirección o acerca el mapa hasta distinguir las calles.'
-            : 'Acerca el mapa hasta distinguir las calles.'
-        }}
+        Busca la dirección o acerca el mapa hasta distinguir las calles.
       </p>
       <div class="actions">
         @if (moved()) {
@@ -327,13 +303,9 @@
         autocomplete="off"
     /></dg-field>
   </div>
-  @if (credit(); as provider) {
-    <p class="credit">
-      Direcciones de <a [href]="provider.url" target="_blank" rel="noopener">{{ provider.name }}</a>
-      con datos de
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
-        >OpenStreetMap</a
-      >.
-    </p>
-  }
+  <p class="credit">
+    Direcciones de <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>
+    con datos de
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.
+  </p>
 </section>

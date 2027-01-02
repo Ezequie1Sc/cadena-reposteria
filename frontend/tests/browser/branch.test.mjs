@@ -45,17 +45,15 @@ const style = {
     { id: 'water', type: 'fill', source: 'land', paint: { 'fill-color': '#00f' } },
   ],
 };
-const feature = (properties, lng = -89.6195, lat = 20.9755) => ({
-  type: 'Feature',
-  properties: { city: 'Mérida', state: 'Yucatán', country: 'México', ...properties },
-  geometry: { type: 'Point', coordinates: [lng, lat] },
+const feature = (fields, lon = -89.6195, lat = 20.9755) => ({
+  lat, lon, localidad: 'Mérida', estado: 'Yucatán', ...fields,
 });
 const house = feature({
-  type: 'house',
-  street: 'Paseo de Montejo',
-  housenumber: '485',
-  district: 'Centro',
-  postcode: '97000',
+  tipo: 'house',
+  calle: 'Paseo de Montejo',
+  numero_exterior: '485',
+  colonia: 'Centro',
+  codigo_postal: '97000',
 });
 
 async function start(t, options = {}) {
@@ -76,12 +74,14 @@ async function start(t, options = {}) {
   await page.route('https://tiles.openfreemap.org/**', async (route) =>
     (await options.tiles?.(route)) ? undefined : route.fulfill({ json: style }),
   );
-  await page.route('https://photon.komoot.io/**', async (route) => {
+  await page.route('**/api/geocoding/**', async (route) => {
     const url = new URL(route.request().url());
+    assert.match(route.request().headers().authorization, /^Bearer /);
+    assert.equal(url.searchParams.has('apiKey'), false);
     geo.push(url);
     const custom = await options.places?.(url, route);
     if (custom === true) return;
-    await route.fulfill({ json: { features: custom ?? [house] } });
+    await route.fulfill({ json: custom ?? [house] });
   });
   if (options.script) await page.addInitScript(options.script);
   const calls = await openBranches(page, server.url, options);
@@ -184,9 +184,9 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
   });
 
   test('Alta sin mapa: las coordenadas siguen siendo opcionales y se omiten', async (t) => {
-    const { page, calls } = await start(t, { geocoding: false });
+    const { page, calls } = await start(t);
     await create(page);
-    assert.equal(await page.locator('.search').count(), 0);
+    assert.equal(await page.locator('.search').count(), 1);
     for (const [key, text] of Object.entries({
       nombre: 'Norte',
       direccion: 'Calle 1',
@@ -230,7 +230,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
 
   test('Edición: mover no pisa la dirección guardada, sugerir, restaurar y quitar', async (t) => {
     const neighbor = structuredClone(house);
-    neighbor.geometry.coordinates = [-89.6225, 20.9671];
+    [neighbor.lon, neighbor.lat] = [-89.6225, 20.9671];
     const { page, calls } = await start(t, { places: () => [neighbor] });
     await edit(page);
     await drag(page, 80, 30);
@@ -257,7 +257,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
 
   test('Marcador fijo: mover no consulta, confirmar consulta una vez y aviso si falta confirmar', async (t) => {
     const { page, calls, geo } = await start(t, {
-      places: () => [feature({ type: 'street', name: 'Calle 61' }, -89.6237, 20.9674)],
+      places: () => [feature({ tipo: 'street', calle: 'Calle 61' }, -89.6237, 20.9674)],
     });
     await edit(page);
     const place = () => page.locator('.pin svg').boundingBox();
@@ -296,19 +296,19 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     t.after(() => free());
     const { page } = await start(t, {
       places: async (url) => {
-        if (url.pathname !== '/reverse') return [house];
+        if (url.pathname !== '/api/geocoding/reverse') return [house];
         await gate;
         const { lat, lon } = Object.fromEntries(url.searchParams);
         // Sin localidad: se usa el municipio, sin inventar el resto.
         return [
           feature(
             {
-              type: 'street',
-              name: 'Calle Real',
-              city: undefined,
-              county: 'Municipio de Campeche',
-              state: 'Campeche',
-              locality: 'San Román',
+              tipo: 'street',
+              calle: 'Calle Real',
+              localidad: undefined,
+              municipio: 'Campeche',
+              estado: 'Campeche',
+              colonia: 'San Román',
             },
             +lon,
             +lat,
@@ -335,72 +335,76 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
   test('Dirección de otro estado, sin depender de la ubicación del administrador', async (t) => {
     const remote = feature(
       {
-        type: 'house',
-        street: 'Avenida Chapultepec',
-        housenumber: '120',
-        district: 'Americana',
-        city: 'Guadalajara',
-        state: 'Jalisco',
-        postcode: '44160',
+        tipo: 'house',
+        calle: 'Avenida Chapultepec',
+        numero_exterior: '120',
+        colonia: 'Americana',
+        localidad: 'Guadalajara',
+        estado: 'Jalisco',
+        codigo_postal: '44160',
       },
       -103.3686,
       20.6737,
     );
-    for (const provider of ['photon', 'geoapify']) {
-      const asked = [];
-      const { page, calls } = await start(t, {
-        context: {
-          permissions: ['geolocation'],
-          geolocation: { latitude: 20.97, longitude: -89.62, accuracy: 12 },
-        },
-        places: () => [remote],
-        ...(provider === 'geoapify' && { geocoding: { provider, key: 'clave-de-prueba' } }),
-      });
-      await page.route('https://api.geoapify.com/**', (route) => {
-        const url = new URL(route.request().url());
-        asked.push(url);
-        const place = structuredClone(remote);
-        place.properties.result_type = 'building';
-        return route.fulfill({ json: { type: 'FeatureCollection', features: [place] } });
-      });
-      page.on('request', (r) => r.url().includes('photon') && asked.push(new URL(r.url())));
-      await create(page);
-      // Primero consulta su propia posición, en Mérida. La búsqueda no se ve afectada.
-      await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
-      await page.getByText('¿Es aquí la sucursal?').waitFor();
-      await find(page, 'Chapultepec 120 Guadalajara');
-      const query = asked.find((url) => /api\/?$|autocomplete/.test(url.pathname)).searchParams;
-      for (const bias of ['lat', 'lon', 'bias']) assert.equal(query.get(bias), null);
-      await page.keyboard.press('Enter');
-      await page
-        .getByText(/Avenida Chapultepec 120, Americana, Guadalajara/)
-        .last()
-        .waitFor();
-      await confirm(page);
-      await field(page, 'nombre').fill('Chapultepec');
-      await submit(page);
-      await page.locator('dialog.dg-modal').waitFor({ state: 'detached' });
-      const [{ body }] = writes(calls);
-      assert.deepEqual(body, {
-        nombre: 'Chapultepec',
-        direccion: 'Avenida Chapultepec 120, Americana',
-        ciudad: 'Guadalajara',
-        estado: 'Jalisco',
-        codigo_postal: '44160',
-        latitud: '20.6737000',
-        longitud: '-103.3686000',
-        codigo: 'SUC-001',
-      });
-    }
+    const { page, calls, geo: asked } = await start(t, {
+      context: {
+        permissions: ['geolocation'],
+        geolocation: { latitude: 20.97, longitude: -89.62, accuracy: 12 },
+      },
+      places: () => [remote],
+    });
+    await create(page);
+    // Primero consulta su propia posición, en Mérida. La búsqueda no se ve afectada.
+    await page.getByRole('button', { name: 'Usar mi ubicación' }).click();
+    await page.getByText('¿Es aquí la sucursal?').waitFor();
+    await find(page, 'Chapultepec 120 Guadalajara');
+    const query = asked.find((url) => /autocomplete$/.test(url.pathname)).searchParams;
+    for (const bias of ['lat', 'lon', 'bias']) assert.equal(query.get(bias), null);
+    await page.keyboard.press('Enter');
+    await page
+      .getByText(/Avenida Chapultepec 120, Americana, Guadalajara/)
+      .last()
+      .waitFor();
+    await confirm(page);
+    await field(page, 'nombre').fill('Chapultepec');
+    await submit(page);
+    await page.locator('dialog.dg-modal').waitFor({ state: 'detached' });
+    const [{ body }] = writes(calls);
+    assert.deepEqual(body, {
+      nombre: 'Chapultepec',
+      direccion: 'Avenida Chapultepec 120, Americana',
+      ciudad: 'Guadalajara',
+      estado: 'Jalisco',
+      codigo_postal: '44160',
+      latitud: '20.6737000',
+      longitud: '-103.3686000',
+      codigo: 'SUC-001',
+    });
+  });
+
+  test('Localidad y municipio distintos se conservan al confirmar', async (t) => {
+    const { page } = await start(t, {
+      places: () => [feature({
+        tipo: 'street', calle: 'Calle 12', localidad: 'Dzitbalché',
+        municipio: 'Municipio de prueba', estado: 'Campeche', colonia: 'Centro',
+      }, -90.05, 20.32)],
+    });
+    await create(page);
+    await find(page, 'Calle 12');
+    await page.keyboard.press('Enter');
+    await confirm(page);
+    assert.equal(await value(page, 'direccion'), 'Calle 12, Centro, Municipio de prueba');
+    assert.equal(await value(page, 'ciudad'), 'Dzitbalché');
+    assert.equal(await value(page, 'codigo_postal'), '');
   });
 
   test('Una corrección manual sobrevive a otra búsqueda y lo automático se actualiza', async (t) => {
     const other = feature(
       {
-        type: 'house',
-        street: 'Calle 20',
-        housenumber: '8',
-        city: 'Progreso',
+        tipo: 'house',
+        calle: 'Calle 20',
+        numero_exterior: '8',
+        localidad: 'Progreso',
       },
       -89.66,
       21.28,
@@ -425,7 +429,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
 
   test('Una ciudad solo centra el mapa. No propone una ubicación', async (t) => {
     const { page } = await start(t, {
-      places: () => [feature({ type: 'city', name: 'Mérida' })],
+      places: () => [feature({ tipo: 'city', nombre: 'Mérida' })],
     });
     await create(page);
     await find(page, 'Mérida');
@@ -487,8 +491,7 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
     const search = page.locator('.search input');
     await search.fill('Montejo');
     await page.waitForTimeout(700);
-    assert.equal(geo.length, 0, 'Photon no se consulta mientras se escribe');
-    await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    assert.equal(geo.length, 1, 'Una consulta tras la pausa de escritura');
     await page.getByText(/demasiadas consultas/).waitFor();
     mode = 'down';
     await page.locator('.results').getByRole('button', { name: 'Reintentar' }).click();
@@ -551,11 +554,11 @@ describe('Formulario de sucursal', { concurrency: 4 }, () => {
         return [
           feature(
             {
-              type: 'house',
-              street: 'Calle 23',
-              housenumber: '101',
-              city: 'Progreso',
-              postcode: '97320',
+              tipo: 'house',
+              calle: 'Calle 23',
+              numero_exterior: '101',
+              localidad: 'Progreso',
+              codigo_postal: '97320',
             },
             here.longitude,
             here.latitude,

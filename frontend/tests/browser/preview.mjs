@@ -87,6 +87,5 @@ await new Promise((ready) => api.listen(0, '127.0.0.1', ready));
 process.env.DG_TEST_API = 'http://127.0.0.1:' + api.address().port;
 const { url } = await frontendServer({
   port: Number(process.env.PORT ?? 4220),
-  config: { geocoding: { provider: 'photon', url: 'https://photon.komoot.io/' } },
 });
 console.log('Revisión: ' + url.replace('127.0.0.1', 'localhost') + '/login');

@@ -1,36 +1,63 @@
-BÚSQUEDA DE DIRECCIONES: CONFIGURACIÓN PENDIENTE PARA PRODUCCIÓN
+Geocodificación de sucursales en México
 
-Estado
-  Desarrollo   Photon, ya configurado en config/local/config.json. No usa clave.
-  Demo         Photon, en config/demo/config.json. Es la configuración que usa la web publicada hoy.
-  Comercial    Pendiente. public/config.json no declara proveedor, así que el buscador de
-               direcciones no aparece. El mapa, el marcador y la captura manual sí funcionan.
-               No hace falta resolverlo para publicar el resto de la aplicación.
+Angular siempre usa apiBaseUrl y la sesión de administrador. No colocar la clave
+en Angular, Vercel, Flutter, config.json, argumentos de compilación ni imágenes.
+Solo FastAPI recibe GEOAPIFY_API_KEY. El mapa conserva la atribución visible
+a Geoapify y OpenStreetMap. Los formularios siguen admitiendo captura manual.
 
-Por qué dos proveedores
-  Photon (photon.komoot.io) es un servidor público de demostración: pide un uso moderado y no
-  garantiza disponibilidad. Sirve para desarrollar, no para operar.
-  Geoapify permite uso comercial, también en su plan gratuito, con un límite diario de
-  solicitudes y con atribución visible a Geoapify y OpenStreetMap. El formulario ya muestra la
-  atribución del proveedor activo. Revisa los términos y límites vigentes al crear la cuenta.
+Configuración
+- Desarrollo normal: desde backend/, agregar GEOAPIFY_API_KEY al .env local
+  ignorado por Git, junto con la configuración local existente. Reiniciar
+  FastAPI. Usar una base de desarrollo. En frontend/ ejecutar
+  npm start -- --configuration local --host 127.0.0.1 --port 4200
+  para que /api vaya a 127.0.0.1:8000. El modo development por defecto
+  toma public/config.json y puede apuntar al backend comercial.
+- Pruebas: APP_ENV=test ignora .env deliberadamente. Para una revisión real
+  con SQLite temporal, inyectar únicamente GEOAPIFY_API_KEY en el entorno del
+  proceso de frontend/tests/browser/fastapi-fixture.py antes de iniciarlo.
+  La suite automatizada usa dobles de prueba y no consume créditos.
+- Render: configurar la variable secreta en Environment del servicio FastAPI
+  de cada entorno. Aplicar el cambio al reiniciar el servicio autorizado.
+- Docker: inyectar al arrancar con --env GEOAPIFY_API_KEY desde el entorno
+  seguro del host. Excluir .env del contexto de build. No usar ARG ni COPY.
+- AWS: guardar en Secrets Manager y referenciar desde secrets de la definición
+  de tarea ECS con name GEOAPIFY_API_KEY y valueFrom igual al ARN. Dar al rol
+  de ejecución acceso solo a ese secreto. Renovar tareas tras rotarlo.
+- Permitir salida HTTPS a api.geoapify.com. Si se restringe la clave por IP,
+  usar la IP de salida estable del servidor. No registrar URLs con query en
+  proxy, Uvicorn ni APM. Confiar cabeceras de IP solo desde proxies conocidos.
 
-Pasos para activar Geoapify
-  1. Crea un proyecto en https://myprojects.geoapify.com y genera una clave para este uso.
-  2. Restringe la clave a los dominios de producción (orígenes permitidos). Es indispensable:
-     la clave viaja en el navegador y cualquier visitante puede verla.
-  3. Agrega el bloque "geocoding" al config.json que sirve el despliegue. El formato está en
-     config/geocodificacion.ejemplo.json. Hazlo en el paso de publicación, a partir de una
-     variable secreta del proveedor de hospedaje.
-  4. No escribas la clave en public/config.json ni en otro archivo del repositorio.
-  5. Comprueba en producción: buscar una dirección, elegirla, mover el marcador y guardar.
-     El adaptador de Geoapify se escribió con su documentación y aún no se ha probado con una
-     clave real.
+Contrato
+GET /geocoding/autocomplete?q=... (3 a 200 caracteres, hasta seis resultados).
+GET /geocoding/reverse?lat=...&lon=... (hasta un resultado).
+Ambos requieren Bearer de administrador y devuelven una lista. Cada elemento
+contiene lat, lon, tipo, nombre, calle, numero_exterior, colonia, localidad,
+municipio, estado y codigo_postal. Los datos postales ausentes son null.
+revisar_direccion advierte si difieren calles, números o CP a 30 m o menos.
+La inversa elige el candidato mexicano más cercano entre cuatro resultados
+de una consulta. No combina datos de distintos domicilios. La búsqueda prioriza
+localidades escritas entre comas. Si solo hay otras localidades del municipio
+y el proveedor aporta una variante con distinta acentuación, se permite una
+consulta adicional para encontrar la localidad solicitada.
+La búsqueda limita el país a MX sin usar el GPS como sesgo. La inversa valida
+el país devuelto. Un resultado vacío no indica que el proveedor haya fallado.
+El usuario confirma el punto y puede corregir los campos. La dirección guarda
+calle, número, colonia y municipio si difiere de la localidad. Ciudad usa la
+localidad o, si falta, el municipio. No hay cambios de esquema.
 
-Opciones del bloque "geocoding"
-  provider   "photon" o "geoapify".
-  key        Obligatoria con Geoapify. Photon la ignora.
-  url        Obligatoria con Photon. Opcional con Geoapify. Solo admite https.
-
-La aplicación lee config.json al abrirse, así que cambiar de proveedor no requiere compilar.
-Si el bloque falta, es inválido o no tiene clave, el buscador se oculta sin producir errores.
-Si se agota el límite o falla el servicio, el formulario avisa y permite la captura manual.
+Operación
+- Ventana móvil compartida entre rutas de 30 consultas/min por administrador
+  y 120/min por IP. Incluye aciertos de caché. Los límites y la caché son
+  por proceso. Con varias réplicas, coordinar cuota en gateway o almacén común.
+- Solo resultados normalizados no vacíos en memoria, hasta 512 entradas,
+  TTL de una hora y limpieza al consultar. Sin caché HTTP ni persistencia.
+  Respetar atribución, condiciones del plan y presupuesto de créditos.
+  https://www.geoapify.com/terms-and-conditions/
+  https://www.geoapify.com/exceeding-google-geocoding-api-rate-limit-with-over_query_limit-status/
+- 401/403 sesión o permisos, 422 entrada inválida, 429 cuota, 502 proveedor,
+  503 clave ausente, 504 timeout. Sin reintentos automáticos. Timeout de
+  cinco segundos por fase HTTP. Desplegar primero la API, después el cliente.
+- Validación real: buscar puntos públicos de Hecelchakán, Calkiní, Guadalajara,
+  Oaxaca y Tijuana desde otra ubicación. Confirmar GPS o mover el mapa y
+  confirmar. Comparar calle, colonia, localidad, municipio, estado y CP con
+  referencias conocidas. No deducir precisión postal de una coincidencia de ciudad.

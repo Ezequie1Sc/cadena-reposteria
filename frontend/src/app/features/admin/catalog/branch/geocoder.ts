@@ -1,3 +1,8 @@
+import { inject, Injectable } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { firstValueFrom, fromEvent, takeUntil, timeout } from 'rxjs';
+import { Api, Query } from '../../../../core/http/api';
+
 export const addressKeys = ['direccion', 'ciudad', 'estado', 'codigo_postal'] as const;
 export type AddressKey = (typeof addressKeys)[number];
 export type Address = Record<AddressKey, string>;
@@ -15,23 +20,13 @@ export interface Place extends Point {
   address: Address;
   /** Calle y colonia, sin número. */
   road: string;
+  review: boolean;
 }
 export class GeocodingError extends Error {
   constructor(readonly kind: 'offline' | 'limit' | 'provider') {
     super(kind);
   }
 }
-
-interface Feature {
-  properties?: Record<string, unknown>;
-  geometry?: { coordinates?: unknown };
-}
-interface Settings {
-  provider: 'photon' | 'geoapify';
-  url: string;
-  key: string;
-}
-const defaults: Record<string, string> = { geoapify: 'https://api.geoapify.com/v1/geocode/' };
 
 export function metersBetween(a: Point, b: Point) {
   const rad = Math.PI / 180;
@@ -40,151 +35,89 @@ export function metersBetween(a: Point, b: Point) {
   return Math.hypot(x, y) * 6371008;
 }
 
-/** Se comparte entre formularios: reabrir no repite consultas. */
-const cache = new Map<string, Place[]>();
+interface Result {
+  lat: number;
+  lon: number;
+  tipo: string;
+  revisar_direccion: boolean;
+  nombre: string | null;
+  calle: string | null;
+  numero_exterior: string | null;
+  colonia: string | null;
+  localidad: string | null;
+  municipio: string | null;
+  estado: string | null;
+  codigo_postal: string | null;
+}
 
-/**
- * Photon y Geoapify responden con GeoJSON y los mismos nombres de propiedades. El proveedor se elige
- * en config.json ("geocoding"), así puede cambiarse sin publicar una versión nueva.
- */
+@Injectable({ providedIn: 'root' })
 export class Geocoder {
-  private constructor(private readonly settings: Settings) {}
+  private readonly api = inject(Api);
 
-  static async load(signal: AbortSignal): Promise<Geocoder | null> {
-    const response = await fetch(new URL('config.json', document.baseURI), { signal });
-    const value = response.ok ? (await response.json())?.geocoding : null;
-    const provider = value?.provider;
-    if (provider !== 'photon' && provider !== 'geoapify') return null;
-    const key = typeof value.key === 'string' ? value.key : '';
-    if (provider === 'geoapify' && !key) return null;
-    try {
-      const url = new URL(value.url ?? defaults[provider]);
-      if (url.protocol !== 'https:') return null;
-      return new Geocoder({ provider, key, url: url.href.replace(/\/*$/, '/') });
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Photon es un servidor público para consultas ocasionales y bloquea a quien lo usa de más. Con él
-   * se busca solo al pedirlo. Geoapify admite sugerencias mientras se escribe.
-   */
-  get typeahead() {
-    return this.settings.provider === 'geoapify';
-  }
-
-  get credit() {
-    return this.settings.provider === 'geoapify'
-      ? { name: 'Geoapify', url: 'https://www.geoapify.com/' }
-      : { name: 'Photon', url: 'https://photon.komoot.io/' };
-  }
-
-  /** Busca en todo el país. No depende de dónde esté la persona ni de qué muestre el mapa. */
-  async search(text: string, signal: AbortSignal) {
-    const geoapify = this.settings.provider === 'geoapify';
-    const places = await this.request(
-      geoapify ? 'autocomplete' : 'api/',
-      geoapify
-        ? { text, limit: '6', lang: 'es', filter: 'countrycode:mx' }
-        : { q: text, limit: '6', bbox: '-118.5,14.3,-86.6,32.8' },
-      signal,
-    );
-    // Un mismo edificio puede venir varias veces con idéntico texto.
+  async search(q: string, signal: AbortSignal) {
+    const places = await this.request('autocomplete', { q }, signal);
     const seen = new Set<string>();
-    return places.filter(({ title, detail }) => {
-      const text = title + '|' + detail;
-      return !seen.has(text) && seen.add(text);
+    return places.filter(({ lat, lng, title, detail }) => {
+      const id = [lat, lng, title, detail].join('|');
+      return !seen.has(id) && seen.add(id);
     });
   }
 
-  async reverse(point: Point, signal: AbortSignal): Promise<Address | null> {
-    const query: Record<string, string> = {
-      // Un metro de precisión: suficiente para la dirección y permite reutilizar la respuesta.
+  async reverse(point: Point, signal: AbortSignal): Promise<Place | null> {
+    const [place] = await this.request('reverse', {
       lat: point.lat.toFixed(5),
       lon: point.lng.toFixed(5),
-    };
-    if (this.settings.provider === 'geoapify') query['lang'] = 'es';
-    const [place] = await this.request('reverse', query, signal);
+    }, signal);
     if (!place) return null;
     const distance = metersBetween(point, place);
-    // Un número vecino no es el número de la sucursal.
+    if (distance > 5000) return null;
     if (distance > 30 && place.precision === 'exact') place.address.direccion = place.road;
     if (distance > 400) place.address.direccion = '';
-    return distance > 5000 ? null : place.address;
+    return place;
   }
 
-  private async request(path: string, query: Record<string, string>, signal: AbortSignal) {
-    const url = new URL(path, this.settings.url);
-    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
-    const id = url.href;
-    const known = cache.get(id);
-    if (known) return structuredClone(known);
-    if (this.settings.key) url.searchParams.set('apiKey', this.settings.key);
-    let response: Response;
+  private async request(path: string, query: Query, signal: AbortSignal) {
+    signal.throwIfAborted();
     try {
-      response = await fetch(url, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-        credentials: 'omit',
-      });
+      const rows = await firstValueFrom(
+        this.api.read$<Result[]>('/geocoding/' + path, query).pipe(
+          takeUntil(fromEvent(signal, 'abort')), timeout(10000),
+        ),
+      );
+      return rows.map(toPlace).filter((place) => !!place.title);
     } catch (error) {
       if (signal.aborted) throw error;
+      if (error instanceof HttpErrorResponse && error.status === 429)
+        throw new GeocodingError('limit');
       throw new GeocodingError(navigator.onLine ? 'provider' : 'offline');
     }
-    if (!response.ok) throw new GeocodingError(response.status === 429 ? 'limit' : 'provider');
-    const body = await response.json().catch(() => null);
-    if (!Array.isArray(body?.features)) throw new GeocodingError('provider');
-    const places = body.features.flatMap((item: Feature) => toPlace(item) ?? []) as Place[];
-    cache.set(id, places);
-    return structuredClone(places);
   }
 }
 
-function toPlace(feature: Feature): Place | null {
-  const p = feature.properties ?? {};
-  const coordinates = feature.geometry?.coordinates;
-  if (!Array.isArray(coordinates)) return null;
-  const [lng, lat] = coordinates.map(Number);
-  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
-  const text = (key: string) => (typeof p[key] === 'string' ? (p[key] as string).trim() : '');
-  const kind = text('result_type') || text('type');
-  const name = text('name');
-  const street = text('street') || (kind === 'street' ? name : '');
-  const number = street && text('housenumber');
-  const line = [street, number].filter(Boolean).join(' ');
-  const state = text('state') || (kind === 'state' ? name : '');
-  // Los proveedores no siempre informan la localidad. El municipio es el dato oficial más cercano.
-  const city =
-    text('city') ||
-    (kind === 'city' ? name : '') ||
-    text('town') ||
-    text('village') ||
-    text('municipality') ||
-    text('county').replace(/^municipio de /i, '') ||
-    (state === 'Ciudad de México' ? state : '');
-  const area =
-    [text('suburb'), text('district'), text('locality')].find((part) => part && part !== city) ??
-    '';
-  const business =
-    kind === 'house' || kind === 'building' || kind === 'amenity' || kind === 'other';
-  const precision = number || (business && (street || name)) ? 'exact' : street ? 'street' : 'area';
-  const withArea = (road: string) => road && [road, area].filter(Boolean).join(', ');
-  const title = (number ? line : '') || name || line || area || city || state;
-  if (!title) return null;
-  const around = [line !== title ? line : '', area, city, state, text('country')];
+function toPlace(row: Result): Place {
+  const { calle, numero_exterior, colonia, localidad, municipio, estado, codigo_postal, tipo } = row;
+  const city = localidad || municipio || '';
+  // Las sucursales tienen una sola ciudad. Conservamos el municipio distinto en la dirección.
+  const extra = [colonia, municipio].filter((v) => v && v !== city);
+  const withArea = (road: string | null) => [...new Set([road, ...extra].filter(Boolean))].join(', ');
+  const line = [calle, numero_exterior].filter(Boolean).join(' ');
+  const business = ['house', 'building', 'amenity', 'other'].includes(tipo);
+  const title = (numero_exterior && line) || row.nombre || line || colonia || city || estado || codigo_postal || '';
+  const around = [line, colonia, city, municipio, estado, codigo_postal];
   return {
-    lat,
-    lng,
+    review: row.revisar_direccion,
+    lat: row.lat,
+    lng: row.lon,
     title,
-    precision,
-    wide: ['city', 'county', 'state', 'country', 'postcode'].includes(kind),
-    detail: [...new Set(around)].filter((part) => part && part !== title).join(', '),
+    detail: [...new Set(around)].filter((v) => v && v !== title).join(', '),
+    precision: numero_exterior || (business && (calle || row.nombre)) ? 'exact' : calle ? 'street' : 'area',
+    wide: ['city', 'county', 'state', 'country', 'postcode'].includes(tipo),
     address: {
       direccion: withArea(line),
       ciudad: city,
-      estado: state,
-      codigo_postal: text('postcode'),
+      estado: estado || '',
+      codigo_postal: codigo_postal || '',
     },
-    road: withArea(street),
+    road: withArea(calle),
   };
 }

@@ -1,4 +1,3 @@
 {
-  "apiBaseUrl": "/api",
-  "geocoding": { "provider": "photon", "url": "https://photon.komoot.io/" }
+  "apiBaseUrl": "/api"
 }

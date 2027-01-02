@@ -54,7 +54,7 @@ export function apiAnswer(path, method, branches = [savedBranch]) {
   return path in answers ? answers[path] : [];
 }
 
-export async function openBranches(page, url, { theme = 'light', geocoding = true, api } = {}) {
+export async function openBranches(page, url, { theme = 'light', api } = {}) {
   const calls = [];
   await page.addInitScript((id) => localStorage.setItem('dg-theme', id), theme);
   await page.route('**/config.json', (route) =>
@@ -62,14 +62,6 @@ export async function openBranches(page, url, { theme = 'light', geocoding = tru
       json: {
         apiBaseUrl: '/api',
         reportTimeZone: 'UTC',
-        ...(geocoding
-          ? {
-              geocoding:
-                geocoding === true
-                  ? { provider: 'photon', url: 'https://photon.komoot.io/' }
-                  : geocoding,
-            }
-          : {}),
       },
     }),
   );
@@ -77,6 +69,7 @@ export async function openBranches(page, url, { theme = 'light', geocoding = tru
     const request = route.request();
     const path = new URL(request.url()).pathname.slice(4);
     if (new URL(request.url()).origin !== url) return route.fallback();
+    if (path.startsWith('/geocoding/')) return route.fallback();
     const method = request.method();
     calls.push({ path, method, body: request.postDataJSON?.() ?? null });
     const custom = await api?.({ path, method, route });
