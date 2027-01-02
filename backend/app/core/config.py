@@ -35,6 +35,7 @@ class Settings(BaseSettings):
                 hide_input=True,
             ) from None
 
+    geoapify_api_key: SecretStr | None = Field(default=None, exclude=True)
     mercado_pago_environment: Literal["test", "production"] | None = None
     mercado_pago_homologacion: bool = False
     mercado_pago_native_qa_restricted: bool = False

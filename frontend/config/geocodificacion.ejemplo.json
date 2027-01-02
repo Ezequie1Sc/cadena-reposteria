@@ -1,8 +1,0 @@
-{
-  "apiBaseUrl": "https://URL-DE-LA-API",
-  "reportTimeZone": "America/Merida",
-  "geocoding": {
-    "provider": "geoapify",
-    "key": "PEGAR_AQUI_LA_CLAVE_SOLO_EN_EL_DESPLIEGUE"
-  }
-}

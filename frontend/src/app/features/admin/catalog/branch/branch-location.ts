@@ -85,16 +85,12 @@ export class BranchLocation {
   readonly hint = signal('');
   readonly serverError = signal('');
 
-  readonly credit = signal<{ name: string; url: string } | null>(null);
   readonly query = signal('');
   readonly results = signal<Place[]>([]);
   readonly active = signal(-1);
   readonly searchState = signal<'idle' | 'loading' | 'ready' | 'error'>('idle');
   readonly searchError = signal('');
   readonly listOpen = signal(false);
-  /** El proveedor no admite consultas mientras se escribe: hay que pedir la búsqueda. */
-  readonly onDemand = signal(false);
-
   readonly locating = signal(false);
   readonly locationError = signal('');
 
@@ -114,7 +110,7 @@ export class BranchLocation {
   private readonly injector = inject(Injector);
   private readonly themes = inject(ThemeService);
   private readonly life = new AbortController();
-  private geocoder: Geocoder | null = null;
+  private readonly geocoder = inject(Geocoder);
   private map?: BranchMap;
   private mapTask?: AbortController;
   private searchTask?: AbortController;
@@ -142,7 +138,6 @@ export class BranchLocation {
       for (const control of [latitud, longitud])
         control.events.pipe(takeUntilDestroyed(destroy)).subscribe(() => this.readCoordinates());
       this.readCoordinates();
-      void this.loadGeocoder();
       void this.startMap();
     });
     effect(() => {
@@ -173,16 +168,6 @@ export class BranchLocation {
     const now = this.point();
     if (now?.lat === next?.lat && now?.lng === next?.lng) return;
     this.point.set(next);
-  }
-
-  private async loadGeocoder() {
-    try {
-      this.geocoder = await Geocoder.load(this.life.signal);
-      this.credit.set(this.geocoder?.credit ?? null);
-      this.onDemand.set(!!this.geocoder && !this.geocoder.typeahead);
-    } catch {
-      /* Sin proveedor se conserva el mapa y la captura manual. */
-    }
   }
 
   async startMap() {
@@ -231,7 +216,7 @@ export class BranchLocation {
     this.stopSearch();
     this.active.set(-1);
     this.results.set([]);
-    if (value.trim().length < 3 || !this.geocoder?.typeahead) {
+    if (value.trim().length < 3) {
       this.closeList();
       this.searchState.set('idle');
       return;
@@ -242,7 +227,7 @@ export class BranchLocation {
   }
   async search() {
     const text = this.query().trim();
-    if (!this.geocoder || text.length < 3) return;
+    if (text.length < 3) return;
     this.stopSearch();
     const task = (this.searchTask = new AbortController());
     this.searchState.set('loading');
@@ -404,8 +389,7 @@ export class BranchLocation {
     this.target = point;
     this.street.set('');
     if (this.found()) this.fill(this.found()!);
-    else if (this.geocoder) void this.lookUp();
-    else this.useStreet(point);
+    else void this.lookUp();
   }
   closer() {
     this.map?.closer();
@@ -443,17 +427,20 @@ export class BranchLocation {
   }
   async lookUp() {
     const point = this.target;
-    if (!point || !this.geocoder) return;
+    if (!point) return;
     this.stopLookup();
     const task = (this.lookupTask = new AbortController());
     this.lookup.set('loading');
     try {
-      const address = await this.geocoder.reverse(point, task.signal);
+      const place = await this.geocoder.reverse(point, task.signal);
+      const address = place?.address ?? null;
       if (task.signal.aborted) return;
       const some = !!address && Object.values(address).some(Boolean);
       this.found.set(some ? address : null);
       this.lookup.set(some ? 'done' : 'empty');
       if (!together(point, this.point())) return;
+      if (place?.review)
+        this.hint.set('Hay varias direcciones cercanas. Verifica la calle, el número y el código postal.');
       if (some) this.fill(address);
       else this.useStreet(point);
     } catch (error) {

@@ -25,6 +25,7 @@ from app.api.routes.auth import router as auth_router
 
 from app.modules.products.routes import router as products_router
 from app.modules.categories.routes import router as categories_router
+from app.modules.geocoding.routes import router as geocoding_router
 from app.modules.branches.routes import router as branches_router
 from app.modules.customers.routes import router as customers_router
 from app.modules.staff.routes import router as staff_router
@@ -145,6 +146,7 @@ from app.core.permissions import operational_permission
 catalog_access = [operational_permission("vender", "operar_caja", "gestionar_pedidos")]
 app.include_router(products_router, dependencies=catalog_access)
 app.include_router(categories_router, dependencies=catalog_access)
+app.include_router(geocoding_router)
 app.include_router(branches_router, dependencies=catalog_access)
 app.include_router(customers_router)
 app.include_router(staff_router)
