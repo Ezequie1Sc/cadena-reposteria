@@ -145,7 +145,8 @@ test('la configuración Vercel conserva las rutas SPA y las cabeceras de privaci
   const rule = config.rewrites.find(({ destination }) => destination === '/index.html');
   const rewrite = new RegExp('^' + rule.source + '$');
   for (const route of routes) assert.match('/pago/' + route, rewrite);
-  for (const path of ['/api/pagos', '/.well-known/assetlinks.json']) assert.doesNotMatch(path, rewrite);
+  for (const route of ['/login', '/admin/dashboard', '/empleado/pos']) assert.match(route, rewrite);
+  for (const path of ['/api/pagos', '/.well-known/assetlinks.json', '/chunk-ANTERIOR.js', '/styles-ANTERIOR.css', '/config.json']) assert.doesNotMatch(path, rewrite);
   const headers = config.headers.find(({ source }) => source === '/pago/:path*').headers;
   assert.deepEqual(Object.fromEntries(headers.map(({ key, value }) => [key, value])), {
     'Referrer-Policy': 'no-referrer',

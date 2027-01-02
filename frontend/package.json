@@ -14,6 +14,7 @@
     "test:catalogs": "node --test tests/browser/catalog.test.mjs",
     "test:inventory": "node --test tests/browser/inventory.test.mjs",
     "test:commerce": "node --test tests/browser/commerce.test.mjs",
+    "test:recovery": "node --test tests/browser/recovery.test.mjs",
     "test:staff": "node --test tests/browser/staff.test.mjs",
     "test:branches": "node --test tests/browser/branch.test.mjs",
     "test:api": "node --test tests/browser/fastapi.test.mjs",

@@ -48,8 +48,14 @@ export async function frontendServer({ port = 0, config = {} } = {}) {
         !(await stat(file)
           .then((s) => s.isFile())
           .catch(() => false))
-      )
+      ) {
+        // Igual que vercel.json: un archivo inexistente responde 404, no la página inicial.
+        if (/\.(js|css|json|svg|woff2?|webp|png)$/.test(url.pathname)) {
+          res.writeHead(404).end();
+          return;
+        }
         file = resolve(root, 'index.html');
+      }
       const mime = {
         '.html': 'text/html',
         '.js': 'text/javascript',
