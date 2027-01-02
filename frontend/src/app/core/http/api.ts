@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { firstValueFrom, Observable } from 'rxjs';
+import { chunkMessage, isChunkError } from '../recovery/chunk-error';
 import { API_BASE } from '../config/api-config';
 
 export type Query = Record<string, string | number | boolean | null | undefined>;
@@ -66,6 +67,7 @@ const messages: Record<number, string> = {
 };
 
 export function errorMessage(error: unknown): string {
+  if (isChunkError(error)) return chunkMessage;
   if (!(error instanceof HttpErrorResponse)) {
     return error instanceof Error ? error.message : 'No se pudo completar la operación.';
   }
