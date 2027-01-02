@@ -83,6 +83,7 @@ async function setup(t, role = 1, override = () => undefined, width = 1280) {
       '/pos/categorias': [],
       '/ventas': { ventas: [], total: 0 },
       '/reportes/dashboard': dashboard,
+      '/reportes/canales': {},
       '/reportes/ventas': [],
       '/productos': { productos: [], total: 0 },
       '/categorias': { categorias: [branch], total: 1 },
@@ -1013,7 +1014,7 @@ test('Registro administrativo de clientes envía los datos y actualiza la lista 
   const dialog = page.getByRole('dialog', { name: 'Nuevo cliente' });
   await dialog.getByLabel('Nombre').fill('Cliente QA');
   await dialog.getByLabel('Correo electrónico').fill('cliente@example.org');
-  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Crear cliente', exact: true }).click();
   await visible(page.getByRole('button', { name: 'Cliente QA', exact: true }));
   const posts = calls.filter((call) => call.method === 'POST' && call.path === '/clientes');
   assert.equal(posts.length, 1);

@@ -1,19 +1,21 @@
 import { Nearby } from '../../administration/nearby';
-import { EmptyState } from '../../../shared/components/feedback/feedback';
-import { Skeleton } from '../../../shared/components/feedback/feedback';
+import { EmptyState, Skeleton } from '../../../shared/components/feedback/feedback';
 import { NavIcon } from '../../../shared/components/icon/icon';
 import {
   Component,
   ComponentRef,
   DestroyRef,
-  ElementRef,
+  Injector,
   ViewChild,
   ViewContainerRef,
+  ViewEncapsulation,
+  afterNextRender,
   computed,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule, ReactiveFormsModule, FormControl, FormRecord } from '@angular/forms';
 import { ProductPhoto } from '../../administration/product-photo';
@@ -25,6 +27,16 @@ import { DialogService } from '../../../shared/services/dialog';
 import { ToastService } from '../../../shared/services/toast.service';
 import { CatalogName, CatalogRecord, Field, catalogDefinitions, labelFor } from './definitions';
 import { catalogBody, fieldChecks } from './catalog-form';
+import { fieldMessages, knownIssues, looks, sections } from './catalog-view';
+import { DgAlert } from '../../../shared/ui/alert';
+import { DgBadge } from '../../../shared/ui/badge';
+import { DgButton } from '../../../shared/ui/button';
+import { DgControl, DgField } from '../../../shared/ui/forms/field';
+import { DgForm } from '../../../shared/ui/forms/form';
+import { applyServerIssues, clearServerIssues } from '../../../shared/ui/forms/server-issues';
+import type { FieldMessages } from '../../../shared/ui/forms/validation';
+import { DgModal } from '../../../shared/ui/modal';
+import { DgPagination } from '../../../shared/ui/pagination';
 import { BRANCH_EDITOR } from './branch/branch-token';
 import type { BranchEditor } from './branch/branch-editor';
 
@@ -53,9 +65,19 @@ const today = () => new Date().toLocaleDateString('sv-SE');
     NavIcon,
     FormsModule,
     ReactiveFormsModule,
+    DgAlert,
+    DgBadge,
+    DgButton,
+    DgControl,
+    DgField,
+    DgForm,
+    DgModal,
+    DgPagination,
   ],
   templateUrl: './catalog.html',
-  styleUrl: './catalog.css',
+  // La biblioteca visual se carga con este módulo diferido y no pesa en el arranque.
+  styleUrls: ['../../../../styles/design-system.css', './catalog.css'],
+  encapsulation: ViewEncapsulation.None,
 })
 export class CatalogPage {
   private readonly api = inject(Api);
@@ -73,7 +95,8 @@ export class CatalogPage {
   private readonly toast = inject(ToastService);
   private readonly route = inject(ActivatedRoute);
   private readonly destroy = inject(DestroyRef);
-  @ViewChild('sheet', { static: true }) sheet!: ElementRef<HTMLDialogElement>;
+  private readonly injector = inject(Injector);
+  readonly modal = viewChild(DgModal);
 
   readonly name = signal<CatalogName>('productos');
   readonly def = computed(() => catalogDefinitions[this.name()]);
@@ -88,15 +111,19 @@ export class CatalogPage {
   readonly listError = signal('');
   readonly record = signal<CatalogRecord | null>(null);
   readonly mode = signal<'new' | 'detail' | 'edit'>('detail');
-  readonly dialogLoading = signal(false);
-  readonly dialogError = signal('');
+  readonly shown = signal(false);
+  readonly detailState = signal<'loading' | 'ready' | 'error'>('ready');
+  readonly detailError = signal('');
+  readonly notice = signal('');
   readonly saving = signal(false);
   @ViewChild('branchHost', { static: true, read: ViewContainerRef }) branchHost!: ViewContainerRef;
   private readonly branchForm = inject(BRANCH_EDITOR, { optional: true });
   private branchEditor?: ComponentRef<BranchEditor>;
   readonly choices = signal<Record<string, Choice[]>>({});
   form = new FormRecord<FormControl<string>>({});
-  tomorrowLimit = today();
+  messages: Record<string, FieldMessages> = {};
+  readonly today = today();
+  private target?: CatalogRecord;
   private loadId = 0;
   private detailId = 0;
   private searchTimer?: ReturnType<typeof setTimeout>;
@@ -123,13 +150,32 @@ export class CatalogPage {
       ? this.total()
       : this.records().filter((row) => row.activo === this.active()).length,
   );
+  readonly range = computed(() => {
+    const first = (this.page() - 1) * size + 1;
+    return `${first}–${Math.min(first + size - 1, this.count())} de ${this.count()}`;
+  });
+  readonly filtered = computed(() => !!(this.query().trim() || this.category() || !this.active()));
+  readonly sections = computed(() => sections[this.name()]);
+  readonly heading = computed(() =>
+    this.mode() === 'new'
+      ? this.def().create
+      : (this.mode() === 'edit' ? 'Editar ' : 'Detalle de ') + this.def().singular,
+  );
+  readonly summary = computed(() => {
+    const row = this.record();
+    if (this.mode() === 'new') return this.def().description;
+    // El detalle ya muestra el nombre junto a su estado.
+    if (!row || this.mode() === 'detail') return '';
+    return row['sku']
+      ? `${this.nameOf(row)} · SKU ${row['sku']} (no se puede cambiar)`
+      : this.nameOf(row);
+  });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.count() / size)));
 
   constructor() {
     this.route.data.pipe(takeUntilDestroyed()).subscribe((data) => {
       this.name.set(data['resource'] as CatalogName);
       clearTimeout(this.searchTimer);
-      this.close();
       this.closeBranch();
       this.category.set('');
       this.query.set('');
@@ -224,16 +270,23 @@ export class CatalogPage {
   nameOf(row: CatalogRecord) {
     return String(row['nombre'] ?? row['numero_empleado'] ?? '#' + row.id);
   }
-  keys(row: CatalogRecord) {
-    return [
-      'id',
-      ...this.def()
-        .fields.filter((f) => f.kind !== 'password')
-        .map((f) => f.key),
-      'activo',
-      'created_at',
-      'updated_at',
-    ].filter((k) => k in row);
+  /** Campos de una sección: editables en el formulario o presentes en el registro. */
+  fieldsIn(keys: string[]) {
+    return keys.flatMap((key) => this.editable().filter((field) => field.key === key));
+  }
+  dataIn(keys: string[], row: CatalogRecord) {
+    return keys.filter((key) => key in row);
+  }
+  look(key: string) {
+    return looks[this.name()][key] ?? { noun: 'este dato' };
+  }
+  clearFilters() {
+    clearTimeout(this.searchTimer);
+    this.query.set('');
+    this.search.set('');
+    this.category.set('');
+    this.active.set(true);
+    this.page.set(1);
   }
   options(field: Field) {
     return (this.choices()[field.source!] || []).filter(
@@ -249,29 +302,45 @@ export class CatalogPage {
       return;
     }
     if (mode !== 'detail' && this.name() === 'sucursales') {
-      this.close();
+      await this.close();
       this.openBranch(row?.id ?? null);
       return;
     }
-    const request = ++this.detailId;
     this.mode.set(mode);
-    this.dialogError.set('');
+    this.target = row;
+    this.shown.set(true);
+    afterNextRender(() => this.modal()?.open(), { injector: this.injector });
+    await this.loadRecord();
+  }
+  async loadRecord() {
+    const request = ++this.detailId;
+    const row = this.target;
+    this.notice.set('');
     this.record.set(null);
-    this.dialogLoading.set(!!row);
-    this.form = new FormRecord<FormControl<string>>({});
-    if (!this.sheet.nativeElement.open) this.sheet.nativeElement.showModal();
+    this.detailState.set('loading');
     try {
       const record = row
         ? await this.api.get<CatalogRecord>('/' + this.name() + '/' + row.id)
         : null;
       if (request !== this.detailId) return;
       this.record.set(record);
-      if (mode !== 'detail') this.buildForm(record);
+      if (this.mode() !== 'detail') this.buildForm(record);
+      this.detailState.set('ready');
+      if (row && this.mode() === 'edit') this.focusFirst();
     } catch (e) {
-      if (request === this.detailId) this.dialogError.set(errorMessage(e));
-    } finally {
-      if (request === this.detailId) this.dialogLoading.set(false);
+      if (request !== this.detailId) return;
+      this.detailError.set(errorMessage(e));
+      this.detailState.set('error');
     }
+  }
+  private focusFirst() {
+    afterNextRender(
+      () =>
+        document
+          .querySelector<HTMLElement>('#catalog-form [dgControl]')
+          ?.focus({ preventScroll: true }),
+      { injector: this.injector },
+    );
   }
 
   private openBranch(id: number | null) {
@@ -288,86 +357,93 @@ export class CatalogPage {
   }
 
   private buildForm(row: CatalogRecord | null) {
+    this.form = new FormRecord<FormControl<string>>({});
+    this.messages = {};
     for (const field of this.editable()) {
-      this.form.addControl(
-        field.key,
-        new FormControl(String(row?.[field.key] ?? ''), {
-          nonNullable: true,
-          validators: fieldChecks(field, !!row),
-        }),
-      );
+      const control = new FormControl(String(row?.[field.key] ?? ''), {
+        nonNullable: true,
+        validators: fieldChecks(field, !!row),
+      });
+      this.form.addControl(field.key, control);
+      this.messages[field.key] = fieldMessages(field, this.look(field.key).noun, control);
     }
   }
 
-  invalid(field: Field) {
-    const c = this.form.controls[field.key];
-    return c?.touched && c.invalid;
+  async close() {
+    await this.modal()?.close();
   }
-  fieldError(f: Field) {
-    const err = this.form.controls[f.key]?.errors;
-    if (err?.['required']) return 'Completa este campo.';
-    if (err?.['minlength']) return 'Introduce al menos ' + f.minLength + ' caracteres.';
-    if (err?.['maxlength']) return 'El máximo es de ' + f.maxLength + ' caracteres.';
-    if (f.key === 'precio') return 'Usa hasta diez enteros y dos decimales, por ejemplo 125.50.';
-    if (f.kind === 'date') return 'Elige una fecha de nacimiento válida, hasta hoy.';
-    if (f.kind === 'email') return 'Introduce un correo electrónico válido.';
-    if (f.min !== undefined && f.max !== undefined)
-      return 'Introduce un valor entre ' + f.min + ' y ' + f.max + '.';
-    return 'Revisa el formato del valor.';
-  }
-  canSave() {
-    return !this.dialogLoading() && Object.keys(this.form.controls).length > 0 && !this.saving();
-  }
-  close() {
-    if (this.saving()) return;
+  /** El diálogo terminó de cerrarse. */
+  clear() {
     ++this.detailId;
-    this.sheet?.nativeElement.close();
+    this.shown.set(false);
+    this.target = undefined;
     this.record.set(null);
-    this.dialogError.set('');
-    this.form.reset();
+    this.notice.set('');
+    this.detailState.set('ready');
+  }
+  retry() {
+    clearServerIssues(this.form);
   }
 
-  async save() {
-    if (!this.canSave()) return;
-    this.form.markAllAsTouched();
-    if (this.form.invalid) return;
+  readonly save = async () => {
     const name = this.name(),
       row = this.record(),
       body = catalogBody(this.editable(), this.form, row);
+    this.notice.set('');
     if (!Object.keys(body).length) {
-      this.dialogError.set('Modifica al menos un campo para guardar.');
+      this.fail(new Error('Modifica al menos un campo para guardar.'));
       return;
     }
-    const perform = async () => {
-      const result = row
-        ? await this.api.patch<CatalogRecord>('/' + name + '/' + row.id, body)
-        : await this.api.post<CatalogRecord>('/' + name, body);
-      this.record.set(result);
-    };
-    this.dialogError.set('');
     this.saving.set(true);
     try {
       if (row) {
-        const ok = await this.dialogs.run(
+        // El error cierra la confirmación para poder mostrarlo junto a su campo.
+        let failure: { error: unknown } | undefined;
+        const confirmed = await this.dialogs.run(
           'Guardar cambios en ' + this.nameOf(row),
           'Se actualizarán los datos de ' + this.def().singular + ' en el sistema.',
-          perform,
+          async () => {
+            try {
+              await this.api.patch<CatalogRecord>('/' + name + '/' + row.id, body);
+            } catch (error) {
+              failure = { error };
+            }
+          },
           'Guardar cambios',
         );
-        if (!ok) return;
-      } else await perform();
-      this.saving.set(false);
-      this.close();
-      this.toast.show(
-        'success',
-        row ? 'Cambios guardados' : 'Registro creado',
-        'El servidor confirmó la operación.',
-      );
-    } catch (e) {
-      this.dialogError.set(errorMessage(e));
+        if (failure) throw failure.error;
+        if (!confirmed) return;
+      } else {
+        this.form.disable();
+        try {
+          await this.api.post<CatalogRecord>('/' + name, body);
+        } finally {
+          this.form.enable();
+        }
+      }
     } finally {
       this.saving.set(false);
     }
+    this.toast.show(
+      'success',
+      row ? 'Cambios guardados' : 'Registro creado',
+      'El servidor confirmó la operación.',
+    );
+    setTimeout(() => afterNextRender(() => void this.close(), { injector: this.injector }));
+  };
+  fail(error: unknown) {
+    const names = Object.fromEntries(this.editable().map(({ key }) => [key, this.look(key).noun]));
+    this.notice.set(applyServerIssues(this.form, error, names, knownIssues));
+    afterNextRender(
+      () => {
+        // DgForm enfoca los campos. Aquí se atiende el aviso general.
+        if (document.querySelector('#catalog-form [aria-invalid="true"]')) return;
+        const target = document.querySelector<HTMLElement>('#catalog-form .catalog-notice');
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'center' });
+      },
+      { injector: this.injector },
+    );
   }
 
   async changeState(row: CatalogRecord) {

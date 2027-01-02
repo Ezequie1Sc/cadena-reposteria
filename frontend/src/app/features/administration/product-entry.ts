@@ -1,15 +1,62 @@
 import { rememberPhoto } from './photo-receipt';
-import { FieldIssue } from '../../shared/components/feedback/field-issue';
-import { Component, inject, signal } from '@angular/core';
+import {
+  Component,
+  Injector,
+  ViewEncapsulation,
+  afterNextRender,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators as V } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { AdministrationApi, Created, Photo } from './administration-api';
+import { AdministrationApi, Created, Photo, ProductInput } from './administration-api';
 import { PhotoInput } from './photo-input';
 import { ReadState, WriteState, digest } from './task-state';
 import { Skeleton } from '../../shared/components/feedback/feedback';
+import { NavIcon } from '../../shared/components/icon/icon';
+import { DgAlert } from '../../shared/ui/alert';
+import { DgButton } from '../../shared/ui/button';
+import { DgControl, DgField } from '../../shared/ui/forms/field';
+import { DgForm } from '../../shared/ui/forms/form';
+import { applyServerIssues, clearServerIssues } from '../../shared/ui/forms/server-issues';
+import { priceIssue } from '../admin/catalog/catalog-view';
+import { imageIcon, textIcon } from '../admin/catalog/icons';
+
+const names = {
+  nombre: 'el nombre',
+  precio: 'el precio',
+  categoria_id: 'la categoría',
+  descripcion: 'la descripción',
+  sucursal_id: 'la sucursal',
+  existencias_iniciales: 'las existencias iniciales',
+  stock_minimo: 'el stock mínimo',
+};
+const known = {
+  'Categoría no disponible': {
+    field: 'categoria_id',
+    text: 'Esta categoría ya no está disponible. Selecciona otra.',
+  },
+  'Sucursal no disponible': {
+    text: 'Una de las sucursales ya no está disponible. Quítala o selecciona otra.',
+  },
+};
 @Component({
-  imports: [FieldIssue, ReactiveFormsModule, RouterLink, PhotoInput, Skeleton],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    PhotoInput,
+    Skeleton,
+    NavIcon,
+    DgAlert,
+    DgButton,
+    DgControl,
+    DgField,
+    DgForm,
+  ],
   templateUrl: './product-entry.html',
+  // La biblioteca visual se carga con este módulo diferido y no pesa en el arranque.
+  styleUrls: ['../../../styles/design-system.css', './admin-form.css'],
+  encapsulation: ViewEncapsulation.None,
 })
 export class ProductEntry {
   private api = inject(AdministrationApi);
@@ -18,7 +65,25 @@ export class ProductEntry {
   readonly write = new WriteState();
   readonly progress = signal<number | null>(null);
   file: File | null = null;
-  invalidPhoto = false;
+  readonly invalidPhoto = signal(false);
+  readonly imageIcon = imageIcon;
+  readonly textIcon = textIcon;
+  private readonly injector = inject(Injector);
+  readonly messages = {
+    nombre: { required: 'Ingresa el nombre del producto.' },
+    categoria_id: { min: 'Selecciona una categoría.' },
+    sucursal_id: { min: 'Selecciona una sucursal.' },
+    precio: {
+      required: 'Ingresa el precio.',
+      pattern: () => priceIssue(this.form.controls.precio.value),
+    },
+    cantidad: {
+      required: 'Escribe un número entero. Usa 0 si no hay.',
+      min: 'La cantidad no puede ser negativa.',
+      max: 'La cantidad supera el máximo permitido.',
+      pattern: 'Usa un número entero, sin decimales.',
+    },
+  };
   readonly form = this.fb.group({
     nombre: ['', [V.required, V.minLength(2), V.maxLength(150)]],
     precio: ['', [V.required, V.pattern(/^\d{1,10}(\.\d{1,2})?$/)]],
@@ -44,33 +109,69 @@ export class ProductEntry {
     void this.load();
   }
   readonly created = signal<Created | null>(null);
-  save() {
-    this.form.markAllAsTouched();
-    if (this.form.invalid || this.invalidPhoto) return;
+  /** Una sucursal solo puede elegirse en una fila. */
+  taken(branch: number, row: number) {
+    return this.form.controls.inventarios.controls.some(
+      (group, index) => index !== row && group.controls.sucursal_id.value === branch,
+    );
+  }
+  retry() {
+    clearServerIssues(this.form);
+  }
+  readonly save = async () => {
+    if (this.invalidPhoto()) return;
     const v = this.form.getRawValue();
-    if (new Set(v.inventarios.map((i) => i.sucursal_id)).size !== v.inventarios.length) {
-      this.write.error.set('Selecciona una sucursal diferente en cada fila.');
+    const repeated = v.inventarios.findIndex((item, index) =>
+      v.inventarios.slice(0, index).some((other) => other.sucursal_id === item.sucursal_id),
+    );
+    if (repeated >= 0) {
+      this.form.controls.inventarios.at(repeated).controls.sucursal_id.setErrors({
+        server: 'Selecciona una sucursal diferente en cada fila.',
+      });
       return;
     }
     const body = { ...v, nombre: v.nombre.trim(), descripcion: v.descripcion.trim() || null };
-    return this.write.run(async () => {
-      const key = await this.write.intent('producto', [
-        body,
-        this.file ? await digest(await this.file.arrayBuffer()) : null,
-      ]);
-      this.progress.set(null);
-      const r = this.file
-        ? await this.api.upload<Created & Photo>(
-            '/administracion/productos/con-imagen',
-            this.file,
-            key,
-            (n) => this.progress.set(n),
-            body,
-          )
-        : await this.api.createProduct(body, key);
-      if ('imagen_id' in r) rememberPhoto(r as Created & Photo);
-      this.created.set(r);
-      this.write.success('Producto creado', r.producto.nombre + ' · ' + r.producto.sku);
-    }, this.form);
+    let failure: { error: unknown } | undefined;
+    this.form.disable();
+    await this.write.run(async () => {
+      try {
+        await this.send(body);
+      } catch (error) {
+        failure = { error };
+        throw error;
+      }
+    });
+    this.form.enable();
+    if (!failure) return;
+    this.write.error.set(applyServerIssues(this.form, failure.error, names, known));
+    afterNextRender(
+      () => {
+        // DgForm enfoca los campos. Aquí se atiende el aviso general.
+        if (document.querySelector('#product-form [dgControl][aria-invalid="true"]')) return;
+        const notice = document.querySelector<HTMLElement>('#product-form .form-notice');
+        notice?.focus({ preventScroll: true });
+        notice?.scrollIntoView({ block: 'center' });
+      },
+      { injector: this.injector },
+    );
+  };
+  private async send(body: ProductInput) {
+    const key = await this.write.intent('producto', [
+      body,
+      this.file ? await digest(await this.file.arrayBuffer()) : null,
+    ]);
+    this.progress.set(null);
+    const r = this.file
+      ? await this.api.upload<Created & Photo>(
+          '/administracion/productos/con-imagen',
+          this.file,
+          key,
+          (n) => this.progress.set(n),
+          body,
+        )
+      : await this.api.createProduct(body, key);
+    if ('imagen_id' in r) rememberPhoto(r as Created & Photo);
+    this.created.set(r);
+    this.write.success('Producto creado', r.producto.nombre + ' · ' + r.producto.sku);
   }
 }

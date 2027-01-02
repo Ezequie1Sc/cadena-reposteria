@@ -2,11 +2,13 @@
 // Uso: npm run build && npm run preview. Cualquier correo y contraseña inician sesión.
 import { createServer } from 'node:http';
 import { apiAnswer } from './branch-fixture.mjs';
+import { createCatalog } from './catalog-fixture.mjs';
 import { createStaff, staffBranches } from './staff-fixture.mjs';
 import { frontendServer } from './server.mjs';
 
 const branches = staffBranches.map((branch) => ({ ...branch }));
 const staff = createStaff();
+const catalog = createCatalog();
 // Tiempo de respuesta simulado, para poder ver las cargas.
 const delay = Number(process.env.DELAY ?? 700);
 const blank = { codigo_postal: null, telefono: null, latitud: null, longitud: null };
@@ -14,12 +16,18 @@ const api = createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   const { pathname: path, searchParams } = new URL(request.url, 'http://localhost');
-  const text = Buffer.concat(chunks).toString();
+  const raw = Buffer.concat(chunks);
+  const json = request.headers['content-type']?.includes('json');
+  const text = json ? raw.toString() : '';
+  const body = text ? JSON.parse(text) : {};
   await new Promise((ready) => setTimeout(ready, delay));
   const send = (status, value) =>
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
-  const account = staff.handle(path, request.method, searchParams, text ? JSON.parse(text) : {});
-  if (account) return send(account.status, account.json);
+  const reply =
+    staff.handle(path, request.method, searchParams, body) ??
+    catalog.handle(path, request.method, searchParams, json ? body : raw);
+  if (reply?.status === 204) return response.writeHead(204).end();
+  if (reply) return send(reply.status, reply.json);
   const [, id, action] = path.match(/^\/sucursales(?:\/(\d+))?(?:\/(\w+))?$/) ?? [];
   const branch = branches.find((item) => item.id === Number(id));
   const write = ['POST', 'PATCH', 'DELETE'].includes(request.method);
@@ -31,7 +39,7 @@ const api = createServer(async (request, response) => {
     branch.activo = !!action;
     return action ? send(200, branch) : response.writeHead(204).end();
   }
-  const data = JSON.parse(text);
+  const data = body;
   if (data.codigo) data.codigo = data.codigo.toUpperCase();
   if (data.codigo && branches.some((item) => item !== branch && item.codigo === data.codigo))
     return send(409, { detail: 'Ya existe una sucursal con este código' });

@@ -1,138 +1,258 @@
-:host {
-  display: block;
+/* Catálogos administrativos. Todos los colores provienen del tema activo. */
+.list-panel {
+  container: list / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
 }
-
-.listing {
-  padding: 0;
-  overflow: hidden;
-}
-
-.toolbar,
-.pagination {
-  display: flex;
-  gap: 1rem;
+.list-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
   align-items: end;
-  padding: 1.15rem 1.25rem;
-  flex-wrap: wrap;
 }
-
-.toolbar {
-  border-bottom: 1px solid var(--border);
+.list-filters > .dg-button {
+  justify-self: start;
 }
-
-.toolbar .field:first-child {
-  min-width: min(260px, 100%);
+/* Un filtro con valor no es un dato validado: conserva el aspecto neutro. */
+.list-filters dg-field[data-state='valid'] {
+  --edge: var(--dg-stroke);
+  --fill: var(--dg-input-bg);
 }
-
-.record-count {
-  margin-left: auto;
-  align-self: center;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
+.list-filters dg-field[data-state='valid'] .dg-input:focus-within {
+  border-color: var(--dg-focus);
 }
-
-.record-link,
-.link {
-  background: none;
-  border: 0;
-  color: var(--text);
-  cursor: pointer;
+.list-filters :is(.dg-indicator, .dg-feedback) {
+  display: none;
 }
-
-.record-link {
-  padding: 0.35rem 0;
-  font-weight: 620;
-  text-align: left;
+.list-wait {
+  display: grid;
+  gap: var(--dg-stack);
 }
-
-.record-link:hover {
-  color: var(--accent);
+.list-wait > span {
+  font: var(--dg-label);
+  color: var(--dg-ink);
 }
-
-.link {
-  min-height: 38px;
-  padding: 0 0.4rem;
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  font-size: 0.82rem;
-  font-weight: 540;
-}
-
-.record-id {
-  display: block;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.row-actions {
-  display: flex;
-  gap: 0.35rem;
-}
-
-.off {
-  background: var(--surface-soft);
-  color: var(--muted);
-}
-
-.pagination {
-  border-top: 1px solid var(--border);
-  justify-content: end;
-  align-items: center;
-}
-
-.sr {
+.list-caption {
   position: absolute;
-  clip-path: inset(50%);
   width: 1px;
   height: 1px;
   overflow: hidden;
+  clip-path: inset(50%);
 }
-
-dialog {
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: clamp(20px, 3vw, 30px);
-  width: min(630px, calc(100% - 24px));
-  max-height: 88dvh;
-  box-shadow: var(--shadow-lg);
-  margin: auto;
+.list-table table {
+  font-size: 0.875rem;
 }
-
-dialog::backdrop {
-  background: rgb(24 20 18 / 55%);
-  backdrop-filter: blur(3px);
+.list-table td {
+  padding-block: 10px;
 }
-
-.dialog-head {
+/* Un fondo más suave conserva el contraste del texto secundario en los cuatro temas. */
+.list-table tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-soft) 45%, var(--surface));
+}
+.list-main {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  min-width: 0;
+}
+.list-main small {
+  display: block;
+  font: var(--dg-help);
+  color: var(--dg-subtle);
+}
+.list-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  color: var(--dg-accent);
+  background: var(--dg-selected);
+  border-radius: 10px;
+}
+.list-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.list-link {
+  padding: 2px 0;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: break-word;
+  color: var(--dg-ink);
+  border-radius: 4px;
+}
+.list-link:hover {
+  color: var(--dg-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.list-link:focus-visible {
+  outline: 2px solid var(--dg-focus);
+  outline-offset: 3px;
+}
+.list-text {
+  display: -webkit-box;
+  max-width: 420px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.list-table .list-end {
+  text-align: right;
+}
+.list-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.list-actions .dg-button {
+  min-height: 38px;
+  padding: 7px 13px;
+}
+.dg-button.list-danger {
+  color: var(--dg-bad);
+  border-color: color-mix(in srgb, var(--dg-bad) 55%, var(--dg-line));
+}
+.dg-button.list-danger:hover:enabled {
+  background: var(--negative-soft);
+}
+a.dg-button {
+  text-decoration: none;
+}
+a.dg-button[data-tone='secondary']:hover {
+  background: var(--dg-selected);
 }
 
-.dialog-head h2 {
+.catalog-notice {
+  margin-bottom: 16px;
+  border-radius: var(--dg-radius);
+}
+.catalog-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.catalog-identity h3 {
+  flex: 1 1 160px;
+  margin: 0;
+  font: 620 1.1rem/1.35 var(--font-sans);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.catalog-identity ~ .dg-section {
+  margin-top: var(--dg-section);
+  padding-top: var(--dg-section);
+  border-top: 1px solid var(--dg-line);
+}
+.catalog-data {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
   margin: 0;
 }
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: 12px 18px;
-  margin: 14px 0;
+.catalog-data dt {
+  font: var(--dg-help);
+  color: var(--dg-subtle);
 }
-
-.detail-grid dt {
-  font-size: 0.74rem;
-  color: var(--muted);
-}
-
-.detail-grid dd {
-  margin: 3px 0 0;
-  font-weight: 560;
+.catalog-data dd {
+  margin: 2px 0 0;
+  font: var(--dg-value);
+  color: var(--dg-ink);
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-view {
+    animation: catalog-in 200ms var(--ease-out);
+  }
+  @keyframes catalog-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+@media (max-width: 1000px) {
+  .list-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .list-filters > dg-field:first-child {
+    grid-column: 1/-1;
+  }
+}
+/* Cuando la tabla no cabe en su panel, cada registro se presenta como tarjeta. */
+@container list (max-width: 860px) {
+  .list-link {
+    overflow-wrap: anywhere;
+  }
+  .list-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .list-table :is(table, tbody) {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+  }
+  .list-table tbody {
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  }
+  .list-table tr {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--dg-line);
+    border-radius: var(--dg-card-radius);
+  }
+  .list-table td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .list-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    font: var(--dg-help);
+    color: var(--dg-subtle);
+  }
+  .list-actions {
+    flex: 1;
+  }
+  .list-actions .dg-button {
+    flex: 1;
+    min-height: 44px;
+  }
+}
+@media (max-width: 620px) {
+  .list-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list-filters > .dg-button {
+    justify-self: stretch;
+  }
+  .catalog-page .page-header .dg-button {
+    width: 100%;
+  }
+}
+@media (max-width: 450px) {
+  .catalog-data {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

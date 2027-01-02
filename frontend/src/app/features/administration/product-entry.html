@@ -1,118 +1,179 @@
-<section class="page">
-  <header class="page-header">
-    <div>
-      <a routerLink="/admin/products">← Productos</a>
-      <h1>Nuevo producto</h1>
-    </div>
+<section class="page form-page">
+  <header>
+    <a class="form-back" routerLink="/admin/products">← Productos</a>
+    <h1>Nuevo producto</h1>
   </header>
   @if (created(); as r) {
-    <section class="panel">
-      <h2>{{ r.producto.nombre }}</h2>
-      <p>
-        SKU asignado <strong>{{ r.producto.sku }}</strong>
-      </p>
-      <p>Inventario registrado en {{ r.inventarios.length }} sucursales.</p>
-      <a class="btn" routerLink="/admin/products">Volver al catálogo</a>
-    </section>
-  } @else if (options.loading()) {
-    <dg-skeleton shape="detail" />
-  } @else if (options.error()) {
-    <p role="alert">
-      {{ options.error() }} <button class="btn" (click)="load()">Reintentar</button>
-    </p>
-  } @else if (options.data(); as lists) {
-    <form class="page" [formGroup]="form" (ngSubmit)="save()">
-      <fieldset class="panel" [disabled]="write.busy()">
-        <legend>Información del producto</legend>
-        <div class="form-grid">
-          <label class="field"
-            >Nombre *<input
-              formControlName="nombre"
-              required
-              minlength="2"
-              maxlength="150" /><dg-field-issue [control]="form.controls.nombre" /></label
-          ><label class="field"
-            >Categoría *<select formControlName="categoria_id" required>
-              <option [ngValue]="0" disabled>Seleccionar categoría</option>
-              @for (c of lists[0]; track c.id) {
-                <option [ngValue]="c.id">{{ c.nombre }}</option>
-              }</select
-            ><dg-field-issue [control]="form.controls.categoria_id" /></label
-          ><label class="field"
-            >Precio (MXN) *<input
-              formControlName="precio"
-              required
-              inputmode="decimal"
-              pattern="[0-9]{1,10}(\.[0-9]{1,2})?"
-              title="Importe con hasta dos decimales" /><dg-field-issue
-              [control]="form.controls.precio"
-          /></label>
+    <section class="panel form-result">
+      <dg-alert tone="positive" title="Producto creado"
+        >{{ r.producto.nombre }} ya forma parte del catálogo.</dg-alert
+      >
+      <dl>
+        <div>
+          <dt>SKU asignado</dt>
+          <dd>{{ r.producto.sku }}</dd>
         </div>
-        <label class="field"
-          >Descripción<textarea formControlName="descripcion" maxlength="4000"></textarea
-          ><dg-field-issue [control]="form.controls.descripcion" /></label
-        ><dg-photo
-          [disabled]="write.busy()"
-          (changed)="file = $event"
-          (invalid)="invalidPhoto = $event"
-        />
-      </fieldset>
-      <fieldset class="panel" formArrayName="inventarios" [disabled]="write.busy()">
-        <legend>Inventario inicial</legend>
-        @for (g of form.controls.inventarios.controls; track g; let i = $index) {
-          <div class="stock-row form-grid" [formGroupName]="i">
-            <label class="field"
-              >Sucursal *<select formControlName="sucursal_id" required>
-                <option [ngValue]="0" disabled>Seleccionar sucursal</option>
-                @for (b of lists[1]; track b.id) {
-                  <option [ngValue]="b.id">{{ b.nombre }}</option>
-                }</select
-              ><dg-field-issue [control]="g.controls.sucursal_id" /></label
-            ><label class="field"
-              >Existencias iniciales *<input
-                formControlName="existencias_iniciales"
-                type="number"
-                required
-                min="0"
-                max="2147483647"
-                step="1" /><dg-field-issue [control]="g.controls.existencias_iniciales" /></label
-            ><label class="field"
-              >Stock mínimo *<input
-                formControlName="stock_minimo"
-                type="number"
-                required
-                min="0"
-                step="1"
-                max="2147483647" /><dg-field-issue [control]="g.controls.stock_minimo"
-            /></label>
-            @if (form.controls.inventarios.length > 1) {
-              <button type="button" class="btn" (click)="form.controls.inventarios.removeAt(i)">
-                Quitar sucursal
-              </button>
+        <div>
+          <dt>Inventario registrado</dt>
+          <dd>
+            {{ r.inventarios.length }}
+            {{ r.inventarios.length === 1 ? 'sucursal' : 'sucursales' }}
+          </dd>
+        </div>
+      </dl>
+      <a class="dg-button" routerLink="/admin/products">Volver al catálogo</a>
+    </section>
+  } @else if (!options.data()) {
+    <div class="panel">
+      <dg-skeleton
+        shape="form"
+        [rows]="6"
+        label="Cargando categorías y sucursales"
+        [state]="options.error() ? 'error' : 'loading'"
+        [errorMessage]="options.error()"
+        [height]="options.error() ? '220px' : null"
+        [retryable]="true"
+        (retry)="load()"
+      />
+    </div>
+  } @else if (options.data(); as lists) {
+    <form id="product-form" class="form-page" [formGroup]="form" [dgForm]="save" novalidate>
+      @if (write.error()) {
+        <div class="form-notice" tabindex="-1">
+          <dg-alert tone="negative">{{ write.error() }}</dg-alert>
+        </div>
+      }
+      <div class="panel">
+        <section class="dg-section" aria-labelledby="product-info">
+          <h2 id="product-info"><dg-icon name="cake" [size]="18" />Información del producto</h2>
+          <div class="dg-grid">
+            <dg-field class="dg-wide" label="Nombre" icon="cake" [messages]="messages.nombre"
+              ><input
+                dgControl
+                formControlName="nombre"
+                maxlength="150"
+                placeholder="Ej. Pastel de tres leches"
+                autocomplete="off"
+            /></dg-field>
+            <dg-field label="Categoría" icon="tags" [messages]="messages.categoria_id"
+              ><select dgControl formControlName="categoria_id" required>
+                <option [ngValue]="0" disabled>Seleccionar categoría</option>
+                @for (c of lists[0]; track c.id) {
+                  <option [ngValue]="c.id">{{ c.nombre }}</option>
+                }
+              </select></dg-field
+            >
+            <dg-field label="Precio (MXN)" icon="payment" [messages]="messages.precio"
+              ><input
+                dgControl
+                formControlName="precio"
+                inputmode="decimal"
+                placeholder="Ej. 125.50"
+                autocomplete="off"
+            /></dg-field>
+            <dg-field class="dg-wide" label="Descripción" [icon]="textIcon">
+              <textarea
+                dgControl
+                formControlName="descripcion"
+                maxlength="4000"
+                placeholder="Sabor, tamaño o porciones"
+              ></textarea>
+            </dg-field>
+          </div>
+        </section>
+        <section class="dg-section" aria-labelledby="product-photo">
+          <h2 id="product-photo"><dg-icon [name]="imageIcon" [size]="18" />Fotografía</h2>
+          <dg-photo
+            [disabled]="write.busy()"
+            (changed)="file = $event"
+            (invalid)="invalidPhoto.set($event)"
+          />
+        </section>
+      </div>
+      <section class="panel" aria-labelledby="product-stock" formArrayName="inventarios">
+        <div class="dg-section">
+          <h2 id="product-stock"><dg-icon name="stock" [size]="18" />Inventario inicial</h2>
+          <p class="form-lead">
+            Indica las existencias de cada sucursal. El stock mínimo activa las alertas.
+          </p>
+          <div class="stock-list">
+            @for (g of form.controls.inventarios.controls; track g; let i = $index) {
+              <div
+                class="stock-card"
+                role="group"
+                [attr.aria-label]="'Inventario ' + (i + 1)"
+                [formGroupName]="i"
+              >
+                <dg-field label="Sucursal" icon="store" [messages]="messages.sucursal_id"
+                  ><select dgControl formControlName="sucursal_id" required>
+                    <option [ngValue]="0" disabled>Seleccionar sucursal</option>
+                    @for (b of lists[1]; track b.id) {
+                      <option [ngValue]="b.id" [disabled]="taken(b.id, i)">{{ b.nombre }}</option>
+                    }
+                  </select></dg-field
+                >
+                <dg-field label="Existencias iniciales" [messages]="messages.cantidad"
+                  ><input
+                    dgControl
+                    formControlName="existencias_iniciales"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    max="2147483647"
+                    step="1"
+                /></dg-field>
+                <dg-field label="Stock mínimo" [messages]="messages.cantidad"
+                  ><input
+                    dgControl
+                    formControlName="stock_minimo"
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    max="2147483647"
+                    step="1"
+                /></dg-field>
+                @if (form.controls.inventarios.length > 1) {
+                  <button
+                    type="button"
+                    class="dg-reveal"
+                    [attr.aria-label]="'Quitar sucursal ' + (i + 1)"
+                    [disabled]="write.busy()"
+                    (click)="form.controls.inventarios.removeAt(i)"
+                  >
+                    <dg-icon name="trash" [size]="19" /><span>Quitar</span>
+                  </button>
+                }
+              </div>
             }
           </div>
-        }
-        <button
-          type="button"
-          class="btn"
-          [disabled]="
-            form.controls.inventarios.length >= lists[1].length ||
-            form.controls.inventarios.length >= 1000
-          "
-          (click)="form.controls.inventarios.push(stock())"
-        >
-          Agregar sucursal
-        </button>
-      </fieldset>
-      @if (write.error()) {
-        <p class="alert-error" role="alert">{{ write.error() }}</p>
-      }
+          <button
+            type="button"
+            dgButton="secondary"
+            [disabled]="
+              write.busy() ||
+              form.controls.inventarios.length >= lists[1].length ||
+              form.controls.inventarios.length >= 1000
+            "
+            (click)="form.controls.inventarios.push(stock())"
+          >
+            <dg-icon name="plus" [size]="18" />Agregar sucursal
+          </button>
+        </div>
+      </section>
       @if (write.busy() && file) {
-        <label>Subiendo fotografía <progress max="100" [attr.value]="progress()"></progress></label>
+        <label class="photo-progress"
+          >Subiendo fotografía <progress max="100" [attr.value]="progress()"></progress
+        ></label>
       }
-      <div class="actions">
-        <a class="btn" routerLink="/admin/products">Volver</a
-        ><button class="btn btn-primary" [disabled]="write.busy() || invalidPhoto">
+      <div class="form-end">
+        <a class="dg-button" data-tone="secondary" routerLink="/admin/products">Cancelar</a>
+        <button
+          type="submit"
+          dgButton
+          [busy]="write.busy()"
+          [disabled]="invalidPhoto()"
+          (click)="retry()"
+        >
           {{ write.busy() ? 'Guardando…' : 'Guardar producto' }}
         </button>
       </div>
